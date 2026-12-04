@@ -1,298 +1,448 @@
 "use client";
-/** 登录与注册页：前期默认账号密码登录/注册，支持切换手机验证码；未配置后端时不假成功。 */
-import { useEffect, useState } from "react";
+/** Misto · 雾语社（晨雾语社）登录与注册页：登录/注册方式、验证码与邀请码完全由后台配置驱动。 */
+import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Eye, EyeOff } from "lucide-react";
+import { RefreshCw } from "lucide-react";
 import { Button } from "@/shared/ui/Button";
 import { Dialog } from "@/shared/ui/Dialog";
 import { SegmentedControl } from "@/shared/ui/SegmentedControl";
-import { featureFlags } from "@/shared/config/features";
 import { useMistoSdk } from "@/adapters/sdk/MistoSdkProvider";
+import type { AuthChannel } from "@/adapters/sdk/clientAuthConfig";
 
-type LoginMethod = "account" | "phone";
+const APP_FULL_NAME = process.env.NEXT_PUBLIC_APP_FULL_NAME || "晨雾语社";
+const APP_NAME = process.env.NEXT_PUBLIC_APP_NAME || "雾语社";
+
 type AuthMode = "login" | "register";
 
-const METHOD_OPTIONS = [
-  { value: "account" as const, label: "账号密码" },
-  { value: "phone" as const, label: "手机验证码" },
-];
+const CHANNEL_LABELS: Record<AuthChannel, string> = {
+  account: "账号密码",
+  phone: "手机号",
+  email: "邮箱",
+};
+
+const DEFAULT_FALLBACK_CHANNELS: AuthChannel[] = ["account"];
 
 export default function LoginPage() {
   const router = useRouter();
-  const { configured, user, loginWithAccount, registerWithAccount } = useMistoSdk();
-  const [method, setMethod] = useState<LoginMethod>("account");
+  const {
+    configured,
+    user,
+    restoring,
+    authConfig,
+    authConfigLoading,
+    error: sdkError,
+    requestCaptcha,
+    requestImageCaptcha,
+    loginWithChannel,
+    registerWithChannel,
+  } = useMistoSdk();
+
   const [mode, setMode] = useState<AuthMode>("login");
+  const [loginMethod, setLoginMethod] = useState<AuthChannel>("account");
+  const [registerMethod, setRegisterMethod] = useState<AuthChannel>("account");
+
   const [account, setAccount] = useState("");
+  const [contact, setContact] = useState("");
   const [password, setPassword] = useState("");
-  const [showPassword, setShowPassword] = useState(false);
-  const [phone, setPhone] = useState("");
   const [code, setCode] = useState("");
-  const [agreed, setAgreed] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const [legalKind, setLegalKind] = useState<"terms" | "privacy" | null>(null);
+  const [inviteCode, setInviteCode] = useState("");
+  const [captchaImage, setCaptchaImage] = useState("");
+  const [codeSent, setCodeSent] = useState(false);
+
+  const [agreed, setAgreed] = useState(false); // 合规要求：默认不勾选
+  const [submitting, setSubmitting] = useState(false);
+  const [sendingCode, setSendingCode] = useState(false);
+  const [legalDoc, setLegalDoc] = useState<"terms" | "privacy" | null>(null);
+  const [feedback, setFeedback] = useState("");
+
+  const loginChannels = useMemo(
+    () => authConfig?.login ?? DEFAULT_FALLBACK_CHANNELS,
+    [authConfig],
+  );
+  const registerChannels = useMemo(
+    () => authConfig?.register ?? (configured ? [] : DEFAULT_FALLBACK_CHANNELS),
+    [authConfig, configured],
+  );
+
+  const activeChannels = mode === "login" ? loginChannels : registerChannels;
+  const activeMethod = mode === "login" ? loginMethod : registerMethod;
+  const canRegister = !authConfig || registerChannels.length > 0;
+  const needsAccountImageCaptcha =
+    mode === "register" &&
+    activeMethod === "account" &&
+    Boolean(authConfig?.enableCaptchaForRegister);
+  const needsContactCode =
+    mode === "register" && (activeMethod === "phone" || activeMethod === "email");
+
+  // 后台配置到达后，自动对齐当前选中的渠道
+  useEffect(() => {
+    if (loginChannels.length > 0 && !loginChannels.includes(loginMethod)) {
+      setLoginMethod(loginChannels[0]);
+    }
+  }, [loginChannels, loginMethod]);
 
   useEffect(() => {
-    if (user) router.replace("/");
+    if (registerChannels.length > 0 && !registerChannels.includes(registerMethod)) {
+      setRegisterMethod(registerChannels[0]);
+    }
+  }, [registerChannels, registerMethod]);
+
+  useEffect(() => {
+    if (user) {
+      router.replace("/");
+    }
   }, [user, router]);
 
-  const handleSendCode = () => {
-    if (!configured) {
-      setError("尚未配置 .env.local 中的 IM 导航地址，暂无法发送真实短信验证码");
+  useEffect(() => {
+    if (!needsAccountImageCaptcha) return;
+    let cancelled = false;
+    void requestImageCaptcha("register")
+      .then((img) => {
+        if (!cancelled) setCaptchaImage(img);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [needsAccountImageCaptcha, requestImageCaptcha]);
+
+  const handleSendCode = async () => {
+    if (!contact.trim()) {
+      setFeedback(activeMethod === "email" ? "请输入邮箱地址" : "请输入手机号");
       return;
     }
-    setError("短信验证码登录需先完成后端短信网关对接，前期请使用「账号密码」登录");
+    setSendingCode(true);
+    setFeedback("");
+    try {
+      await requestCaptcha(mode === "register" ? "register" : "login", contact.trim());
+      setCodeSent(true);
+      setFeedback("验证码已发送，请注意查收");
+    } catch (err) {
+      setFeedback(err instanceof Error ? err.message : "验证码发送失败");
+    } finally {
+      setSendingCode(false);
+    }
   };
 
-  const handleSubmit = async () => {
-    if (busy) return;
-    if (!agreed) {
-      setError("请先阅读并勾选《晨雾语社用户协议》与《隐私政策》");
-      return;
-    }
-    if (method === "phone") {
-      if (phone.trim().length < 11 || code.trim().length < 4) {
-        setError("请输入正确的 11 位手机号和短信验证码");
-        return;
-      }
-      setError("手机验证码通道待接入短信服务，前期请切换「账号密码」登录");
-      return;
-    }
-    if (!account.trim() || password.length < 6) {
-      setError("请输入账号，且密码不少于 6 位");
-      return;
-    }
-    setBusy(true);
-    setError("");
+  const handleRefreshImageCaptcha = async () => {
     try {
-      if (mode === "login") {
-        await loginWithAccount(account, password);
+      const img = await requestImageCaptcha("register");
+      setCaptchaImage(img);
+    } catch (err) {
+      setFeedback(err instanceof Error ? err.message : "图形验证码获取失败");
+    }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!agreed) {
+      setFeedback("请先阅读并勾选《用户协议》与《隐私政策》");
+      return;
+    }
+    if (activeChannels.length === 0) {
+      setFeedback(mode === "login" ? "当前后台暂未开放登录方式" : "当前后台暂未开放注册");
+      return;
+    }
+    if (activeMethod === "account" && !account.trim()) {
+      setFeedback("请输入账号");
+      return;
+    }
+    if ((activeMethod === "phone" || activeMethod === "email") && !contact.trim()) {
+      setFeedback(activeMethod === "email" ? "请输入邮箱地址" : "请输入手机号");
+      return;
+    }
+    if (password.length < 6) {
+      setFeedback("请输入至少 6 位密码");
+      return;
+    }
+    if (mode === "register" && authConfig?.mustInviteCode && !inviteCode.trim()) {
+      setFeedback("当前需要填写邀请码才可注册");
+      return;
+    }
+    if ((needsContactCode || needsAccountImageCaptcha) && !code.trim()) {
+      setFeedback("请输入验证码");
+      return;
+    }
+
+    setSubmitting(true);
+    setFeedback("");
+    try {
+      if (mode === "register") {
+        await registerWithChannel({
+          method: activeMethod,
+          account,
+          contact,
+          password,
+          code,
+          inviteCode,
+        });
       } else {
-        await registerWithAccount(account, password);
+        await loginWithChannel({
+          method: activeMethod,
+          account,
+          contact,
+          password,
+        });
       }
       router.replace("/");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "登录失败，请重试");
+      setFeedback(err instanceof Error ? err.message : "认证失败，请重试");
     } finally {
-      setBusy(false);
+      setSubmitting(false);
     }
   };
 
   return (
-    <main className="relative min-h-screen flex items-center justify-center p-4 bg-[var(--e-bg)] overflow-hidden">
+    <div className="relative min-h-screen flex items-center justify-center p-4 bg-[var(--e-bg)] text-[var(--e-ink)] overflow-hidden">
       <div
-        className="pointer-events-none absolute -top-28 right-12 w-[460px] h-[460px] rounded-full opacity-70"
+        className="pointer-events-none absolute -top-24 right-1/4 w-[460px] h-[460px] rounded-full opacity-80 blur-2xl"
         style={{ background: "var(--e-aura-1)" }}
       />
       <div
-        className="pointer-events-none absolute -bottom-32 left-1/4 w-[420px] h-[420px] rounded-full opacity-70"
+        className="pointer-events-none absolute -bottom-28 left-1/4 w-[420px] h-[420px] rounded-full opacity-80 blur-2xl"
         style={{ background: "var(--e-aura-2)" }}
       />
 
-      <section className="relative z-10 w-full max-w-[420px] rounded-2xl bg-[var(--e-surface)] border border-[var(--e-border)] shadow-[var(--e-shadow)] p-7 space-y-5">
-        <div className="text-center space-y-2">
-          <div className="w-12 h-12 rounded-full misto-orb mx-auto" />
+      <main className="relative z-10 w-full max-w-[420px] rounded-[20px] bg-[var(--e-glass)] backdrop-blur-xl border border-[var(--e-border)] shadow-[var(--e-dialog-shadow)] p-7 space-y-5">
+        <div className="flex flex-col items-center text-center gap-2">
+          <div className="w-12 h-12 rounded-full misto-orb flex items-center justify-center text-white text-lg">
+            ✦
+          </div>
           <h1 className="text-xl font-semibold tracking-tight">
-            {mode === "login" ? "登录 晨雾语社 · Misto" : "注册 晨雾语社账号"}
+            {mode === "login"
+              ? `登录 ${APP_FULL_NAME}`
+              : `注册 ${APP_FULL_NAME}账号`}
           </h1>
-          <p className="text-xs text-[var(--e-muted)]">少爬楼，多同频 · 轻量兴趣社群</p>
+          <p className="text-xs text-[var(--e-muted)]">
+            {authConfigLoading
+              ? "正在同步服务端登录配置…"
+              : "少爬楼，多同频 · AI 轻兴趣社群"}
+          </p>
         </div>
 
-        <div className="flex justify-center">
-          <SegmentedControl<LoginMethod>
-            value={method}
-            options={METHOD_OPTIONS}
-            onChange={(next) => {
-              setMethod(next);
-              setError("");
-            }}
-          />
-        </div>
+        {/* 仅当后台配置开放 2 种及以上渠道时展示切换槽 */}
+        {activeChannels.length >= 2 && (
+          <div className="flex justify-center">
+            <SegmentedControl<AuthChannel>
+              value={activeMethod}
+              onChange={(next) => {
+                if (mode === "login") setLoginMethod(next);
+                else setRegisterMethod(next);
+                setFeedback("");
+                setCode("");
+                setCodeSent(false);
+              }}
+              options={activeChannels.map((ch) => ({
+                value: ch,
+                label: CHANNEL_LABELS[ch],
+              }))}
+            />
+          </div>
+        )}
 
-        <div className="space-y-3">
-          {method === "account" ? (
-            <>
-              <div className="space-y-1">
+        {!authConfigLoading && activeChannels.length === 0 ? (
+          <div className="rounded-xl p-4 text-center text-xs bg-[var(--e-subtle)] text-[var(--e-muted)]">
+            {mode === "login" ? "后台暂未开放登录方式，请联系管理员" : "后台暂未开放新用户注册"}
+          </div>
+        ) : (
+          <form onSubmit={handleSubmit} className="space-y-3">
+            {activeMethod === "account" ? (
+              <div className="space-y-1.5">
                 <label className="text-xs font-medium text-[var(--e-ink2)]">账号</label>
                 <input
                   type="text"
+                  autoComplete="username"
                   value={account}
                   onChange={(e) => setAccount(e.target.value)}
-                  placeholder="请输入账号 / 手机号 / 邮箱"
-                  className="w-full h-[38px] px-3 rounded-[9px] bg-[var(--e-bg)] border border-[var(--e-border-strong)] outline-none text-sm text-[var(--e-ink)]"
+                  placeholder="请输入账号（字母、数字或下划线）"
+                  className="w-full h-10 px-3 rounded-[10px] bg-[var(--e-surface)] border border-[var(--e-border-strong)] outline-none focus:border-[var(--e-accent)] text-sm"
                 />
               </div>
-
-              <div className="space-y-1">
-                <label className="text-xs font-medium text-[var(--e-ink2)]">密码</label>
-                <div className="flex items-center gap-2 h-[38px] px-3 rounded-[9px] bg-[var(--e-bg)] border border-[var(--e-border-strong)]">
-                  <input
-                    type={showPassword ? "text" : "password"}
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="至少 6 位密码"
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") handleSubmit();
-                    }}
-                    className="flex-1 bg-transparent outline-none text-sm text-[var(--e-ink)]"
-                  />
-                  <button
-                    type="button"
-                    aria-label={showPassword ? "隐藏密码" : "显示密码"}
-                    onClick={() => setShowPassword((v) => !v)}
-                    className="text-[var(--e-muted)] hover:text-[var(--e-ink)] cursor-pointer"
-                  >
-                    {showPassword ? <EyeOff size={15} /> : <Eye size={15} />}
-                  </button>
-                </div>
+            ) : (
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-[var(--e-ink2)]">
+                  {activeMethod === "email" ? "邮箱" : "手机号"}
+                </label>
+                <input
+                  type={activeMethod === "email" ? "email" : "tel"}
+                  autoComplete={activeMethod === "email" ? "email" : "tel"}
+                  value={contact}
+                  onChange={(e) => setContact(e.target.value)}
+                  placeholder={activeMethod === "email" ? "请输入邮箱地址" : "请输入手机号"}
+                  className="w-full h-10 px-3 rounded-[10px] bg-[var(--e-surface)] border border-[var(--e-border-strong)] outline-none focus:border-[var(--e-accent)] text-sm"
+                />
               </div>
-            </>
-          ) : (
-            <>
-              <div className="space-y-1">
-                <label className="text-xs font-medium text-[var(--e-ink2)]">手机号</label>
-                <div className="flex items-center gap-2 h-[38px] px-3 rounded-[9px] bg-[var(--e-bg)] border border-[var(--e-border-strong)]">
-                  <span className="text-xs font-medium text-[var(--e-muted)]">+86</span>
-                  <input
-                    type="tel"
-                    maxLength={11}
-                    value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
-                    placeholder="请输入 11 位手机号"
-                    className="flex-1 bg-transparent outline-none text-sm text-[var(--e-ink)]"
-                  />
-                </div>
-              </div>
+            )}
 
-              <div className="space-y-1">
-                <label className="text-xs font-medium text-[var(--e-ink2)]">短信验证码</label>
-                <div className="flex items-center gap-2">
+            {needsContactCode && (
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-[var(--e-ink2)]">验证码</label>
+                <div className="flex gap-2">
                   <input
                     type="text"
-                    maxLength={6}
                     value={code}
                     onChange={(e) => setCode(e.target.value)}
-                    placeholder="6 位验证码"
-                    className="flex-1 h-[38px] px-3 rounded-[9px] bg-[var(--e-bg)] border border-[var(--e-border-strong)] outline-none text-sm text-[var(--e-ink)]"
+                    placeholder="请输入收到的验证码"
+                    className="flex-1 h-10 px-3 rounded-[10px] bg-[var(--e-surface)] border border-[var(--e-border-strong)] outline-none focus:border-[var(--e-accent)] text-sm"
                   />
                   <Button
-                    variant="glass"
-                    className="h-[38px] px-3.5 shrink-0"
-                    onClick={handleSendCode}
+                    variant="soft"
+                    className="h-10 shrink-0"
+                    disabled={sendingCode}
+                    onClick={() => void handleSendCode()}
                   >
-                    获取验证码
+                    {sendingCode ? "发送中…" : codeSent ? "重新获取" : "获取验证码"}
                   </Button>
                 </div>
               </div>
-            </>
-          )}
+            )}
 
-          <label className="flex items-start gap-2 pt-1 text-xs text-[var(--e-muted)] cursor-pointer leading-relaxed">
-            <input
-              type="checkbox"
-              checked={agreed}
-              onChange={(e) => setAgreed(e.target.checked)}
-              className="mt-0.5 accent-[var(--e-accent)]"
-            />
-            <span>
-              我已阅读并同意
-              <button
-                type="button"
-                onClick={() => setLegalKind("terms")}
-                className="underline mx-1 text-[var(--e-accent)] cursor-pointer"
-              >
-                《晨雾语社用户协议》
-              </button>
-              与
-              <button
-                type="button"
-                onClick={() => setLegalKind("privacy")}
-                className="underline ml-1 text-[var(--e-accent)] cursor-pointer"
-              >
-                《隐私政策》
-              </button>
-            </span>
-          </label>
+            {needsAccountImageCaptcha && (
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-[var(--e-ink2)]">图形验证码</label>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    value={code}
+                    onChange={(e) => setCode(e.target.value)}
+                    placeholder="请输入右侧字符"
+                    className="flex-1 h-10 px-3 rounded-[10px] bg-[var(--e-surface)] border border-[var(--e-border-strong)] outline-none focus:border-[var(--e-accent)] text-sm"
+                  />
+                  {captchaImage ? (
+                    <img
+                      src={captchaImage}
+                      alt="图形验证码"
+                      onClick={() => void handleRefreshImageCaptcha()}
+                      title="点击刷新验证码"
+                      className="h-10 w-24 rounded-[10px] border border-[var(--e-border)] cursor-pointer object-cover"
+                    />
+                  ) : (
+                    <Button
+                      variant="glass"
+                      className="h-10"
+                      onClick={() => void handleRefreshImageCaptcha()}
+                    >
+                      <RefreshCw className="h-3.5 w-3.5" />
+                      获取
+                    </Button>
+                  )}
+                </div>
+              </div>
+            )}
 
-          {error && (
-            <div className="text-xs px-3 py-2 rounded-lg bg-[rgba(239,68,68,0.08)] text-[var(--e-danger)] leading-relaxed">
-              {error}
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-[var(--e-ink2)]">密码</label>
+              <input
+                type="password"
+                autoComplete={mode === "login" ? "current-password" : "new-password"}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder={mode === "login" ? "请输入密码" : "请设置至少 6 位登录密码"}
+                className="w-full h-10 px-3 rounded-[10px] bg-[var(--e-surface)] border border-[var(--e-border-strong)] outline-none focus:border-[var(--e-accent)] text-sm"
+              />
             </div>
-          )}
 
-          <Button
-            variant="primary"
-            className="w-full h-10 text-sm"
-            disabled={busy}
-            onClick={() => void handleSubmit()}
-          >
-            {busy ? "正在连接…" : mode === "login" ? "登录" : "注册并登录"}
-          </Button>
+            {mode === "register" && authConfig?.showInviteCode && (
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-[var(--e-ink2)]">
+                  邀请码{authConfig.mustInviteCode ? "（必填）" : "（选填）"}
+                </label>
+                <input
+                  type="text"
+                  value={inviteCode}
+                  onChange={(e) => setInviteCode(e.target.value)}
+                  placeholder="请输入邀请码"
+                  className="w-full h-10 px-3 rounded-[10px] bg-[var(--e-surface)] border border-[var(--e-border-strong)] outline-none focus:border-[var(--e-accent)] text-sm"
+                />
+              </div>
+            )}
 
-          {method === "account" && (
-            <div className="flex items-center justify-between text-xs text-[var(--e-muted)] pt-0.5">
-              <button
-                type="button"
-                onClick={() => {
-                  setMode((m) => (m === "login" ? "register" : "login"));
-                  setError("");
-                }}
-                className="text-[var(--e-accent)] hover:underline cursor-pointer"
-              >
-                {mode === "login" ? "没有账号？去注册" : "已有账号？返回登录"}
-              </button>
-              <span>忘记密码请联系管理员或用手机重置</span>
-            </div>
-          )}
-        </div>
-
-        {/* 第三方登录仅在 NEXT_PUBLIC_ENABLE_OAUTH=true 时开放 */}
-        {featureFlags.enableOAuth && (
-          <div className="space-y-3 pt-1">
-            <div className="flex items-center gap-3 text-[11px] text-[var(--e-muted)]">
-              <span className="flex-1 h-px bg-[var(--e-border)]" />
-              <span>或使用第三方账号登录</span>
-              <span className="flex-1 h-px bg-[var(--e-border)]" />
-            </div>
-            <div
-              className={
-                featureFlags.enableGoogleLogin ? "grid grid-cols-3 gap-2" : "grid grid-cols-2 gap-2"
-              }
+            <Button
+              type="submit"
+              variant="primary"
+              disabled={submitting || restoring || authConfigLoading}
+              className="w-full h-10 text-sm"
             >
-              <Button variant="glass" className="h-9" onClick={() => setError("微信开放平台尚未配置")}>
-                <span className="w-2 h-2 rounded-full bg-[#07C160]" />
-                <span>微信</span>
-              </Button>
-              <Button variant="glass" className="h-9" onClick={() => setError("Sign in with Apple 尚未配置")}>
-                <span>Apple</span>
-              </Button>
-              {featureFlags.enableGoogleLogin && (
-                <Button variant="glass" className="h-9" onClick={() => setError("Google OAuth 尚未配置")}>
-                  <span>Google</span>
-                </Button>
-              )}
-            </div>
+              {submitting
+                ? mode === "login"
+                  ? "正在登录…"
+                  : "正在注册…"
+                : mode === "login"
+                  ? "登录"
+                  : "注册并登录"}
+            </Button>
+          </form>
+        )}
+
+        {canRegister && (
+          <div className="text-center">
+            <button
+              type="button"
+              onClick={() => {
+                setMode((m) => (m === "login" ? "register" : "login"));
+                setFeedback("");
+                setCode("");
+                setCodeSent(false);
+              }}
+              className="text-xs text-[var(--e-accent)] hover:underline cursor-pointer"
+            >
+              {mode === "login" ? "没有账号？去注册" : "已有账号？返回登录"}
+            </button>
           </div>
         )}
-      </section>
+
+        {(feedback || sdkError) && (
+          <p className="text-xs text-center text-[var(--e-danger)] leading-relaxed">
+            {feedback || sdkError}
+          </p>
+        )}
+
+        <label className="flex items-start gap-2 text-xs text-[var(--e-muted)] cursor-pointer select-none pt-1">
+          <input
+            type="checkbox"
+            checked={agreed}
+            onChange={(e) => setAgreed(e.target.checked)}
+            className="mt-0.5 accent-[var(--e-accent)]"
+          />
+          <span className="leading-relaxed">
+            我已阅读并同意
+            <button
+              type="button"
+              onClick={() => setLegalDoc("terms")}
+              className="text-[var(--e-accent)] mx-0.5 hover:underline cursor-pointer"
+            >
+              《用户服务协议》
+            </button>
+            与
+            <button
+              type="button"
+              onClick={() => setLegalDoc("privacy")}
+              className="text-[var(--e-accent)] mx-0.5 hover:underline cursor-pointer"
+            >
+              《隐私政策》
+            </button>
+          </span>
+        </label>
+      </main>
 
       <Dialog
-        open={Boolean(legalKind)}
-        onClose={() => setLegalKind(null)}
-        title={legalKind === "terms" ? "《晨雾语社用户协议》摘要" : "《晨雾语社隐私政策》摘要"}
+        open={legalDoc !== null}
+        onClose={() => setLegalDoc(null)}
+        title={legalDoc === "terms" ? "用户服务协议" : "隐私政策"}
+        subtitle={`${APP_FULL_NAME}（${APP_NAME}）`}
         size="md"
         footer={
-          <Button variant="primary" onClick={() => setLegalKind(null)}>
-            我知道了
+          <Button variant="primary" onClick={() => setLegalDoc(null)}>
+            我已了解
           </Button>
         }
       >
-        <p className="text-xs text-[var(--e-ink2)] leading-relaxed">
-          {legalKind === "terms"
-            ? "晨雾语社（Misto）提供兴趣社群交流与 1 对 1 即时通讯服务。严禁发布涉诈引流、违法违规或骚扰信息，平台提供一键举报、屏蔽与 24 小时核实处理机制。"
-            : "我们仅收集实现账号登录与即时通讯所必需的最少信息，不向无关第三方出售个人数据；你可随时在「设置 → 安全与合规」中管理黑名单或自助注销账号。"}
+        <p className="text-xs leading-relaxed text-[var(--e-ink2)]">
+          {legalDoc === "terms"
+            ? "欢迎使用晨雾语社（雾语社）。请文明交流，禁止发布违法违规、色情低俗或涉诈引流信息；平台提供全站举报、拉黑与 24 小时审核处置机制。"
+            : "我们仅在提供即时通讯与兴趣社群服务所必需的最小范围内收集账号、设备与消息路由信息，您可随时在「设置」中管理隐私或永久注销账号。"}
         </p>
       </Dialog>
-    </main>
+    </div>
   );
 }
