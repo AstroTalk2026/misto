@@ -1,0 +1,1242 @@
+"use client";
+/** 右侧全功能滑出抽屉：1v1 私聊（仅私聊支持加宽）、联系人（仅好友）、通知（按角色权限隔离）与设置。 */
+import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { useRouter } from "next/navigation";
+import { useAtom, useAtomValue, useSetAtom } from "jotai";
+import {
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Copy,
+  Flag,
+  Languages,
+  LogOut,
+  Maximize2,
+  Minimize2,
+  Phone,
+  Search,
+  Send,
+  ShieldAlert,
+  Trash2,
+  Undo2,
+  UserPlus,
+  Video,
+  Volume2,
+  X,
+} from "lucide-react";
+import {
+  drawerAtom,
+  localeAtom,
+  notifPrefsAtom,
+  themeAtom,
+  type LocaleCode,
+} from "@/shared/state/appAtoms";
+import { MISTO_SOUNDS, playMistoSound, type MistoSoundId } from "@/shared/lib/sound";
+import { Button } from "@/shared/ui/Button";
+import { Dialog } from "@/shared/ui/Dialog";
+import { SegmentedControl } from "@/shared/ui/SegmentedControl";
+import { Switch } from "@/shared/ui/Switch";
+import { useMistoSdk } from "@/adapters/sdk/MistoSdkProvider";
+import {
+  bridgeDeactivateAccount,
+  bridgeTranslate,
+  bridgeUpdateNickname,
+  createRequestId,
+} from "@/adapters/sdk/mistoBridge";
+import { extractPayloadText, formatShortTime } from "@/adapters/sdk/mistoSdkSync";
+import { hasPermission } from "@/features/cosmos/permissions";
+import {
+  activeCallAtom,
+  activeCosmosKeyAtom,
+  blockedUsersAtom,
+  cosmosMembersAtom,
+  dmPeersAtom,
+  friendRequestsAtom,
+  joinRequestsAtom,
+  personaAtom,
+  profileInfoAtom,
+  rolesAtom,
+  toastAtom,
+} from "@/features/cosmos/model/mistoStore";
+
+const DRAWER_TITLES = {
+  messages: "1 对 1 私聊",
+  contacts: "联系人",
+  notifications: "通知",
+  settings: "个人与偏好设置",
+} as const;
+
+interface SettingsDrawerProps {
+  onOpenReport: (target: string) => void;
+}
+
+export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
+  const router = useRouter();
+  const { client, user, availability, latencyMs, configured, logout } = useMistoSdk();
+  const [drawer, setDrawer] = useAtom(drawerAtom);
+  const [theme, setTheme] = useAtom(themeAtom);
+  const [locale, setLocale] = useAtom(localeAtom);
+  const [notif, setNotif] = useAtom(notifPrefsAtom);
+
+  const persona = useAtomValue(personaAtom);
+  const roles = useAtomValue(rolesAtom);
+  const activeCosmosKey = useAtomValue(activeCosmosKeyAtom);
+  const [peers, setPeers] = useAtom(dmPeersAtom);
+  const [friendRequests, setFriendRequests] = useAtom(friendRequestsAtom);
+  const [joinRequests, setJoinRequests] = useAtom(joinRequestsAtom);
+  const setMembers = useSetAtom(cosmosMembersAtom);
+  const [blockedUsers, setBlockedUsers] = useAtom(blockedUsersAtom);
+  const [profile, setProfile] = useAtom(profileInfoAtom);
+  const setActiveCall = useSetAtom(activeCallAtom);
+  const setToast = useSetAtom(toastAtom);
+
+  const [expanded, setExpanded] = useState(false);
+  const [dmSearch, setDmSearch] = useState("");
+  const [activePeerId, setActivePeerId] = useState<string | null>(null);
+  const [dmDraft, setDmDraft] = useState("");
+  const [antiFraudVisible, setAntiFraudVisible] = useState(true);
+
+  const [addFriendOpen, setAddFriendOpen] = useState(false);
+  const [friendInput, setFriendInput] = useState("");
+
+  const [autoTranslate, setAutoTranslate] = useState(true);
+  const [editProfileOpen, setEditProfileOpen] = useState(false);
+  const [profileNameDraft, setProfileNameDraft] = useState(profile.name);
+  const [profileBioDraft, setProfileBioDraft] = useState(profile.bio);
+  const [blacklistOpen, setBlacklistOpen] = useState(false);
+  const [legalOpen, setLegalOpen] = useState(false);
+  const [deleteAccountOpen, setDeleteAccountOpen] = useState(false);
+  const dmScrollRef = useRef<HTMLDivElement | null>(null);
+
+  const canApproveJoin = hasPermission(persona, "approve_join", roles);
+  const isMessagesTab = drawer === "messages";
+  const drawerWidth =
+    isMessagesTab && expanded ? "w-[min(92vw,720px)]" : "w-[min(100vw,440px)]";
+
+  useEffect(() => {
+    document.documentElement.setAttribute("data-theme", theme);
+  }, [theme]);
+
+  useEffect(() => {
+    if (!drawer) return;
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") setDrawer(null);
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [drawer, setDrawer]);
+
+  const blockedNameSet = useMemo(
+    () => new Set(blockedUsers.flatMap((b) => [b.userId, b.name])),
+    [blockedUsers],
+  );
+
+  const filteredPeers = useMemo(() => {
+    const q = dmSearch.trim().toLowerCase();
+    return peers
+      .filter((p) => !blockedNameSet.has(p.id) && !blockedNameSet.has(p.name))
+      .filter((p) => !q || p.name.toLowerCase().includes(q) || p.preview.toLowerCase().includes(q))
+      .slice()
+      .sort((a, b) => Number(b.pinned) - Number(a.pinned));
+  }, [peers, dmSearch, blockedNameSet]);
+
+  const activePeer = activePeerId ? peers.find((p) => p.id === activePeerId) ?? null : null;
+  const activeMsgCount = activePeer?.msgs.length ?? 0;
+
+  useEffect(() => {
+    if (drawer !== "messages" || !activePeerId) return;
+    const el = dmScrollRef.current;
+    if (!el) return;
+    const raf = window.requestAnimationFrame(() => {
+      el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [drawer, activePeerId, activeMsgCount]);
+
+  if (!drawer) return null;
+
+  async function openPeerChat(peerId: string) {
+    setActivePeerId(peerId);
+    setPeers((prev) => prev.map((p) => (p.id === peerId ? { ...p, unread: 0 } : p)));
+    const targetPeer = peers.find((p) => p.id === peerId);
+    if (!client || !user || !targetPeer?.conversationId) return;
+    try {
+      const page = await client.openConversation(targetPeer.conversationId, { limit: 30 });
+      const mappedMsgs = (page.messages ?? []).map((m) => ({
+        id: m.serverMsgId || m.messageId,
+        serverMsgId: m.serverMsgId,
+        from: (m.senderUserId === user.userId ? "me" : "peer") as "me" | "peer",
+        text: m.recalled ? "消息已撤回" : extractPayloadText(m.payload, m.preview),
+        time: formatShortTime(m.sentTimeMs),
+        recalled: Boolean(m.recalled),
+      }));
+      setPeers((prev) =>
+        prev.map((p) => (p.id === peerId ? { ...p, msgs: mappedMsgs, unread: 0 } : p)),
+      );
+      if (page.convMaxSeq > 0) {
+        void client.markRead(targetPeer.conversationId, page.convMaxSeq).catch(() => {});
+      }
+    } catch {
+      /* 本地快照未就绪时保留当前消息列表 */
+    }
+  }
+
+  async function sendDm() {
+    if (!activePeer) return;
+    const text = dmDraft.trim();
+    if (!text) return;
+    let serverMsgId: string | undefined;
+    let convId = activePeer.conversationId;
+
+    if (client) {
+      try {
+        const res = await client.message.sendTextMessage({
+          to: activePeer.id,
+          content: text,
+          conversationId: convId,
+          conversationType: 0 as never,
+        });
+        serverMsgId = res.serverMsgId;
+        convId = res.convId || convId;
+      } catch (err) {
+        setToast(err instanceof Error ? `私聊发送失败：${err.message}` : "私聊发送失败");
+        return;
+      }
+    }
+
+    const msgId = serverMsgId || `dm_${Date.now()}`;
+    setPeers((prev) =>
+      prev.map((p) =>
+        p.id === activePeer.id
+          ? {
+              ...p,
+              conversationId: convId,
+              preview: text,
+              time: "刚刚",
+              msgs: [...p.msgs, { id: msgId, serverMsgId, from: "me", text, time: "刚刚" }],
+            }
+          : p,
+      ),
+    );
+    setDmDraft("");
+  }
+
+  async function translateDm(peerId: string, msgId: string, text: string) {
+    try {
+      const translated = await bridgeTranslate(client, text, "zh");
+      setPeers((prev) =>
+        prev.map((p) =>
+          p.id === peerId
+            ? {
+                ...p,
+                msgs: p.msgs.map((m) =>
+                  m.id === msgId ? { ...m, trans: translated, hideTrans: false } : m,
+                ),
+              }
+            : p,
+        ),
+      );
+    } catch (err) {
+      setToast(err instanceof Error ? `翻译失败：${err.message}` : "翻译失败");
+    }
+  }
+
+  async function recallDm(peerId: string, msgId: string) {
+    const peer = peers.find((p) => p.id === peerId);
+    const msg = peer?.msgs.find((m) => m.id === msgId);
+    if (client && peer?.conversationId && msg?.serverMsgId) {
+      try {
+        await client.message.recallMessage(msg.serverMsgId, peer.conversationId, peer.id);
+      } catch (err) {
+        setToast(err instanceof Error ? `撤回失败：${err.message}` : "撤回失败");
+        return;
+      }
+    }
+    setPeers((prev) =>
+      prev.map((p) =>
+        p.id === peerId
+          ? {
+              ...p,
+              msgs: p.msgs.map((m) =>
+                m.id === msgId ? { ...m, recalled: true, text: "你撤回了一条消息" } : m,
+              ),
+            }
+          : p,
+      ),
+    );
+  }
+
+  async function startCall(kind: "语音" | "视频") {
+    if (!activePeer) return;
+    let callId: string | undefined;
+    if (client) {
+      try {
+        const res = await client.rtc.invite({
+          callId: createRequestId("call"),
+          targetId: activePeer.id,
+          callType: (kind === "视频" ? "video" : "audio") as never,
+        });
+        callId = res.callId;
+      } catch (err) {
+        setToast(err instanceof Error ? `发起通话失败：${err.message}` : "发起通话失败");
+        return;
+      }
+    }
+    setActiveCall({
+      callId,
+      peerId: activePeer.id,
+      peerName: activePeer.name,
+      kind,
+      direction: "outgoing",
+      status: "ringing",
+    });
+  }
+
+  async function handleFriendReq(id: string, accept: boolean) {
+    const req = friendRequests.find((r) => r.id === id);
+    if (client) {
+      try {
+        if (accept) {
+          await client.contact.acceptFriendRequest(id);
+        } else {
+          await client.contact.rejectFriendRequest(id);
+        }
+      } catch (err) {
+        setToast(err instanceof Error ? `处理好友申请失败：${err.message}` : "处理好友申请失败");
+        return;
+      }
+    }
+    setFriendRequests((prev) => prev.filter((r) => r.id !== id));
+    if (accept && req) {
+      setPeers((prev) => [
+        {
+          id: req.requesterId || `peer_${Date.now()}`,
+          name: req.name,
+          avatar: req.name.slice(0, 1),
+          color: "#10B981",
+          online: true,
+          unread: 0,
+          pinned: false,
+          preview: "我们已经成为好友，开始私聊吧",
+          time: "刚刚",
+          msgs: [],
+        },
+        ...prev,
+      ]);
+      setToast(`已添加 ${req.name} 为好友`);
+    }
+  }
+
+  async function submitAddFriend() {
+    const target = friendInput.trim();
+    if (!target) return;
+    if (client) {
+      try {
+        await client.contact.addContact({
+          targetValue: target,
+          channel: 0 as never,
+          message: `来自雾语社的 ${profile.name} 请求添加你为好友`,
+        });
+      } catch (err) {
+        setToast(err instanceof Error ? `发送申请失败：${err.message}` : "发送好友申请失败");
+        return;
+      }
+    }
+    setAddFriendOpen(false);
+    setFriendInput("");
+    setToast(`已向「${target}」发送好友申请`);
+  }
+
+  async function handleJoinRequest(reqId: string, approve: boolean) {
+    const req = joinRequests.find((r) => r.id === reqId);
+    if (client && activeCosmosKey && req?.numericRequestId) {
+      try {
+        if (approve) {
+          await client.cmty.approveJoin(activeCosmosKey, req.numericRequestId);
+        } else {
+          await client.cmty.rejectJoin(activeCosmosKey, req.numericRequestId);
+        }
+      } catch (err) {
+        setToast(err instanceof Error ? `审批失败：${err.message}` : "入宇审批失败");
+        return;
+      }
+    }
+    setJoinRequests((prev) => prev.filter((r) => r.id !== reqId));
+    if (approve && req) {
+      setMembers((prev) => [
+        ...prev,
+        {
+          id: `u_${Date.now()}`,
+          name: req.name,
+          avatar: req.name.slice(0, 1),
+          color: "#10B981",
+          roleCode: "member",
+        },
+      ]);
+      setToast(`已同意 ${req.name} 加入宇宙`);
+    } else if (req) {
+      setToast(`已忽略 ${req.name} 的申请`);
+    }
+  }
+
+  if (typeof document === "undefined") return null;
+
+  return createPortal(
+    <>
+      <div
+        className="fixed inset-0 z-[60] flex justify-end bg-[rgba(12,15,23,0.28)] backdrop-blur-[4px]"
+        onClick={(e) => {
+          if (e.target === e.currentTarget) setDrawer(null);
+        }}
+      >
+        <aside
+          className={`flex h-full flex-col border-l border-[var(--e-border)] bg-[var(--e-surface)] shadow-[-16px_0_48px_rgba(15,18,36,0.14)] transition-[width] duration-200 ${drawerWidth}`}
+        >
+          <header className="flex h-16 shrink-0 items-center justify-between gap-2 border-b border-[var(--e-border)] bg-[var(--e-glass)] px-4 backdrop-blur-xl">
+            <div className="flex min-w-0 items-center gap-2.5">
+              {isMessagesTab && activePeer && (
+                <button
+                  type="button"
+                  onClick={() => setActivePeerId(null)}
+                  aria-label="返回私聊列表"
+                  className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-[9px] text-[var(--e-ink2)] transition hover:bg-[var(--e-hover)]"
+                >
+                  <ChevronLeft className="h-4 w-4" />
+                </button>
+              )}
+              {isMessagesTab && activePeer ? (
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <div className="relative shrink-0">
+                    <span
+                      className="inline-flex h-9 w-9 items-center justify-center rounded-full text-[13px] font-semibold text-white shadow-sm"
+                      style={{ background: activePeer.color }}
+                    >
+                      {activePeer.avatar}
+                    </span>
+                    {activePeer.online && (
+                      <span className="absolute right-0 bottom-0 h-2.5 w-2.5 rounded-full border-2 border-[var(--e-surface)] bg-[var(--e-online)]" />
+                    )}
+                  </div>
+                  <div className="min-w-0">
+                    <div className="truncate text-[14px] font-semibold text-[var(--e-ink)]">
+                      {activePeer.name}
+                    </div>
+                    <div className="text-[11px] text-[var(--e-muted)]">
+                      {activePeer.online ? "在线 · 1 对 1 私聊" : "离线"}
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <span className="text-[15px] font-semibold tracking-tight text-[var(--e-ink)]">
+                  {DRAWER_TITLES[drawer]}
+                </span>
+              )}
+            </div>
+
+            <div className="flex shrink-0 items-center gap-1">
+              {isMessagesTab && activePeer && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => void startCall("语音")}
+                    title="发起语音通话"
+                    aria-label="语音通话"
+                    className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-[9px] text-[var(--e-ink2)] transition hover:bg-[var(--e-hover)] hover:text-[var(--e-accent)]"
+                  >
+                    <Phone className="h-4 w-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void startCall("视频")}
+                    title="发起视频通话"
+                    aria-label="视频通话"
+                    className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-[9px] text-[var(--e-ink2)] transition hover:bg-[var(--e-hover)] hover:text-[var(--e-accent)]"
+                  >
+                    <Video className="h-4 w-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onOpenReport(`私聊对象：${activePeer.name}`)}
+                    title="举报该用户"
+                    aria-label="举报"
+                    className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-[9px] text-[var(--e-ink2)] transition hover:bg-[var(--e-hover)] hover:text-[var(--e-amber)]"
+                  >
+                    <Flag className="h-4 w-4" />
+                  </button>
+                  <span className="mx-0.5 h-4 w-px bg-[var(--e-border)]" />
+                </>
+              )}
+              {isMessagesTab && (
+                <button
+                  type="button"
+                  onClick={() => setExpanded((v) => !v)}
+                  aria-label={expanded ? "收窄私聊面板" : "加宽私聊面板"}
+                  title={expanded ? "收窄面板" : "加宽面板"}
+                  className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-[9px] text-[var(--e-ink2)] transition hover:bg-[var(--e-hover)]"
+                >
+                  {expanded ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setDrawer(null)}
+                aria-label="关闭抽屉"
+                className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-[9px] text-[var(--e-ink2)] transition hover:bg-[var(--e-hover)]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          </header>
+
+          {/* 1 对 1 私聊列表 */}
+          {drawer === "messages" && !activePeer && (
+            <div className="flex flex-1 flex-col overflow-hidden bg-[var(--e-bg)]">
+              <div className="p-4 pb-2.5">
+                <div className="flex items-center gap-2 rounded-[11px] border border-[var(--e-border)] bg-[var(--e-surface)] px-3 shadow-[0_1px_3px_rgba(20,22,31,0.03)] focus-within:border-[var(--e-accent)]">
+                  <Search className="h-3.5 w-3.5 text-[var(--e-muted)]" />
+                  <input
+                    value={dmSearch}
+                    onChange={(e) => setDmSearch(e.target.value)}
+                    placeholder="搜索好友或最近消息…"
+                    className="h-9 flex-1 bg-transparent text-[13px] text-[var(--e-ink)] outline-none placeholder:text-[var(--e-muted)]"
+                  />
+                </div>
+              </div>
+
+              <div className="flex-1 space-y-1 overflow-y-auto px-3 pb-4">
+                {filteredPeers.length === 0 ? (
+                  <div className="flex flex-col items-center justify-center py-16 text-center">
+                    <p className="text-[13px] font-medium text-[var(--e-ink2)]">暂无私聊会话</p>
+                    <p className="mt-1 text-[12px] text-[var(--e-muted)]">
+                      可从右上角「联系人」选择好友发起 1 对 1 私聊
+                    </p>
+                  </div>
+                ) : (
+                  filteredPeers.map((peer) => (
+                    <button
+                      key={peer.id}
+                      type="button"
+                      onClick={() => void openPeerChat(peer.id)}
+                      className="flex w-full cursor-pointer items-center gap-3 rounded-[13px] border border-transparent bg-transparent px-3 py-3 text-left transition hover:border-[var(--e-border)] hover:bg-[var(--e-surface)] hover:shadow-[0_4px_14px_rgba(20,22,31,0.04)]"
+                    >
+                      <div className="relative shrink-0">
+                        <span
+                          className="inline-flex h-11 w-11 items-center justify-center rounded-full text-[14px] font-semibold text-white shadow-sm"
+                          style={{ background: peer.color }}
+                        >
+                          {peer.avatar}
+                        </span>
+                        {peer.online && (
+                          <span className="absolute right-0 bottom-0 h-3 w-3 rounded-full border-2 border-[var(--e-surface)] bg-[var(--e-online)]" />
+                        )}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex min-w-0 items-center gap-1.5">
+                            <span className="truncate text-[13.5px] font-semibold text-[var(--e-ink)]">
+                              {peer.name}
+                            </span>
+                            {peer.pinned && (
+                              <span className="shrink-0 rounded-[5px] bg-[var(--e-active)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--e-accent)]">
+                                置顶
+                              </span>
+                            )}
+                          </div>
+                          <span className="shrink-0 text-[11px] tabular-nums text-[var(--e-muted)]">
+                            {peer.time}
+                          </span>
+                        </div>
+                        <div className="mt-1 flex items-center justify-between gap-2">
+                          <span className="truncate text-[12.5px] text-[var(--e-muted)]">
+                            {peer.preview}
+                          </span>
+                          {peer.unread > 0 && (
+                            <span className="inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-[var(--e-accent)] px-1.5 text-[10.5px] font-semibold text-white">
+                              {peer.unread}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    </button>
+                  ))
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* 1 对 1 私聊对话流 */}
+          {drawer === "messages" && activePeer && (
+            <div className="flex flex-1 flex-col overflow-hidden bg-[var(--e-bg)]">
+              <div ref={dmScrollRef} className="flex-1 space-y-4 overflow-y-auto px-4 py-4">
+                {antiFraudVisible && (
+                  <div className="flex items-center justify-between gap-2 rounded-[11px] border border-[rgba(217,119,6,0.18)] bg-[rgba(217,119,6,0.07)] px-3 py-2 text-[11.5px] text-[var(--e-ink2)]">
+                    <span>安全提示：请勿向对方转账、汇款或泄露验证码。</span>
+                    <button
+                      type="button"
+                      onClick={() => setAntiFraudVisible(false)}
+                      aria-label="关闭提醒"
+                      className="shrink-0 cursor-pointer text-[var(--e-muted)] hover:text-[var(--e-ink)]"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                )}
+
+                {activePeer.msgs.length === 0 ? (
+                  <div className="py-16 text-center text-[12.5px] text-[var(--e-muted)]">
+                    还没有聊天记录，发一句问候吧
+                  </div>
+                ) : (
+                  activePeer.msgs.map((m) => {
+                    const isMe = m.from === "me";
+                    return (
+                      <div
+                        key={m.id}
+                        className={`group flex items-end gap-2.5 ${isMe ? "flex-row-reverse" : "flex-row"}`}
+                      >
+                        {!isMe && (
+                          <span
+                            className="mb-5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[12px] font-semibold text-white shadow-sm"
+                            style={{ background: activePeer.color }}
+                          >
+                            {activePeer.avatar}
+                          </span>
+                        )}
+
+                        <div
+                          className={`flex max-w-[78%] flex-col ${isMe ? "items-end" : "items-start"}`}
+                        >
+                          <div
+                            className={`rounded-[16px] px-3.5 py-2.5 text-[13.5px] leading-relaxed shadow-[0_2px_10px_rgba(20,22,31,0.04)] ${
+                              m.recalled
+                                ? "rounded-[12px] bg-[var(--e-subtle)] text-[12.5px] italic text-[var(--e-muted)] shadow-none"
+                                : isMe
+                                  ? "rounded-tr-[5px] bg-[var(--e-accent)] text-[var(--e-accent-fg)]"
+                                  : "rounded-tl-[5px] border border-[var(--e-border)] bg-[var(--e-surface)] text-[var(--e-ink)]"
+                            }`}
+                          >
+                            <div className="whitespace-pre-wrap break-words">{m.text}</div>
+                            {m.trans && !m.hideTrans && !m.recalled && (
+                              <div
+                                className={`mt-2 border-t pt-1.5 text-[12px] leading-relaxed ${
+                                  isMe
+                                    ? "border-white/20 text-white/90"
+                                    : "border-[var(--e-border)] text-[var(--e-ink2)]"
+                                }`}
+                              >
+                                {m.trans}
+                              </div>
+                            )}
+                          </div>
+
+                          <div
+                            className={`mt-1 flex h-5 items-center gap-2 px-1 text-[11px] text-[var(--e-muted)] ${
+                              isMe ? "flex-row-reverse" : "flex-row"
+                            }`}
+                          >
+                            <span className="tabular-nums">{m.time}</span>
+                            {!m.recalled && (
+                              <div className="flex items-center gap-1 rounded-full border border-[var(--e-border)] bg-[var(--e-surface)] px-1.5 py-0.5 opacity-0 shadow-sm transition group-hover:opacity-100">
+                                <button
+                                  type="button"
+                                  onClick={() => void translateDm(activePeer.id, m.id, m.text)}
+                                  className="inline-flex cursor-pointer items-center gap-0.5 px-1 text-[11px] text-[var(--e-ink2)] hover:text-[var(--e-accent)]"
+                                >
+                                  <Languages className="h-3 w-3" />
+                                  <span>翻译</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    void navigator.clipboard?.writeText(m.text);
+                                    setToast("已复制消息");
+                                  }}
+                                  className="inline-flex cursor-pointer items-center gap-0.5 px-1 text-[11px] text-[var(--e-ink2)] hover:text-[var(--e-ink)]"
+                                >
+                                  <Copy className="h-3 w-3" />
+                                  <span>复制</span>
+                                </button>
+                                {isMe ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => void recallDm(activePeer.id, m.id)}
+                                    className="inline-flex cursor-pointer items-center gap-0.5 px-1 text-[11px] text-[var(--e-ink2)] hover:text-[var(--e-danger)]"
+                                  >
+                                    <Undo2 className="h-3 w-3" />
+                                    <span>撤回</span>
+                                  </button>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => onOpenReport(`${activePeer.name} 的私聊消息`)}
+                                    className="inline-flex cursor-pointer items-center gap-0.5 px-1 text-[11px] text-[var(--e-ink2)] hover:text-[var(--e-danger)]"
+                                  >
+                                    <Flag className="h-3 w-3" />
+                                    <span>举报</span>
+                                  </button>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+
+              <div className="shrink-0 border-t border-[var(--e-border)] bg-[var(--e-surface)] p-3.5">
+                <div className="flex items-center gap-2 rounded-[13px] border border-[var(--e-border-strong)] bg-[var(--e-bg)] p-1.5 pl-3.5 transition focus-within:border-[var(--e-accent)] focus-within:bg-[var(--e-surface)]">
+                  <input
+                    value={dmDraft}
+                    onChange={(e) => setDmDraft(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" && !e.shiftKey) {
+                        e.preventDefault();
+                        void sendDm();
+                      }
+                    }}
+                    placeholder={`发消息给 ${activePeer.name}…`}
+                    className="h-9 flex-1 bg-transparent text-[13.5px] text-[var(--e-ink)] outline-none placeholder:text-[var(--e-muted)]"
+                  />
+                  <Button
+                    variant="primary"
+                    size="md"
+                    disabled={!dmDraft.trim()}
+                    onClick={() => void sendDm()}
+                    className="h-9 rounded-[10px] px-3.5"
+                  >
+                    <Send className="h-3.5 w-3.5" />
+                    <span>发送</span>
+                  </Button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* 联系人（纯个人好友，无群聊） */}
+          {drawer === "contacts" && (
+            <div className="flex-1 space-y-4 overflow-y-auto p-4">
+              <div className="flex items-center gap-2">
+                <Button variant="primary" size="sm" onClick={() => setAddFriendOpen(true)}>
+                  <UserPlus className="h-3.5 w-3.5" />
+                  添加好友
+                </Button>
+                <Button
+                  variant="glass"
+                  size="sm"
+                  onClick={() => {
+                    const uid = user?.userId || "";
+                    void navigator.clipboard?.writeText(
+                      `${window.location.origin}/login${uid ? `?invite=${uid}` : ""}`,
+                    );
+                    setToast("已复制我的个人邀请链接");
+                  }}
+                >
+                  <Copy className="h-3.5 w-3.5" />
+                  复制邀请链接
+                </Button>
+              </div>
+
+              {friendRequests.length > 0 && (
+                <div className="rounded-[12px] border border-[var(--e-border)] bg-[var(--e-subtle)] p-3">
+                  <div className="mb-2 text-[12px] font-semibold text-[var(--e-ink)]">
+                    新的好友申请（{friendRequests.length}）
+                  </div>
+                  <div className="space-y-2">
+                    {friendRequests.map((req) => (
+                      <div
+                        key={req.id}
+                        className="rounded-[9px] border border-[var(--e-border)] bg-[var(--e-surface)] p-2.5"
+                      >
+                        <div className="text-[13px] font-semibold text-[var(--e-ink)]">{req.name}</div>
+                        <p className="mt-0.5 text-[12px] text-[var(--e-muted)]">{req.note}</p>
+                        <div className="mt-2 flex justify-end gap-1.5">
+                          <Button variant="ghost" size="sm" onClick={() => handleFriendReq(req.id, false)}>
+                            忽略
+                          </Button>
+                          <Button variant="primary" size="sm" onClick={() => handleFriendReq(req.id, true)}>
+                            同意
+                          </Button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div>
+                <div className="mb-2 text-[12px] font-semibold text-[var(--e-muted)]">
+                  我的好友（{peers.filter((p) => !blockedNameSet.has(p.id) && !blockedNameSet.has(p.name)).length}）
+                </div>
+                <div className="space-y-1">
+                  {peers
+                    .filter((p) => !blockedNameSet.has(p.id) && !blockedNameSet.has(p.name))
+                    .map((p) => (
+                      <div
+                        key={p.id}
+                        className="flex items-center justify-between rounded-[10px] px-2.5 py-2 hover:bg-[var(--e-hover)]"
+                      >
+                        <div className="flex items-center gap-2.5">
+                          <span
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-full text-[12px] font-semibold text-white"
+                            style={{ background: p.color }}
+                          >
+                            {p.avatar}
+                          </span>
+                          <div>
+                            <div className="text-[13px] font-medium text-[var(--e-ink)]">{p.name}</div>
+                            <div className="text-[11px] text-[var(--e-muted)]">
+                              {p.online ? "在线" : "离线"}
+                            </div>
+                          </div>
+                        </div>
+                        <Button
+                          variant="soft"
+                          size="sm"
+                          onClick={() => {
+                            setDrawer("messages");
+                            openPeerChat(p.id);
+                          }}
+                        >
+                          私聊
+                        </Button>
+                      </div>
+                    ))}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* 通知（严格按角色权限隔离入宇审批） */}
+          {drawer === "notifications" && (
+            <div className="flex-1 space-y-3 overflow-y-auto bg-[var(--e-bg)] p-4">
+              {canApproveJoin && joinRequests.length > 0 ? (
+                <div className="rounded-[16px] bg-[var(--e-surface)] p-3.5 shadow-[0_4px_18px_rgba(20,22,31,0.04)]">
+                  <div className="mb-2.5 text-[12px] font-semibold text-[var(--e-accent)]">
+                    宇宙入宇审批
+                  </div>
+                  <div className="space-y-2">
+                    {joinRequests.map((req) => (
+                      <div
+                        key={req.id}
+                        className="rounded-[12px] border border-[var(--e-border)] bg-[var(--e-bg)] p-3"
+                      >
+                        <div className="text-[13px] font-semibold text-[var(--e-ink)]">
+                          {req.name} 申请加入「{req.cosmosName}」
+                        </div>
+                        <p className="mt-0.5 text-[12px] text-[var(--e-muted)]">{req.note}</p>
+                        <div className="mt-2.5 flex justify-end gap-1.5">
+                          <Button variant="ghost" size="sm" onClick={() => handleJoinRequest(req.id, false)}>
+                            忽略
+                          </Button>
+                          <Button variant="primary" size="sm" onClick={() => handleJoinRequest(req.id, true)}>
+                            通过
+                          </Button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ) : (
+                <div className="flex flex-col items-center justify-center py-20 text-center">
+                  <p className="text-[13px] font-medium text-[var(--e-ink2)]">暂无新通知</p>
+                  <p className="mt-1 text-[12px] text-[var(--e-muted)]">
+                    有新的 @提及、帖子回复或入宇申请时会实时出现在这里
+                  </p>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* 个人与偏好设置 */}
+          {drawer === "settings" && (
+            <div className="flex-1 space-y-5 overflow-y-auto bg-[var(--e-bg)] p-4 text-[13px]">
+              {/* 个人资料卡片 */}
+              <div className="flex items-center justify-between rounded-[16px] bg-[var(--e-surface)] p-4 shadow-[0_4px_18px_rgba(20,22,31,0.04)]">
+                <div className="flex min-w-0 items-center gap-3">
+                  <span className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[var(--e-accent)] text-[15px] font-semibold text-[var(--e-accent-fg)] shadow-sm">
+                    {(user?.nickname || profile.name).slice(0, 1)}
+                  </span>
+                  <div className="min-w-0">
+                    <div className="truncate text-[14.5px] font-semibold text-[var(--e-ink)]">
+                      {user?.nickname || profile.name}
+                    </div>
+                    <div className="truncate text-[12px] text-[var(--e-muted)]">{profile.bio}</div>
+                  </div>
+                </div>
+                <Button
+                  variant="soft"
+                  size="sm"
+                  onClick={() => {
+                    setProfileNameDraft(profile.name);
+                    setProfileBioDraft(profile.bio);
+                    setEditProfileOpen(true);
+                  }}
+                >
+                  编辑资料
+                </Button>
+              </div>
+
+              {/* 外观与连接 */}
+              <div className="space-y-1.5">
+                <div className="px-2 text-[11.5px] font-medium text-[var(--e-muted)]">通用与外观</div>
+                <div className="divide-y divide-[var(--e-border)] rounded-[16px] bg-[var(--e-surface)] px-4 shadow-[0_4px_18px_rgba(20,22,31,0.04)]">
+                  <div className="flex items-center justify-between py-3">
+                    <span>深色模式</span>
+                    <Switch
+                      checked={theme === "dark"}
+                      onChange={(v) => setTheme(v ? "dark" : "light")}
+                      label="深色模式"
+                    />
+                  </div>
+                  <div className="flex items-center justify-between gap-2 py-3">
+                    <span>界面语言</span>
+                    <SegmentedControl<LocaleCode>
+                      value={locale}
+                      onChange={setLocale}
+                      options={[
+                        { value: "zh", label: "中文" },
+                        { value: "en", label: "EN" },
+                        { value: "ja", label: "日本語" },
+                      ]}
+                    />
+                  </div>
+                  <div className="flex items-center justify-between py-3">
+                    <span>外语消息自动翻译</span>
+                    <Switch
+                      checked={autoTranslate}
+                      onChange={setAutoTranslate}
+                      label="自动翻译"
+                    />
+                  </div>
+                  <div className="flex items-center justify-between py-3">
+                    <span>连接状态</span>
+                    <span className="inline-flex items-center gap-1.5 text-[12.5px] font-medium text-[var(--e-ink2)]">
+                      <span
+                        className={`h-2 w-2 rounded-full ${
+                          user && availability === "online"
+                            ? "bg-[var(--e-online)]"
+                            : availability === "connecting"
+                              ? "bg-[var(--e-amber)]"
+                              : "bg-[var(--e-muted)]"
+                        }`}
+                      />
+                      {!configured || !user
+                        ? "未登录"
+                        : availability === "online"
+                          ? `已连接${latencyMs ? ` · ${latencyMs}ms` : ""}`
+                          : availability === "connecting"
+                            ? "连接中…"
+                            : "已断开"}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* 通知与提示音 */}
+              <div className="space-y-1.5">
+                <div className="px-2 text-[11.5px] font-medium text-[var(--e-muted)]">通知与提示音</div>
+                <div className="divide-y divide-[var(--e-border)] rounded-[16px] bg-[var(--e-surface)] px-4 shadow-[0_4px_18px_rgba(20,22,31,0.04)]">
+                  <div className="flex items-center justify-between py-3">
+                    <span>@提及与私聊提醒</span>
+                    <Switch
+                      checked={notif.mentionPush}
+                      onChange={(v) => setNotif((p) => ({ ...p, mentionPush: v }))}
+                      label="提及提醒"
+                    />
+                  </div>
+                  <div className="flex items-center justify-between py-3">
+                    <span>新消息提示音</span>
+                    <Switch
+                      checked={notif.soundEnabled}
+                      onChange={(v) => setNotif((p) => ({ ...p, soundEnabled: v }))}
+                      label="消息提示音"
+                    />
+                  </div>
+                  <div className="flex items-center justify-between py-3">
+                    <span>免打扰模式</span>
+                    <Switch
+                      checked={notif.dnd}
+                      onChange={(v) => setNotif((p) => ({ ...p, dnd: v }))}
+                      label="免打扰"
+                    />
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 py-3">
+                    <SegmentedControl<MistoSoundId>
+                      value={notif.soundId}
+                      onChange={(v) => {
+                        setNotif((p) => ({ ...p, soundId: v }));
+                        playMistoSound(v, true);
+                      }}
+                      options={MISTO_SOUNDS.map((s) => ({ value: s.id, label: s.label }))}
+                    />
+                    <Button variant="soft" size="sm" onClick={() => playMistoSound(notif.soundId, true)}>
+                      <Volume2 className="h-3.5 w-3.5" />
+                      试听
+                    </Button>
+                  </div>
+                </div>
+              </div>
+
+              {/* 安全与账号 */}
+              <div className="space-y-1.5">
+                <div className="px-2 text-[11.5px] font-medium text-[var(--e-muted)]">安全与账号</div>
+                <div className="divide-y divide-[var(--e-border)] overflow-hidden rounded-[16px] bg-[var(--e-surface)] shadow-[0_4px_18px_rgba(20,22,31,0.04)]">
+                  <button
+                    type="button"
+                    onClick={() => setBlacklistOpen(true)}
+                    className="flex w-full cursor-pointer items-center justify-between px-4 py-3 text-left transition hover:bg-[var(--e-hover)]"
+                  >
+                    <span>黑名单管理</span>
+                    <span className="inline-flex items-center gap-1 text-[12px] text-[var(--e-muted)]">
+                      {blockedUsers.length} 人
+                      <ChevronRight className="h-4 w-4" />
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onOpenReport("平台安全中心")}
+                    className="flex w-full cursor-pointer items-center justify-between px-4 py-3 text-left transition hover:bg-[var(--e-hover)]"
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <ShieldAlert className="h-4 w-4 text-[var(--e-amber)]" />
+                      反诈与内容举报
+                    </span>
+                    <ChevronRight className="h-4 w-4 text-[var(--e-muted)]" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setLegalOpen(true)}
+                    className="flex w-full cursor-pointer items-center justify-between px-4 py-3 text-left transition hover:bg-[var(--e-hover)]"
+                  >
+                    <span>用户协议与隐私政策</span>
+                    <ChevronRight className="h-4 w-4 text-[var(--e-muted)]" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDeleteAccountOpen(true)}
+                    className="flex w-full cursor-pointer items-center justify-between px-4 py-3 text-left text-[var(--e-danger)] transition hover:bg-[var(--e-hover)]"
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <Trash2 className="h-4 w-4" />
+                      申请注销账号
+                    </span>
+                    <ChevronRight className="h-4 w-4 opacity-60" />
+                  </button>
+                </div>
+              </div>
+
+              {user && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await logout();
+                    setDrawer(null);
+                    setToast("已退出当前账号");
+                    router.replace("/login");
+                  }}
+                  className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-[14px] bg-[var(--e-surface)] py-3 text-[13px] font-medium text-[var(--e-danger)] shadow-[0_4px_18px_rgba(20,22,31,0.04)] transition hover:bg-[var(--e-danger-soft)]"
+                >
+                  <LogOut className="h-4 w-4" />
+                  退出登录
+                </button>
+              )}
+            </div>
+          )}
+        </aside>
+      </div>
+
+      {/* 添加好友 */}
+      <Dialog
+        open={addFriendOpen}
+        onClose={() => setAddFriendOpen(false)}
+        title="添加好友"
+        subtitle="输入对方的 Misto ID 或手机号发起 1 对 1 好友申请"
+        size="sm"
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => setAddFriendOpen(false)}>
+              取消
+            </Button>
+            <Button variant="primary" onClick={submitAddFriend}>
+              发送申请
+            </Button>
+          </>
+        }
+      >
+        <input
+          value={friendInput}
+          onChange={(e) => setFriendInput(e.target.value)}
+          placeholder="例如：misto_suqing"
+          className="h-9 w-full rounded-[9px] border border-[var(--e-border)] bg-[var(--e-subtle)] px-3 text-[13px] text-[var(--e-ink)] outline-none focus:border-[var(--e-accent)]"
+        />
+      </Dialog>
+
+      {/* 编辑个人资料 */}
+      <Dialog
+        open={editProfileOpen}
+        onClose={() => setEditProfileOpen(false)}
+        title="编辑个人资料"
+        size="sm"
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => setEditProfileOpen(false)}>
+              取消
+            </Button>
+            <Button
+              variant="primary"
+              onClick={async () => {
+                const trimmed = profileNameDraft.trim();
+                if (trimmed) {
+                  if (client) {
+                    try {
+                      await bridgeUpdateNickname(client, trimmed);
+                    } catch (err) {
+                      setToast(err instanceof Error ? `资料保存失败：${err.message}` : "资料保存失败");
+                      return;
+                    }
+                  }
+                  setProfile({ name: trimmed, bio: profileBioDraft.trim() });
+                  setToast("个人资料已更新");
+                }
+                setEditProfileOpen(false);
+              }}
+            >
+              <Check className="h-3.5 w-3.5" />
+              保存
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-3">
+          <label className="block">
+            <span className="mb-1 block text-[12px] text-[var(--e-muted)]">昵称</span>
+            <input
+              value={profileNameDraft}
+              onChange={(e) => setProfileNameDraft(e.target.value)}
+              className="h-9 w-full rounded-[9px] border border-[var(--e-border)] bg-[var(--e-subtle)] px-3 text-[13px] text-[var(--e-ink)] outline-none"
+            />
+          </label>
+          <label className="block">
+            <span className="mb-1 block text-[12px] text-[var(--e-muted)]">个性签名 / Misto ID</span>
+            <input
+              value={profileBioDraft}
+              onChange={(e) => setProfileBioDraft(e.target.value)}
+              className="h-9 w-full rounded-[9px] border border-[var(--e-border)] bg-[var(--e-subtle)] px-3 text-[13px] text-[var(--e-ink)] outline-none"
+            />
+          </label>
+        </div>
+      </Dialog>
+
+      {/* 黑名单管理 */}
+      <Dialog
+        open={blacklistOpen}
+        onClose={() => setBlacklistOpen(false)}
+        title="黑名单与屏蔽管理"
+        subtitle="被屏蔽用户的私聊与动态将不会出现在你的视野中"
+        size="sm"
+        footer={
+          <Button variant="primary" onClick={() => setBlacklistOpen(false)}>
+            完成
+          </Button>
+        }
+      >
+        {blockedUsers.length === 0 ? (
+          <p className="py-4 text-center text-[12.5px] text-[var(--e-muted)]">当前没有已屏蔽的用户。</p>
+        ) : (
+          <div className="space-y-2">
+            {blockedUsers.map((item) => (
+              <div
+                key={item.userId}
+                className="flex items-center justify-between rounded-[9px] border border-[var(--e-border)] bg-[var(--e-subtle)] px-3 py-2"
+              >
+                <span className="text-[13px] text-[var(--e-ink)]">{item.name}</span>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={async () => {
+                    if (client) {
+                      try {
+                        await client.contact.unblockContact(item.userId);
+                      } catch (err) {
+                        setToast(err instanceof Error ? `解除屏蔽失败：${err.message}` : "解除屏蔽失败");
+                        return;
+                      }
+                    }
+                    setBlockedUsers((prev) => prev.filter((b) => b.userId !== item.userId));
+                    setToast(`已解除屏蔽「${item.name}」`);
+                  }}
+                >
+                  解除屏蔽
+                </Button>
+              </div>
+            ))}
+          </div>
+        )}
+      </Dialog>
+
+      {/* 协议与隐私 */}
+      <Dialog
+        open={legalOpen}
+        onClose={() => setLegalOpen(false)}
+        title="用户协议与隐私政策"
+        subtitle="Misto · 雾语社（晨雾语社）合规声明"
+        size="md"
+        footer={
+          <Button variant="primary" onClick={() => setLegalOpen(false)}>
+            我已了解
+          </Button>
+        }
+      >
+        <div className="space-y-2.5 text-[12.5px] leading-relaxed text-[var(--e-ink2)]">
+          <p>1. 雾语社仅在提供即时通讯与社区互动所必需的最小范围内收集账号与设备信息。</p>
+          <p>2. 平台严格禁止涉诈引流、色情低俗、人身攻击及违法违规内容，支持一键举报与拉黑，并在 24 小时内核实处置。</p>
+          <p>3. 你可随时在设置中导出数据、管理黑名单或申请永久注销账号。</p>
+        </div>
+      </Dialog>
+
+      {/* 注销账号确认 */}
+      <Dialog
+        open={deleteAccountOpen}
+        onClose={() => setDeleteAccountOpen(false)}
+        title="申请注销账号"
+        subtitle="注销后 15 天冷静期内可撤销，期满后数据将永久清除"
+        size="sm"
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => setDeleteAccountOpen(false)}>
+              暂不注销
+            </Button>
+            <Button
+              variant="danger"
+              onClick={async () => {
+                if (client) {
+                  try {
+                    await bridgeDeactivateAccount(client);
+                    await logout();
+                  } catch (err) {
+                    setToast(err instanceof Error ? `注销申请失败：${err.message}` : "注销申请失败");
+                    return;
+                  }
+                }
+                setDeleteAccountOpen(false);
+                setDrawer(null);
+                setToast("已提交注销申请（15 天冷静期内可随时撤销）");
+                router.replace("/login");
+              }}
+            >
+              确认申请注销
+            </Button>
+          </>
+        }
+      >
+        <p className="text-[12.5px] leading-relaxed text-[var(--e-ink2)]">
+          注销账号将解绑手机号、清空个人好友关系并退出所有已加入宇宙，请确认你已备份重要干货内容。
+        </p>
+      </Dialog>
+    </>,
+    document.body,
+  );
+}

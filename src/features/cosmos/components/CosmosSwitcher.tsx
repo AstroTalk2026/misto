@@ -1,0 +1,418 @@
+"use client";
+/** 左上角宇宙下拉切换器 + 「发现与搜索宇宙」弹窗 + 「一句话 AI 建宇宙」弹窗。 */
+import { useState } from "react";
+import { useAtom, useSetAtom } from "jotai";
+import { ChevronDown, Search, Sparkles } from "lucide-react";
+import {
+  activeCosmosKeyAtom,
+  coldStartModeAtom,
+  cosmosListAtom,
+  personaAtom,
+  toastAtom,
+} from "../model/mistoStore";
+import { Button } from "@/shared/ui/Button";
+import { Dialog } from "@/shared/ui/Dialog";
+import { SegmentedControl } from "@/shared/ui/SegmentedControl";
+import { featureFlags } from "@/shared/config/features";
+import { useMistoSdk } from "@/adapters/sdk/MistoSdkProvider";
+import { mapCommunityToCosmos } from "@/adapters/sdk/mistoSdkSync";
+
+type DiscoverCat = "全部" | "短剧" | "游戏" | "搭子";
+
+const CAT_OPTIONS = [
+  { value: "全部" as const, label: "精选" },
+  { value: "短剧" as const, label: "短剧创作" },
+  { value: "游戏" as const, label: "独立游戏" },
+  { value: "搭子" as const, label: "兴趣搭子" },
+];
+
+export function CosmosSwitcher({
+  onOpenDiscoverRef,
+  onOpenCreateRef,
+}: {
+  onOpenDiscoverRef?: { current: () => void };
+  onOpenCreateRef?: { current: () => void };
+}) {
+  const { client } = useMistoSdk();
+  const [cosmosList, setCosmosList] = useAtom(cosmosListAtom);
+  const [activeKey, setActiveKey] = useAtom(activeCosmosKeyAtom);
+  const [persona, setPersona] = useAtom(personaAtom);
+  const setColdStart = useSetAtom(coldStartModeAtom);
+  const setToast = useSetAtom(toastAtom);
+
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [discoverOpen, setDiscoverOpen] = useState(false);
+  const [discoverCat, setDiscoverCat] = useState<DiscoverCat>("全部");
+  const [discoverQuery, setDiscoverQuery] = useState("");
+  const [createOpen, setCreateOpen] = useState(false);
+  const [createPrompt, setCreatePrompt] = useState("");
+  const [createVis, setCreateVis] = useState<"私密" | "公开">("私密");
+  const [leaveConfirmOpen, setLeaveConfirmOpen] = useState(false);
+
+  if (onOpenDiscoverRef) onOpenDiscoverRef.current = () => setDiscoverOpen(true);
+  if (onOpenCreateRef) onOpenCreateRef.current = () => setCreateOpen(true);
+
+  const joined = cosmosList.filter((c) => c.joined);
+  const current = cosmosList.find((c) => c.key === activeKey) ?? joined[0];
+
+  const notify = (msg: string) => {
+    setToast(msg);
+    window.setTimeout(() => setToast(""), 2300);
+  };
+
+  const filteredDiscover = cosmosList.filter(
+    (c) =>
+      (discoverCat === "全部" || c.cat === discoverCat) &&
+      (!discoverQuery.trim() ||
+        c.name.toLowerCase().includes(discoverQuery.toLowerCase()) ||
+        c.desc.toLowerCase().includes(discoverQuery.toLowerCase()) ||
+        c.sampleCh.toLowerCase().includes(discoverQuery.toLowerCase())),
+  );
+
+  const handleJoin = async (key: string) => {
+    const target = cosmosList.find((c) => c.key === key);
+    if (client) {
+      try {
+        await client.cmty.join({ communityId: key });
+      } catch (err) {
+        notify(err instanceof Error ? `加入失败：${err.message}` : "加入宇宙失败");
+        return;
+      }
+    }
+    setCosmosList((prev) =>
+      prev.map((c) => (c.key === key ? { ...c, joined: true, members: c.members + 1 } : c)),
+    );
+    if (target) notify(`已加入「${target.name}」，已同步到我的宇宙`);
+  };
+
+  const handleCreateCosmos = async () => {
+    const clean = createPrompt.trim();
+    const name = clean ? clean.slice(0, 18) : "我的兴趣小宇宙";
+    if (client) {
+      try {
+        const created = await client.cmty.create({
+          name,
+          description: clean || "由 Misto 创建的专属兴趣空间",
+          visibility: createVis === "私密" ? "private" : "public",
+          channelStructure: [
+            { groupName: "交流频道", channelName: "综合大厅", channelType: 0 },
+            { groupName: "交流频道", channelName: "干货沉淀", channelType: 0 },
+            { groupName: "语音交流", channelName: "主题语音房", channelType: 1 },
+          ],
+        });
+        const mapped = mapCommunityToCosmos(created, true, 0);
+        setCosmosList((prev) => [mapped, ...prev]);
+        setPersona("owner");
+        setActiveKey(mapped.key);
+        setColdStart(false);
+        setCreatePrompt("");
+        setCreateOpen(false);
+        notify(`已创建${createVis}宇宙「${mapped.name}」`);
+        return;
+      } catch (err) {
+        notify(err instanceof Error ? `创建失败：${err.message}` : "创建宇宙失败");
+        return;
+      }
+    }
+    const key = `custom_${Date.now()}`;
+    setCosmosList((prev) => [
+      {
+        key,
+        cat: "搭子",
+        name,
+        avatar: Array.from(name)[0] || "宇",
+        gradient: "linear-gradient(135deg,#6366F1,#F472B6)",
+        vis: createVis,
+        members: 1,
+        online: 1,
+        joined: true,
+        desc: clean || "由 Misto 创建的专属兴趣空间",
+        sampleCh: "#综合大厅",
+        headline: `欢迎来到「${name}」，今天宇宙还很安静。`,
+        voiceTitle: `${name} · 语音沙龙`,
+      },
+      ...prev,
+    ]);
+    setActiveKey(key);
+    setColdStart(false);
+    setCreatePrompt("");
+    setCreateOpen(false);
+    notify(`已生成${createVis}宇宙「${name}」`);
+  };
+
+  return (
+    <div className="relative">
+      <button
+        type="button"
+        onClick={() => setMenuOpen((o) => !o)}
+        className="h-9 px-3 rounded-full bg-[var(--e-subtle)] hover:bg-[var(--e-hover)] flex items-center gap-2 text-[13px] font-medium cursor-pointer transition"
+      >
+        <span className="w-2 h-2 rounded-full bg-[var(--e-online)] shrink-0" />
+        <span className="truncate max-w-[140px] sm:max-w-[180px]">{current?.name ?? "我的宇宙"}</span>
+        {current && (
+          <span
+            className={`hidden md:inline text-[10px] px-1.5 py-0.5 rounded-full font-medium shrink-0 ${
+              current.vis === "公开"
+                ? "bg-[rgba(16,185,129,0.12)] text-[var(--e-online)]"
+                : "bg-[var(--e-active)] text-[var(--e-accent)]"
+            }`}
+          >
+            {current.vis}
+          </span>
+        )}
+        <ChevronDown size={13} className="text-[var(--e-muted)]" />
+      </button>
+
+      {menuOpen && (
+        <>
+          <div className="fixed inset-0 z-40" onClick={() => setMenuOpen(false)} />
+          <div className="absolute left-0 top-11 w-80 z-50 rounded-[14px] bg-[var(--e-surface)] border border-[var(--e-border-strong)] shadow-[var(--e-dialog-shadow)] p-2 space-y-1">
+            <div className="px-2.5 py-1 text-[11px] font-medium text-[var(--e-muted)] flex justify-between">
+              <span>我已加入的宇宙（取代群聊）</span>
+              <span className="tabular-nums">{joined.length} 个</span>
+            </div>
+
+            {joined.map((item) => (
+              <button
+                key={item.key}
+                type="button"
+                onClick={() => {
+                  setActiveKey(item.key);
+                  setColdStart(false);
+                  setMenuOpen(false);
+                  notify(`已进入「${item.name}」`);
+                }}
+                className={`w-full px-2.5 py-2 rounded-lg flex items-center gap-2.5 text-left cursor-pointer transition ${
+                  item.key === activeKey
+                    ? "bg-[var(--e-active)]"
+                    : "hover:bg-[var(--e-hover)]"
+                }`}
+              >
+                <span
+                  className="w-8 h-8 rounded-full flex items-center justify-center text-xs font-semibold text-white shrink-0"
+                  style={{ background: item.gradient }}
+                >
+                  {item.avatar}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-xs font-semibold truncate text-[var(--e-ink)]">
+                      {item.name}
+                    </span>
+                    <span className="text-[10px] px-1.5 rounded bg-[var(--e-subtle)] text-[var(--e-muted)]">
+                      {item.vis}
+                    </span>
+                  </div>
+                  <div className="text-[11px] text-[var(--e-muted)] truncate">{item.desc}</div>
+                </div>
+              </button>
+            ))}
+
+            <div className="pt-1.5 mt-1 border-t border-[var(--e-border)] flex items-center gap-1.5">
+              <Button
+                size="sm"
+                variant="soft"
+                className="flex-1"
+                onClick={() => {
+                  setMenuOpen(false);
+                  setDiscoverOpen(true);
+                }}
+              >
+                <Search size={12} />
+                <span>发现与搜索</span>
+              </Button>
+              {featureFlags.enableAi && (
+                <Button
+                  size="sm"
+                  variant="ai"
+                  className="flex-1"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    setCreateOpen(true);
+                  }}
+                >
+                  <Sparkles size={12} />
+                  <span>AI 建宇宙</span>
+                </Button>
+              )}
+            </div>
+
+            {persona !== "owner" && current && (
+              <div className="pt-1 border-t border-[var(--e-border)]">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    setLeaveConfirmOpen(true);
+                  }}
+                  className="w-full py-1.5 rounded-lg text-xs text-[var(--e-danger)] hover:bg-[rgba(239,68,68,0.08)] cursor-pointer"
+                >
+                  退出当前宇宙
+                </button>
+              </div>
+            )}
+          </div>
+        </>
+      )}
+
+      {/* 发现与搜索宇宙弹窗 */}
+      <Dialog
+        open={discoverOpen}
+        onClose={() => setDiscoverOpen(false)}
+        title="发现与搜索宇宙"
+        subtitle="搜索公开兴趣宇宙、公开频道，或输入邀请码加入"
+        size="lg"
+      >
+        <input
+          type="text"
+          value={discoverQuery}
+          onChange={(e) => setDiscoverQuery(e.target.value)}
+          placeholder="搜索宇宙名、频道名（如：短剧 / 游戏 / 摄影）…"
+          className="w-full h-[38px] px-3 rounded-[9px] bg-[var(--e-bg)] border border-[var(--e-border-strong)] outline-none text-sm text-[var(--e-ink)]"
+        />
+        <SegmentedControl<DiscoverCat>
+          value={discoverCat}
+          options={CAT_OPTIONS}
+          onChange={setDiscoverCat}
+          className="self-start"
+        />
+        <div className="max-h-72 overflow-y-auto space-y-2 text-xs">
+          {filteredDiscover.map((item) => (
+            <div
+              key={item.key}
+              className="p-3.5 rounded-xl border border-[var(--e-border)] bg-[var(--e-bg)] flex items-center justify-between gap-3"
+            >
+              <div className="flex items-start gap-3 min-w-0 flex-1">
+                <span
+                  className="w-10 h-10 rounded-full text-white font-semibold text-sm flex items-center justify-center shrink-0 mt-0.5"
+                  style={{ background: item.gradient }}
+                >
+                  {item.avatar}
+                </span>
+                <div className="min-w-0 space-y-1">
+                  <div className="flex items-center gap-2">
+                    <span className="font-semibold text-[13.5px] truncate">{item.name}</span>
+                    <span className="text-[11px] text-[var(--e-muted)]">
+                      {item.members} 人 ·{" "}
+                      <span className="text-[var(--e-online)]">{item.online} 在线</span>
+                    </span>
+                  </div>
+                  <div className="text-xs text-[var(--e-ink2)]">{item.desc}</div>
+                  <div className="text-[11px] text-[var(--e-muted)]">
+                    公开频道：{item.sampleCh}
+                  </div>
+                </div>
+              </div>
+              {item.joined ? (
+                <Button
+                  size="sm"
+                  variant="glass"
+                  onClick={() => {
+                    setActiveKey(item.key);
+                    setColdStart(false);
+                    setDiscoverOpen(false);
+                  }}
+                >
+                  进入
+                </Button>
+              ) : (
+                <Button size="sm" variant="primary" onClick={() => handleJoin(item.key)}>
+                  + 加入
+                </Button>
+              )}
+            </div>
+          ))}
+          {filteredDiscover.length === 0 && (
+            <div className="py-8 text-center text-[var(--e-muted)]">
+              未找到匹配的公开宇宙或频道
+            </div>
+          )}
+        </div>
+      </Dialog>
+
+      {/* 一句话 AI 建宇宙弹窗 */}
+      <Dialog
+        open={createOpen}
+        onClose={() => setCreateOpen(false)}
+        title="一句话创建你的宇宙"
+        subtitle="描述主题与用途，雾语 AI 将自动配置初始频道"
+        size="md"
+        footer={
+          <div className="w-full flex items-center justify-between gap-2">
+            <SegmentedControl<"私密" | "公开">
+              value={createVis}
+              options={[
+                { value: "私密", label: "私密宇宙" },
+                { value: "公开", label: "公开宇宙" },
+              ]}
+              onChange={setCreateVis}
+            />
+            <div className="flex items-center gap-2">
+              <Button variant="glass" onClick={() => setCreateOpen(false)}>
+                取消
+              </Button>
+              <Button variant="primary" onClick={handleCreateCosmos}>
+                生成并进入
+              </Button>
+            </div>
+          </div>
+        }
+      >
+        <textarea
+          rows={3}
+          value={createPrompt}
+          onChange={(e) => setCreatePrompt(e.target.value)}
+          placeholder="例如：建一个 6 人私密宇宙，专门用来和朋友周末约露营、分享路线攻略…"
+          className="w-full p-3 rounded-[9px] bg-[var(--e-bg)] border border-[var(--e-border-strong)] outline-none resize-none text-sm text-[var(--e-ink)]"
+        />
+      </Dialog>
+
+      {/* 退出宇宙二次确认 */}
+      <Dialog
+        open={leaveConfirmOpen}
+        onClose={() => setLeaveConfirmOpen(false)}
+        title="退出当前宇宙"
+        size="sm"
+        footer={
+          <>
+            <Button variant="glass" onClick={() => setLeaveConfirmOpen(false)}>
+              取消
+            </Button>
+            <Button
+              variant="danger"
+              onClick={async () => {
+                if (current && client) {
+                  try {
+                    await client.cmty.leave(current.key);
+                  } catch (err) {
+                    notify(err instanceof Error ? `退出失败：${err.message}` : "退出宇宙失败");
+                    return;
+                  }
+                }
+                if (current) {
+                  setCosmosList((prev) =>
+                    prev.map((c) => (c.key === current.key ? { ...c, joined: false } : c)),
+                  );
+                }
+                setLeaveConfirmOpen(false);
+                const nextJoined = cosmosList.find((c) => c.joined && c.key !== current?.key);
+                if (nextJoined) {
+                  setActiveKey(nextJoined.key);
+                } else {
+                  setColdStart(true);
+                }
+                notify("已退出当前宇宙");
+              }}
+            >
+              确认退出
+            </Button>
+          </>
+        }
+      >
+        <p className="text-xs text-[var(--e-ink2)] leading-relaxed">
+          确认退出「{current?.name}」吗？退出后将不再接收该宇宙消息。
+        </p>
+      </Dialog>
+    </div>
+  );
+}

@@ -1,0 +1,91 @@
+/* Misto · 晨雾语社 语义变量与基础动效 */
+* { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "PingFang SC", "Noto Sans SC", -apple-system, BlinkMacSystemFont, "Inter", system-ui, sans-serif;
+      font-size: 14px;
+      -webkit-font-smoothing: antialiased;
+    }
+    ::-webkit-scrollbar { width: 5px; height: 5px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: rgba(128,136,160,0.22); border-radius: 99px; }
+
+    @keyframes breathe {
+      0%, 100% { transform: scale(1); box-shadow: 0 0 18px rgba(129,140,248,0.34), 0 0 4px rgba(56,189,248,0.28); }
+      50% { transform: scale(1.07); box-shadow: 0 0 30px rgba(129,140,248,0.52), 0 0 10px rgba(244,114,182,0.34); }
+    }
+    @keyframes drift {
+      0%, 100% { transform: translate(0,0) scale(1); opacity: 0.68; }
+      50% { transform: translate(14px,-10px) scale(1.07); opacity: 0.92; }
+    }
+    @keyframes wave {
+      0%, 100% { height: 5px; }
+      50% { height: 17px; }
+    }
+    @keyframes slideInRight {
+      from { transform: translateX(24px); opacity: 0; }
+      to { transform: translateX(0); opacity: 1; }
+    }
+    @keyframes popUp {
+      from { transform: translateY(10px) scale(0.985); opacity: 0; }
+      to { transform: translateY(0) scale(1); opacity: 1; }
+    }
+    .orb { animation: breathe 3.8s ease-in-out infinite; }
+    .aura { animation: drift 10.5s ease-in-out infinite; pointer-events: none; }
+    .wave-b { animation: wave 1.1s ease-in-out infinite; }
+    .wave-b:nth-child(2) { animation-delay: 0.16s; }
+    .wave-b:nth-child(3) { animation-delay: 0.34s; }
+    .drawer-anim { animation: slideInRight 180ms ease-out; }
+    .pop-anim { animation: popUp 170ms cubic-bezier(0.16, 1, 0.3, 1); }
+
+    /* ================= V1 ETHEREAL AURA DESIGN SYSTEM ================= */
+    .ethereal[data-mode="light"] {
+      --e-bg: #F8F9FC;
+      --e-surface: #FFFFFF;
+      --e-glass: rgba(255, 255, 255, 0.84);
+      --e-subtle: #F1F3F9;
+      --e-hover: rgba(91, 91, 240, 0.06);
+      --e-active: rgba(91, 91, 240, 0.105);
+      --e-ink: #14161F;
+      --e-ink2: #4A4F63;
+      --e-muted: #848A9E;
+      --e-border: rgba(20, 22, 31, 0.065);
+      --e-border-strong: rgba(20, 22, 31, 0.115);
+      --e-accent: #5B5BF0;
+      --e-accent-fg: #FFFFFF;
+      --e-online: #10B981;
+      --e-amber: #D97706;
+      --e-danger: #EF4444;
+      --e-ai-grad: conic-gradient(from 135deg at 50% 50%, #818CF8, #38BDF8, #F472B6, #A78BFA, #818CF8);
+      --e-ai-soft: linear-gradient(135deg, rgba(129,140,248,0.10), rgba(56,189,248,0.075), rgba(244,114,182,0.075));
+      --e-ai-border: rgba(129, 140, 248, 0.26);
+      --e-aura-1: radial-gradient(circle, rgba(129,140,248,0.20) 0%, rgba(56,189,248,0.07) 45%, transparent 70%);
+      --e-aura-2: radial-gradient(circle, rgba(244,114,182,0.14) 0%, transparent 65%);
+      --e-shadow: 0 8px 30px rgba(24, 28, 60, 0.045);
+      --e-drawer-shadow: -12px 0 40px rgba(19, 22, 34, 0.085);
+    }
+    .ethereal[data-mode="dark"] {
+      --e-bg: #0C0F17;
+      --e-surface: #131724;
+      --e-glass: rgba(19, 23, 36, 0.86);
+      --e-subtle: #1B2032;
+      --e-hover: rgba(165, 180, 252, 0.08);
+      --e-active: rgba(165, 180, 252, 0.14);
+      --e-ink: #F2F4FC;
+      --e-ink2: #BCC3D8;
+      --e-muted: #7C849E;
+      --e-border: rgba(255, 255, 255, 0.075);
+      --e-border-strong: rgba(255, 255, 255, 0.13);
+      --e-accent: #818CF8;
+      --e-accent-fg: #0C0F17;
+      --e-online: #34D399;
+      --e-amber: #FBBF24;
+      --e-danger: #F87171;
+      --e-ai-grad: conic-gradient(from 135deg at 50% 50%, #818CF8, #38BDF8, #F472B6, #A78BFA, #818CF8);
+      --e-ai-soft: linear-gradient(135deg, rgba(129,140,248,0.15), rgba(56,189,248,0.095), rgba(244,114,182,0.095));
+      --e-ai-border: rgba(165, 180, 252, 0.26);
+      --e-aura-1: radial-gradient(circle, rgba(129,140,248,0.23) 0%, rgba(56,189,248,0.08) 45%, transparent 70%);
+      --e-aura-2: radial-gradient(circle, rgba(244,114,182,0.16) 0%, transparent 65%);
+      --e-shadow: 0 12px 36px rgba(0, 0, 0, 0.38);
+      --e-drawer-shadow: -12px 0 44px rgba(0, 0, 0, 0.52);
+    }

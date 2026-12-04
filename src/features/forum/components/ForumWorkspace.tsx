@@ -1,0 +1,739 @@
+"use client";
+/** 干货区工作台：高密度列表、帖子详情、发帖弹窗与管理员治理操作。 */
+import { useState } from "react";
+import { useAtom, useAtomValue, useSetAtom } from "jotai";
+import {
+  ChevronLeft,
+  Flag,
+  Heart,
+  Lock,
+  MessageSquare,
+  Pin,
+  Plus,
+  Settings2,
+  Sparkles,
+  Trash2,
+} from "lucide-react";
+import { featureFlags } from "@/shared/config/features";
+import { Button } from "@/shared/ui/Button";
+import { Dialog } from "@/shared/ui/Dialog";
+import { SegmentedControl } from "@/shared/ui/SegmentedControl";
+import { hasPermission } from "@/features/cosmos/permissions";
+import { useMistoSdk } from "@/adapters/sdk/MistoSdkProvider";
+import { createRequestId } from "@/adapters/sdk/mistoBridge";
+import { formatShortTime } from "@/adapters/sdk/mistoSdkSync";
+import {
+  activeChannelIdAtom,
+  forumPostsAtom,
+  personaAtom,
+  profileInfoAtom,
+  rolesAtom,
+  toastAtom,
+  type ForumPost,
+} from "@/features/cosmos/model/mistoStore";
+
+type ForumFilter = "all" | "essence" | "拉片拆解" | "工具实操" | "避坑指南";
+
+interface ForumWorkspaceProps {
+  onOpenManagePosts: () => void;
+  onReportPost: (postTitle: string) => void;
+}
+
+export function ForumWorkspace({ onOpenManagePosts, onReportPost }: ForumWorkspaceProps) {
+  const { client } = useMistoSdk();
+  const activeChannelId = useAtomValue(activeChannelIdAtom);
+  const [posts, setPosts] = useAtom(forumPostsAtom);
+  const persona = useAtomValue(personaAtom);
+  const roles = useAtomValue(rolesAtom);
+  const profile = useAtomValue(profileInfoAtom);
+  const setToast = useSetAtom(toastAtom);
+
+  const [filter, setFilter] = useState<ForumFilter>("all");
+  const [activePostId, setActivePostId] = useState<string | null>(null);
+  const [replyText, setReplyText] = useState("");
+  const [likedIds, setLikedIds] = useState<Record<string, boolean>>({});
+  const [publishOpen, setPublishOpen] = useState(false);
+  const [deleteConfirmPost, setDeleteConfirmPost] = useState<ForumPost | null>(null);
+
+  const [draftTag, setDraftTag] = useState<ForumPost["tag"]>("拉片拆解");
+  const [draftTitle, setDraftTitle] = useState("");
+  const [draftBody, setDraftBody] = useState("");
+
+  const canManagePosts = hasPermission(persona, "manage_posts", roles);
+  const activePost = activePostId ? posts.find((p) => p.id === activePostId) ?? null : null;
+
+  const visiblePosts = posts
+    .filter((p) => {
+      if (filter === "all") return true;
+      if (filter === "essence") return p.essence;
+      return p.tag === filter;
+    })
+    .slice()
+    .sort((a, b) => Number(b.pinned) - Number(a.pinned));
+
+  async function openPostDetail(post: ForumPost) {
+    setActivePostId(post.id);
+    const chId = post.channelId || activeChannelId;
+    if (!client || !chId) return;
+    try {
+      const [detail, commentsPage] = await Promise.all([
+        client.cmch.getArticle(chId, post.id),
+        client.cmch.listComments(chId, { articleId: post.id, limit: 50 }),
+      ]);
+      setPosts((prev) =>
+        prev.map((p) =>
+          p.id === post.id
+            ? {
+                ...p,
+                body: detail.body || p.body,
+                version: detail.version,
+                pinned: Boolean(detail.pinned),
+                essence: Boolean(detail.featured),
+                locked: Boolean(detail.moderatorClosed || detail.authorClosed),
+                likes: detail.reactionCount ?? p.likes,
+                reactedByMe: Boolean(detail.reactedByMe),
+                comments: (commentsPage.items ?? []).map((c) => ({
+                  id: c.commentId,
+                  author: c.authorId,
+                  authorId: c.authorId,
+                  time: formatShortTime(c.createdAt),
+                  text: c.body,
+                })),
+              }
+            : p,
+        ),
+      );
+    } catch {
+      /* 详情拉取失败时保留当前卡片摘要 */
+    }
+  }
+
+  async function toggleField(postId: string, field: "pinned" | "essence" | "locked", label: string) {
+    if (!canManagePosts) return;
+    const target = posts.find((p) => p.id === postId);
+    if (!target) return;
+    const nextValue = !target[field];
+    const chId = target.channelId || activeChannelId;
+
+    if (client && chId) {
+      try {
+        const requestId = createRequestId("mod");
+        const expectedVersion = target.version ?? 1;
+        let mutation: { version?: number } | undefined;
+        if (field === "pinned") {
+          mutation = await client.cmch.setArticlePinned(chId, {
+            articleId: postId,
+            requestId,
+            expectedVersion,
+            selected: nextValue,
+          });
+        } else if (field === "essence") {
+          mutation = await client.cmch.setArticleFeatured(chId, {
+            articleId: postId,
+            requestId,
+            expectedVersion,
+            selected: nextValue,
+          });
+        } else {
+          mutation = await client.cmch.setArticleModerationClosed(chId, {
+            articleId: postId,
+            requestId,
+            expectedVersion,
+            closed: nextValue,
+          });
+        }
+        setPosts((prev) =>
+          prev.map((p) =>
+            p.id === postId
+              ? { ...p, [field]: nextValue, version: mutation?.version ?? (p.version ?? 1) + 1 }
+              : p,
+          ),
+        );
+        setToast(`已更新帖子「${label}」状态`);
+        return;
+      } catch (err) {
+        setToast(err instanceof Error ? `操作失败：${err.message}` : "帖子治理操作失败");
+        return;
+      }
+    }
+
+    setPosts((prev) =>
+      prev.map((p) => (p.id === postId ? { ...p, [field]: nextValue } : p)),
+    );
+    setToast(`已更新帖子「${label}」状态`);
+  }
+
+  async function confirmDeletePost() {
+    if (!deleteConfirmPost || !canManagePosts) return;
+    const targetId = deleteConfirmPost.id;
+    const chId = deleteConfirmPost.channelId || activeChannelId;
+    if (client && chId) {
+      try {
+        await client.cmch.moderateDeleteArticle(chId, {
+          articleId: targetId,
+          requestId: createRequestId("del_art"),
+          expectedVersion: deleteConfirmPost.version ?? 1,
+        });
+      } catch (err) {
+        setToast(err instanceof Error ? `删帖失败：${err.message}` : "删帖失败");
+        return;
+      }
+    }
+    setPosts((prev) => prev.filter((p) => p.id !== targetId));
+    if (activePostId === targetId) setActivePostId(null);
+    setDeleteConfirmPost(null);
+    setToast("帖子已删除");
+  }
+
+  async function toggleLike(postId: string) {
+    const target = posts.find((p) => p.id === postId);
+    if (!target) return;
+    const alreadyLiked = Boolean(likedIds[postId] ?? target.reactedByMe);
+    const nextSelected = !alreadyLiked;
+    const chId = target.channelId || activeChannelId;
+
+    if (client && chId) {
+      try {
+        const res = await client.cmch.setReaction(chId, {
+          articleId: postId,
+          requestId: createRequestId("react"),
+          selected: nextSelected,
+        });
+        setLikedIds((prev) => ({ ...prev, [postId]: res.selected }));
+        setPosts((prev) =>
+          prev.map((p) =>
+            p.id === postId ? { ...p, likes: res.reactionCount, reactedByMe: res.selected } : p,
+          ),
+        );
+        return;
+      } catch (err) {
+        setToast(err instanceof Error ? `点赞失败：${err.message}` : "点赞失败");
+        return;
+      }
+    }
+
+    setLikedIds((prev) => ({ ...prev, [postId]: nextSelected }));
+    setPosts((prev) =>
+      prev.map((p) =>
+        p.id === postId ? { ...p, likes: Math.max(0, p.likes + (alreadyLiked ? -1 : 1)) } : p,
+      ),
+    );
+  }
+
+  async function submitReply() {
+    if (!activePost || activePost.locked) return;
+    const text = replyText.trim();
+    if (!text) return;
+    const chId = activePost.channelId || activeChannelId;
+    let commentId = `c_${Date.now()}`;
+    if (client && chId) {
+      try {
+        const created = await client.cmch.createComment(chId, {
+          articleId: activePost.id,
+          requestId: createRequestId("cmt"),
+          body: text,
+        });
+        commentId = created.commentId;
+      } catch (err) {
+        setToast(err instanceof Error ? `评论失败：${err.message}` : "发布评论失败");
+        return;
+      }
+    }
+    setPosts((prev) =>
+      prev.map((p) =>
+        p.id === activePost.id
+          ? {
+              ...p,
+              comments: [
+                ...p.comments,
+                { id: commentId, author: profile.name, time: "刚刚", text },
+              ],
+            }
+          : p,
+      ),
+    );
+    setReplyText("");
+    setToast("评论已发布");
+  }
+
+  async function deleteComment(postId: string, commentId: string) {
+    if (!canManagePosts) return;
+    const target = posts.find((p) => p.id === postId);
+    const chId = target?.channelId || activeChannelId;
+    if (client && chId) {
+      try {
+        await client.cmch.moderateDeleteComment(chId, {
+          articleId: postId,
+          commentId,
+          requestId: createRequestId("del_cmt"),
+        });
+      } catch (err) {
+        setToast(err instanceof Error ? `删评失败：${err.message}` : "删评失败");
+        return;
+      }
+    }
+    setPosts((prev) =>
+      prev.map((p) =>
+        p.id === postId
+          ? { ...p, comments: p.comments.filter((c) => c.id !== commentId) }
+          : p,
+      ),
+    );
+    setToast("评论已删除");
+  }
+
+  function polishDraft() {
+    if (!draftTitle.trim() && !draftBody.trim()) {
+      setDraftTitle("3 分钟搞定出海短剧前 3 秒钩子：实测高完播模板");
+      setDraftBody(
+        "1. 第一帧直接抛出核心冲突结果，省去冗长铺垫；\n2. 12 秒左右安排第一次情绪反转，留住信息流滑动用户；\n3. 单集结尾留一句强悬念台词，提高下一集连看率。",
+      );
+      setToast("雾语 AI 已生成干货草稿");
+      return;
+    }
+    setDraftBody(
+      (prev) =>
+        `${prev.trim()}\n\n【AI 结构化提炼】建议前置核心结论，并附上 1 个可复用的对比案例，方便社友快速收藏复盘。`,
+    );
+    setToast("雾语 AI 已完成结构润色");
+  }
+
+  async function publishPost() {
+    const title = draftTitle.trim();
+    const body = draftBody.trim();
+    if (!title || !body) {
+      setToast("请填写帖子标题与正文");
+      return;
+    }
+    let articleId = `p_${Date.now()}`;
+    let version = 1;
+    if (client && activeChannelId) {
+      try {
+        await client.cmch
+          .setArticleChannel(activeChannelId, { requestId: createRequestId("en_art"), enabled: true })
+          .catch(() => {});
+        const created = await client.cmch.createArticle(activeChannelId, {
+          requestId: createRequestId("art"),
+          title,
+          body,
+          tags: [draftTag],
+          allowReply: true,
+        });
+        articleId = created.articleId;
+        version = created.version;
+      } catch (err) {
+        setToast(err instanceof Error ? `发帖失败：${err.message}` : "发布干货帖失败");
+        return;
+      }
+    }
+    const newPost: ForumPost = {
+      id: articleId,
+      channelId: activeChannelId || undefined,
+      version,
+      tag: draftTag,
+      author: profile.name,
+      time: "刚刚",
+      pinned: false,
+      essence: false,
+      locked: false,
+      likes: 0,
+      title,
+      aiSummary: body.slice(0, 48).replace(/\s+/g, " ") + (body.length > 48 ? "…" : ""),
+      body,
+      comments: [],
+    };
+    setPosts((prev) => [newPost, ...prev]);
+    setDraftTitle("");
+    setDraftBody("");
+    setPublishOpen(false);
+    setActivePostId(newPost.id);
+    setToast("干货帖已发布");
+  }
+
+  if (activePost) {
+    return (
+      <section className="mx-auto w-full max-w-[960px] px-5 py-7">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+          <Button variant="ghost" size="sm" onClick={() => setActivePostId(null)}>
+            <ChevronLeft className="h-4 w-4" />
+            返回干货列表
+          </Button>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {canManagePosts && (
+              <>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => toggleField(activePost.id, "pinned", "置顶")}
+                >
+                  <Pin className="h-3.5 w-3.5" />
+                  {activePost.pinned ? "取消置顶" : "置顶"}
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => toggleField(activePost.id, "essence", "精华")}
+                >
+                  <Sparkles className="h-3.5 w-3.5" />
+                  {activePost.essence ? "取消精华" : "设为精华"}
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => toggleField(activePost.id, "locked", "锁评")}
+                >
+                  <Lock className="h-3.5 w-3.5" />
+                  {activePost.locked ? "解除锁评" : "锁定评论"}
+                </Button>
+                <Button
+                  variant="danger"
+                  size="sm"
+                  onClick={() => setDeleteConfirmPost(activePost)}
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  删除
+                </Button>
+              </>
+            )}
+            <Button variant="ghost" size="sm" onClick={() => onReportPost(activePost.title)}>
+              <Flag className="h-3.5 w-3.5" />
+              举报此帖
+            </Button>
+          </div>
+        </div>
+
+        <article className="rounded-[16px] border border-[var(--e-border)] bg-[var(--e-surface-solid)] p-6 shadow-[var(--e-shadow)]">
+          <div className="mb-2.5 flex flex-wrap items-center gap-1.5 text-[11px] font-semibold">
+            {activePost.pinned && (
+              <span className="rounded-[6px] bg-[var(--e-accent-soft)] px-2 py-0.5 text-[var(--e-accent)]">
+                置顶
+              </span>
+            )}
+            {activePost.essence && (
+              <span className="rounded-[6px] bg-[var(--e-ai-soft)] px-2 py-0.5 text-[var(--e-ai)]">
+                精华
+              </span>
+            )}
+            {activePost.locked && (
+              <span className="rounded-[6px] bg-[var(--e-surface-soft)] px-2 py-0.5 text-[var(--e-text-3)]">
+                已锁评
+              </span>
+            )}
+            <span className="rounded-[6px] bg-[var(--e-surface-soft)] px-2 py-0.5 text-[var(--e-text-2)]">
+              {activePost.tag}
+            </span>
+            <span className="text-[var(--e-text-3)] font-normal">
+              {activePost.author} · {activePost.time}
+            </span>
+          </div>
+
+          <h1 className="text-[20px] font-bold tracking-tight text-[var(--e-text)]">
+            {activePost.title}
+          </h1>
+
+          {featureFlags.enableAi && (
+            <div className="mt-4 rounded-[12px] border border-[var(--e-border)] bg-[var(--e-ai-soft)] px-3.5 py-2.5 text-[12.5px] leading-relaxed text-[var(--e-text-2)]">
+              <span className="mr-1.5 font-semibold text-[var(--e-ai)]">AI 30 秒摘要</span>
+              {activePost.aiSummary}
+            </div>
+          )}
+
+          <div className="mt-5 whitespace-pre-wrap text-[14px] leading-7 text-[var(--e-text)]">
+            {activePost.body}
+          </div>
+
+          <div className="mt-6 flex items-center gap-3 border-t border-[var(--e-border-subtle)] pt-4">
+            <Button
+              variant={likedIds[activePost.id] ? "soft" : "ghost"}
+              size="sm"
+              onClick={() => toggleLike(activePost.id)}
+            >
+              <Heart className="h-3.5 w-3.5" />
+              赞同 {activePost.likes}
+            </Button>
+            <span className="inline-flex items-center gap-1.5 text-[12.5px] text-[var(--e-text-3)]">
+              <MessageSquare className="h-3.5 w-3.5" />
+              {activePost.comments.length} 条评论
+            </span>
+          </div>
+        </article>
+
+        <section className="mt-4 rounded-[16px] border border-[var(--e-border)] bg-[var(--e-surface-solid)] p-5 shadow-[var(--e-shadow)]">
+          <h2 className="mb-3 text-[13.5px] font-semibold text-[var(--e-text)]">
+            讨论与补充（{activePost.comments.length}）
+          </h2>
+
+          {activePost.comments.length === 0 ? (
+            <p className="py-4 text-center text-[12.5px] text-[var(--e-text-3)]">
+              还没有评论，来补充你的实操经验吧。
+            </p>
+          ) : (
+            <div className="divide-y divide-[var(--e-border-subtle)]">
+              {activePost.comments.map((comment) => (
+                <div key={comment.id} className="flex items-start justify-between gap-3 py-3">
+                  <div>
+                    <div className="flex items-center gap-2 text-[12px]">
+                      <span className="font-semibold text-[var(--e-text)]">{comment.author}</span>
+                      <span className="text-[var(--e-text-3)]">{comment.time}</span>
+                    </div>
+                    <p className="mt-1 text-[13.5px] leading-relaxed text-[var(--e-text-2)]">
+                      {comment.text}
+                    </p>
+                  </div>
+                  {canManagePosts && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => deleteComment(activePost.id, comment.id)}
+                    >
+                      删评
+                    </Button>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+
+          {activePost.locked ? (
+            <div className="mt-4 flex items-center gap-2 rounded-[10px] border border-[var(--e-border)] bg-[var(--e-surface-soft)] px-3.5 py-2.5 text-[12.5px] text-[var(--e-text-3)]">
+              <Lock className="h-4 w-4 shrink-0" />
+              管理员已锁定本帖评论，当前仅支持浏览与收藏。
+            </div>
+          ) : (
+            <div className="mt-4 flex items-center gap-2">
+              <input
+                value={replyText}
+                onChange={(e) => setReplyText(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    submitReply();
+                  }
+                }}
+                placeholder="写下你的补充或提问…"
+                className="h-9 flex-1 rounded-[9px] border border-[var(--e-border)] bg-[var(--e-surface-soft)] px-3 text-[13px] text-[var(--e-text)] outline-none focus:border-[var(--e-accent)]"
+              />
+              <Button variant="primary" size="md" onClick={submitReply}>
+                发表评论
+              </Button>
+            </div>
+          )}
+        </section>
+
+        <Dialog
+          open={Boolean(deleteConfirmPost)}
+          onClose={() => setDeleteConfirmPost(null)}
+          title="删除干货帖"
+          subtitle="删除后不可恢复，所有关联评论也将同步移除。"
+          size="sm"
+          footer={
+            <>
+              <Button variant="ghost" onClick={() => setDeleteConfirmPost(null)}>
+                取消
+              </Button>
+              <Button variant="danger" onClick={confirmDeletePost}>
+                确认删除
+              </Button>
+            </>
+          }
+        >
+          <p className="text-[13px] leading-relaxed text-[var(--e-text-2)]">
+            确认要永久删除帖子「{deleteConfirmPost?.title}」吗？
+          </p>
+        </Dialog>
+      </section>
+    );
+  }
+
+  return (
+    <section className="mx-auto w-full max-w-[1120px] px-5 py-7">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-[20px] font-bold tracking-tight text-[var(--e-text)]">干货沉淀区</h1>
+          <p className="mt-0.5 text-[12.5px] text-[var(--e-text-3)]">
+            结构化拉片拆解、工具实操与避坑清单，告别聊天记录刷屏丢失。
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          {canManagePosts && (
+            <Button variant="ghost" size="md" onClick={onOpenManagePosts}>
+              <Settings2 className="h-4 w-4" />
+              管理帖子
+            </Button>
+          )}
+          <Button variant="primary" size="md" onClick={() => setPublishOpen(true)}>
+            <Plus className="h-4 w-4" />
+            发布干货
+          </Button>
+        </div>
+      </div>
+
+      <div className="mb-4 overflow-x-auto pb-1">
+        <SegmentedControl
+          value={filter}
+          onChange={setFilter}
+          options={[
+            { value: "all", label: "全部" },
+            { value: "essence", label: "精华" },
+            { value: "拉片拆解", label: "拉片拆解" },
+            { value: "工具实操", label: "工具实操" },
+            { value: "避坑指南", label: "避坑指南" },
+          ]}
+        />
+      </div>
+
+      <div className="overflow-hidden rounded-[20px] border border-[var(--e-border)] bg-[var(--e-glass)] backdrop-blur-xl shadow-[var(--e-shadow)]">
+        {visiblePosts.length === 0 ? (
+          <div className="px-6 py-14 text-center text-[13px] text-[var(--e-text-3)]">
+            当前分类下还没有干货帖，点击右上角「发布干货」分享第一篇吧。
+          </div>
+        ) : (
+          <div className="divide-y divide-[var(--e-border-subtle)]">
+            {visiblePosts.map((post) => (
+              <div
+                key={post.id}
+                onClick={() => void openPostDetail(post)}
+                className="group cursor-pointer px-6 py-4.5 transition-colors hover:bg-[var(--e-surface)]"
+              >
+                <div className="flex items-start justify-between gap-4">
+                  <div className="min-w-0 flex-1">
+                    <div className="mb-1.5 flex flex-wrap items-center gap-1.5 text-[11px] font-semibold">
+                      {post.pinned && (
+                        <span className="rounded-[6px] bg-[var(--e-accent-soft)] px-1.5 py-0.5 text-[var(--e-accent)]">
+                          置顶
+                        </span>
+                      )}
+                      {post.essence && (
+                        <span className="rounded-[6px] bg-[var(--e-ai-soft)] px-1.5 py-0.5 text-[var(--e-ai)]">
+                          精华
+                        </span>
+                      )}
+                      {post.locked && (
+                        <span className="rounded-[6px] bg-[var(--e-surface-soft)] px-1.5 py-0.5 text-[var(--e-text-3)]">
+                          锁评
+                        </span>
+                      )}
+                      <span className="rounded-[6px] bg-[var(--e-surface-soft)] px-1.5 py-0.5 text-[var(--e-text-2)]">
+                        {post.tag}
+                      </span>
+                      <span className="font-normal text-[var(--e-text-3)]">
+                        {post.author} · {post.time}
+                      </span>
+                    </div>
+
+                    <h2 className="text-[15.5px] font-semibold text-[var(--e-text)] transition-colors group-hover:text-[var(--e-accent)]">
+                      {post.title}
+                    </h2>
+
+                    {featureFlags.enableAi && (
+                      <p className="mt-1.5 truncate text-[12.5px] text-[var(--e-text-2)]">
+                        <span className="mr-1.5 font-semibold text-[var(--e-ai)]">AI 摘要</span>
+                        {post.aiSummary}
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="flex shrink-0 items-center gap-3.5 pt-1 text-[12px] text-[var(--e-text-3)]">
+                    <span className="inline-flex items-center gap-1">
+                      <Heart className="h-3.5 w-3.5" />
+                      {post.likes}
+                    </span>
+                    <span className="inline-flex items-center gap-1">
+                      <MessageSquare className="h-3.5 w-3.5" />
+                      {post.comments.length}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <Dialog
+        open={publishOpen}
+        onClose={() => setPublishOpen(false)}
+        title="发布干货帖"
+        subtitle="分享你的拆解经验、工具实操或避坑清单"
+        size="lg"
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => setPublishOpen(false)}>
+              取消
+            </Button>
+            <Button variant="primary" onClick={publishPost}>
+              发布到干货区
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <SegmentedControl
+              value={draftTag}
+              onChange={setDraftTag}
+              options={[
+                { value: "拉片拆解", label: "拉片拆解" },
+                { value: "工具实操", label: "工具实操" },
+                { value: "避坑指南", label: "避坑指南" },
+              ]}
+            />
+            {featureFlags.enableAi && (
+              <Button variant="ai" size="sm" onClick={polishDraft}>
+                <Sparkles className="h-3.5 w-3.5" />
+                雾语 AI 润色提纲
+              </Button>
+            )}
+          </div>
+
+          <label className="block">
+            <span className="mb-1.5 block text-[12px] font-medium text-[var(--e-text-2)]">
+              帖子标题
+            </span>
+            <input
+              value={draftTitle}
+              onChange={(e) => setDraftTitle(e.target.value)}
+              placeholder="例如：爆款短剧前 3 集钩子拆解模板"
+              className="h-10 w-full rounded-[9px] border border-[var(--e-border)] bg-[var(--e-surface-soft)] px-3 text-[13.5px] text-[var(--e-text)] outline-none focus:border-[var(--e-accent)]"
+            />
+          </label>
+
+          <label className="block">
+            <span className="mb-1.5 block text-[12px] font-medium text-[var(--e-text-2)]">
+              正文内容
+            </span>
+            <textarea
+              value={draftBody}
+              onChange={(e) => setDraftBody(e.target.value)}
+              rows={6}
+              placeholder="写下你的核心方法、关键步骤或踩坑总结…"
+              className="w-full rounded-[9px] border border-[var(--e-border)] bg-[var(--e-surface-soft)] p-3 text-[13.5px] leading-relaxed text-[var(--e-text)] outline-none focus:border-[var(--e-accent)]"
+            />
+          </label>
+        </div>
+      </Dialog>
+
+      <Dialog
+        open={Boolean(deleteConfirmPost)}
+        onClose={() => setDeleteConfirmPost(null)}
+        title="删除干货帖"
+        subtitle="删除后不可恢复，所有关联评论也将同步移除。"
+        size="sm"
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => setDeleteConfirmPost(null)}>
+              取消
+            </Button>
+            <Button variant="danger" onClick={confirmDeletePost}>
+              确认删除
+            </Button>
+          </>
+        }
+      >
+        <p className="text-[13px] leading-relaxed text-[var(--e-text-2)]">
+          确认要永久删除帖子「{deleteConfirmPost?.title}」吗？
+        </p>
+      </Dialog>
+    </section>
+  );
+}

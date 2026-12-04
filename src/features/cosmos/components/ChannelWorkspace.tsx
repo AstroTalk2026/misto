@@ -1,0 +1,555 @@
+"use client";
+/** 频道 IM 工作区：支持频道搜索与折叠分组、私有频道严格隐藏、引用回复、翻译、撤回、举报、历史搜索与在线成员栏。 */
+import { useEffect, useRef, useState } from "react";
+import { useAtom, useSetAtom } from "jotai";
+import {
+  ChevronDown,
+  ChevronRight,
+  Hash,
+  Image as ImageIcon,
+  Lock,
+  Search,
+  Sparkles,
+  Users,
+  X,
+} from "lucide-react";
+import {
+  activeChannelIdAtom,
+  channelGroupsAtom,
+  channelMessagesAtom,
+  channelsAtom,
+  cosmosMembersAtom,
+  personaAtom,
+  rolesAtom,
+  toastAtom,
+} from "../model/mistoStore";
+import {
+  canAccessChannel,
+  canSpeakInChannel,
+  hasPermission,
+} from "../permissions";
+import { drawerAtom, localeAtom } from "@/shared/state/appAtoms";
+import { featureFlags } from "@/shared/config/features";
+import { Button } from "@/shared/ui/Button";
+import { Dialog } from "@/shared/ui/Dialog";
+import { useMistoSdk } from "@/adapters/sdk/MistoSdkProvider";
+import { bridgeTranslate } from "@/adapters/sdk/mistoBridge";
+
+export function ChannelWorkspace({
+  onOpenReport,
+  onOpenAi,
+}: {
+  onOpenReport: (target: string) => void;
+  onOpenAi: (prefill?: string) => void;
+}) {
+  const { client, user } = useMistoSdk();
+  const [groups] = useAtom(channelGroupsAtom);
+  const [channels] = useAtom(channelsAtom);
+  const [activeId, setActiveId] = useAtom(activeChannelIdAtom);
+  const [messages, setMessages] = useAtom(channelMessagesAtom);
+  const [members] = useAtom(cosmosMembersAtom);
+  const [roles] = useAtom(rolesAtom);
+  const [persona] = useAtom(personaAtom);
+  const [locale] = useAtom(localeAtom);
+  const setDrawer = useSetAtom(drawerAtom);
+  const setToast = useSetAtom(toastAtom);
+
+  const [chSearch, setChSearch] = useState("");
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+  const [draft, setDraft] = useState("");
+  const [replyTarget, setReplyTarget] = useState<string | null>(null);
+  const [memberRailOpen, setMemberRailOpen] = useState(true);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const messagesEndRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+  }, [messages.length, activeId]);
+
+  const currentUserId =
+    user?.userId ?? (persona === "owner" ? "u_lin" : persona === "admin" ? "u_su" : "u_zhe");
+  const senderMeta = {
+    owner: { author: user?.nickname || "林远", avatar: "林", color: "var(--e-accent)", role: "社群主" },
+    admin: { author: "苏晴", avatar: "苏", color: "#FB7185", role: "管理员" },
+    member: { author: "阿哲", avatar: "哲", color: "#0EA5E9", role: "成员" },
+  }[persona];
+
+  const notify = (msg: string) => {
+    setToast(msg);
+    window.setTimeout(() => setToast(""), 2300);
+  };
+
+  // 普通成员视角严格过滤未授权私有频道
+  const visibleChannels = channels.filter((c) => canAccessChannel(c, currentUserId, persona));
+  const activeChannel =
+    visibleChannels.find((c) => c.id === activeId) ?? visibleChannels[0] ?? null;
+  const canSpeak = activeChannel ? canSpeakInChannel(activeChannel, persona, roles) : false;
+  const canModPosts = hasPermission(persona, "manage_posts", roles);
+  const canModChannels = hasPermission(persona, "manage_channels", roles);
+
+  const handleSend = async () => {
+    const text = draft.trim();
+    if (!text) return;
+    const composedText = replyTarget ? `> ${replyTarget}\n${text}` : text;
+    let serverMsgId: string | undefined;
+
+    if (client && activeChannel) {
+      try {
+        const ack = await client.cmch.sendTextMessage(activeChannel.id, composedText);
+        serverMsgId = ack.serverMsgId;
+      } catch (err) {
+        notify(err instanceof Error ? `发送失败：${err.message}` : "频道消息发送失败");
+        return;
+      }
+    }
+
+    setMessages((prev) => [
+      ...prev,
+      {
+        id: serverMsgId || `m_${Date.now()}`,
+        serverMsgId,
+        authorId: user?.userId,
+        author: senderMeta.author,
+        avatar: senderMeta.avatar,
+        color: senderMeta.color,
+        role: senderMeta.role,
+        time: "刚刚",
+        text,
+        quote: replyTarget,
+      },
+    ]);
+    setDraft("");
+    setReplyTarget(null);
+  };
+
+  const handleTranslate = async (msgId: string) => {
+    const target = messages.find((m) => m.id === msgId);
+    if (!target) return;
+    if (target.translation) {
+      setMessages((prev) =>
+        prev.map((m) => (m.id === msgId ? { ...m, hideTrans: !m.hideTrans } : m)),
+      );
+      return;
+    }
+    const translated = await bridgeTranslate(client, target.text, locale);
+    setMessages((prev) =>
+      prev.map((m) =>
+        m.id === msgId ? { ...m, translation: translated, hideTrans: false } : m,
+      ),
+    );
+  };
+
+  const searchHits = messages.filter(
+    (m) =>
+      !m.recalled &&
+      !m.isImage &&
+      (!searchQuery.trim() ||
+        m.text.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        m.author.toLowerCase().includes(searchQuery.toLowerCase())),
+  );
+
+  return (
+    <section className="h-full max-w-[1600px] w-full mx-auto px-4 sm:px-6 py-4 flex gap-4 xl:gap-5 min-h-0">
+      {/* 左侧可搜索、可折叠分组频道目录 */}
+      <aside className="w-[212px] xl:w-[232px] 2xl:w-[252px] shrink-0 hidden md:flex flex-col min-h-0 gap-2.5">
+        <input
+          type="text"
+          value={chSearch}
+          onChange={(e) => setChSearch(e.target.value)}
+          placeholder="筛选频道…"
+          className="w-full h-8 px-3 rounded-lg text-xs outline-none bg-[var(--e-surface)] border border-[var(--e-border)] text-[var(--e-ink)]"
+        />
+        <div className="flex-1 space-y-3 overflow-y-auto pr-1">
+          {groups.map((g) => {
+            const list = visibleChannels.filter(
+              (c) =>
+                c.groupId === g.id &&
+                (!chSearch.trim() || c.name.toLowerCase().includes(chSearch.toLowerCase())),
+            );
+            if (list.length === 0) return null;
+            const isCollapsed = !chSearch.trim() && Boolean(collapsed[g.id]);
+            return (
+              <div key={g.id} className="space-y-0.5">
+                <button
+                  type="button"
+                  onClick={() => setCollapsed((prev) => ({ ...prev, [g.id]: !prev[g.id] }))}
+                  className="w-full px-2 py-1 text-[11px] font-medium text-[var(--e-muted)] flex items-center justify-between cursor-pointer rounded-md hover:bg-[var(--e-hover)]"
+                >
+                  <span className="flex items-center gap-1">
+                    {isCollapsed ? <ChevronRight size={12} /> : <ChevronDown size={12} />}
+                    <span>{g.name}</span>
+                  </span>
+                  <span className="tabular-nums">{list.length}</span>
+                </button>
+                {!isCollapsed &&
+                  list.map((ch) => {
+                    const active = activeChannel?.id === ch.id;
+                    return (
+                      <button
+                        key={ch.id}
+                        type="button"
+                        onClick={() => setActiveId(ch.id)}
+                        className={`w-full h-8 px-2.5 rounded-lg text-left text-[13px] flex items-center gap-2 cursor-pointer transition ${
+                          active
+                            ? "bg-[var(--e-active)] text-[var(--e-accent)] font-semibold"
+                            : "text-[var(--e-ink2)] hover:bg-[var(--e-hover)]"
+                        }`}
+                      >
+                        <span className="opacity-70 shrink-0">
+                          {ch.isPrivate ? <Lock size={13} /> : <Hash size={13} />}
+                        </span>
+                        <span className="flex-1 truncate">{ch.name}</span>
+                        {ch.speakMode === "admin_only" && (
+                          <span className="text-[10px] text-[var(--e-muted)]">公告</span>
+                        )}
+                      </button>
+                    );
+                  })}
+              </div>
+            );
+          })}
+        </div>
+      </aside>
+
+      {/* 中间频道主聊天卡 */}
+      <div className="flex-1 min-w-0 min-h-0 rounded-[20px] bg-[var(--e-glass)] backdrop-blur-xl border border-[var(--e-border)] shadow-[var(--e-shadow)] flex flex-col overflow-hidden">
+        <div className="px-6 py-3.5 border-b border-[var(--e-border)] flex items-center justify-between gap-2 shrink-0">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="text-[var(--e-muted)]">
+              {activeChannel?.isPrivate ? <Lock size={14} /> : <Hash size={14} />}
+            </span>
+            <span className="font-semibold text-[15px] truncate">
+              {activeChannel?.name ?? "频道"}
+            </span>
+            {activeChannel?.isPrivate && (
+              <span className="text-[10px] px-2 py-0.5 rounded-full font-medium bg-[var(--e-active)] text-[var(--e-accent)]">
+                私有 · {activeChannel.access.length} 条授权
+              </span>
+            )}
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <Button size="sm" variant="glass" onClick={() => setSearchOpen(true)}>
+              <Search size={12} />
+              <span>搜索</span>
+            </Button>
+            {featureFlags.enableAi && (
+              <Button
+                size="sm"
+                variant="ai"
+                onClick={() =>
+                  onOpenAi(
+                    canModPosts
+                      ? "把当前频道刚才的精华整理成干货帖草稿"
+                      : "帮我总结当前频道刚才聊了啥",
+                  )
+                }
+              >
+                <Sparkles size={12} />
+                <span>{canModPosts ? "聊天转干货" : "AI 总结"}</span>
+              </Button>
+            )}
+            <Button
+              size="sm"
+              variant="glass"
+              onClick={() => setMemberRailOpen((v) => !v)}
+            >
+              <Users size={12} />
+              <span>成员</span>
+            </Button>
+          </div>
+        </div>
+
+        {/* 消息流 */}
+        <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4">
+          <div className="flex justify-center">
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-[11px] bg-[rgba(217,119,6,0.07)] border border-[rgba(217,119,6,0.14)] text-[var(--e-ink2)]">
+              <strong className="text-[var(--e-amber)]">安全提醒</strong>
+              <span>文明交流，谨防站外转账与诈骗引流；发现违规可悬停消息一键举报</span>
+            </span>
+          </div>
+
+          {messages.map((m) => {
+            if (m.recalled) {
+              return (
+                <div key={m.id} className="flex justify-center py-1">
+                  <span className="text-[11px] px-3 py-0.5 rounded-md bg-[var(--e-subtle)] text-[var(--e-muted)]">
+                    {m.author} 撤回了一条消息
+                  </span>
+                </div>
+              );
+            }
+            const isMine = m.author === senderMeta.author;
+            return (
+              <div
+                key={m.id}
+                className="group relative flex items-start gap-3 p-2 -mx-2 rounded-xl hover:bg-[var(--e-hover)] transition"
+              >
+                <div
+                  className="w-9 h-9 rounded-full text-white text-xs font-semibold flex items-center justify-center shrink-0 mt-0.5"
+                  style={{ background: m.color }}
+                >
+                  {m.avatar}
+                </div>
+                <div className="flex-1 min-w-0 space-y-1">
+                  <div className="flex items-baseline gap-2">
+                    <span className="font-semibold text-sm">{m.author}</span>
+                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-[var(--e-subtle)] text-[var(--e-muted)]">
+                      {m.role}
+                    </span>
+                    <span className="text-[11px] text-[var(--e-muted)]">{m.time}</span>
+                  </div>
+                  {m.quote && (
+                    <div className="text-xs px-2.5 py-1 rounded-lg border-l-2 border-[var(--e-accent)] bg-[var(--e-subtle)] text-[var(--e-muted)] truncate">
+                      {m.quote}
+                    </div>
+                  )}
+                  {m.isImage ? (
+                    <div
+                      className="w-56 h-32 rounded-xl flex items-center justify-center text-xs font-medium text-white shadow-sm"
+                      style={{ background: "linear-gradient(135deg,#818CF8,#38BDF8)" }}
+                    >
+                      分镜参考图_03.png
+                    </div>
+                  ) : (
+                    <p className="text-[14px] leading-relaxed text-[var(--e-ink)]">{m.text}</p>
+                  )}
+                  {m.translation && !m.hideTrans && (
+                    <div className="mt-1 text-xs px-3 py-1.5 rounded-lg inline-block bg-[var(--e-subtle)] text-[var(--e-muted)]">
+                      <span className="font-medium text-[var(--e-accent)] mr-1">译</span>
+                      {m.translation}
+                    </div>
+                  )}
+                </div>
+
+                {/* 消息悬停操作条 */}
+                <div className="opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto transition absolute right-2 -top-2 flex items-center gap-0.5 px-1.5 py-1 rounded-lg bg-[var(--e-surface)] border border-[var(--e-border-strong)] shadow-sm text-[11px]">
+                  <button
+                    type="button"
+                    onClick={() => setReplyTarget(`${m.author}：${m.text.slice(0, 22)}`)}
+                    className="px-2 py-0.5 rounded-md hover:bg-[var(--e-hover)] cursor-pointer"
+                  >
+                    回复
+                  </button>
+                  {!m.isImage && (
+                    <button
+                      type="button"
+                      onClick={() => void handleTranslate(m.id)}
+                      className="px-2 py-0.5 rounded-md hover:bg-[var(--e-hover)] cursor-pointer"
+                    >
+                      {m.translation && !m.hideTrans ? "收起译文" : "翻译"}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => notify("已复制消息内容")}
+                    className="px-2 py-0.5 rounded-md hover:bg-[var(--e-hover)] cursor-pointer"
+                  >
+                    复制
+                  </button>
+                  {isMine ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMessages((prev) =>
+                          prev.map((x) => (x.id === m.id ? { ...x, recalled: true } : x)),
+                        );
+                        notify("已撤回消息");
+                      }}
+                      className="px-2 py-0.5 rounded-md hover:bg-[var(--e-hover)] text-[var(--e-muted)] cursor-pointer"
+                    >
+                      撤回
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => onOpenReport(`频道消息 · ${m.author}`)}
+                      className="px-2 py-0.5 rounded-md hover:bg-[var(--e-hover)] text-[var(--e-amber)] cursor-pointer"
+                    >
+                      举报
+                    </button>
+                  )}
+                  {canModPosts && featureFlags.enableAi && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenAi(`把「${m.author}」这条消息整理成干货帖`)}
+                      className="px-2 py-0.5 rounded-md hover:bg-[var(--e-hover)] text-[var(--e-accent)] cursor-pointer"
+                    >
+                      转干货
+                    </button>
+                  )}
+                  {canModChannels && !isMine && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMessages((prev) => prev.filter((x) => x.id !== m.id));
+                        notify("管理员已删除该消息");
+                      }}
+                      className="px-2 py-0.5 rounded-md hover:bg-[var(--e-hover)] text-[var(--e-danger)] cursor-pointer"
+                    >
+                      删除
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+          <div ref={messagesEndRef} />
+        </div>
+
+        {/* 引用回复条 */}
+        {replyTarget && (
+          <div className="px-4 py-2 border-t border-[var(--e-border)] bg-[var(--e-subtle)] flex items-center justify-between text-xs">
+            <span className="truncate text-[var(--e-ink2)]">回复 {replyTarget}</span>
+            <button
+              type="button"
+              onClick={() => setReplyTarget(null)}
+              className="text-[var(--e-muted)] hover:text-[var(--e-ink)] cursor-pointer ml-2"
+            >
+              <X size={14} />
+            </button>
+          </div>
+        )}
+
+        {/* 输入区 */}
+        <div className="p-3 border-t border-[var(--e-border)] shrink-0">
+          {canSpeak ? (
+            <div className="rounded-xl p-1.5 pl-2.5 bg-[var(--e-bg)] border border-[var(--e-border)] flex items-center gap-2">
+              {featureFlags.enableAi && (
+                <Button
+                  size="sm"
+                  variant="ai"
+                  onClick={() => setDraft((d) => `@雾语 ${d}`)}
+                >
+                  <Sparkles size={12} />
+                  <span>@雾语</span>
+                </Button>
+              )}
+              <input
+                type="text"
+                value={draft}
+                onChange={(e) => setDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") handleSend();
+                }}
+                placeholder={`发消息到 #${activeChannel?.name ?? "频道"}…`}
+                className="flex-1 bg-transparent outline-none text-sm py-1 text-[var(--e-ink)]"
+              />
+              <button
+                type="button"
+                aria-label="发送示例图片"
+                onClick={() => {
+                  setMessages((prev) => [
+                    ...prev,
+                    {
+                      id: `img_${Date.now()}`,
+                      author: senderMeta.author,
+                      avatar: senderMeta.avatar,
+                      color: senderMeta.color,
+                      role: senderMeta.role,
+                      time: "刚刚",
+                      text: "图片",
+                      isImage: true,
+                    },
+                  ]);
+                }}
+                className="w-8 h-8 rounded-lg inline-flex items-center justify-center text-[var(--e-muted)] hover:bg-[var(--e-hover)] cursor-pointer"
+              >
+                <ImageIcon size={15} />
+              </button>
+              <Button variant="primary" onClick={handleSend}>
+                发送
+              </Button>
+            </div>
+          ) : !activeChannel ? (
+            <div className="rounded-lg py-2 text-center text-xs bg-[var(--e-subtle)] text-[var(--e-muted)]">
+              当前宇宙暂无可用频道，管理员可在顶栏「管理」中新建频道
+            </div>
+          ) : (
+            <div className="rounded-lg py-2 text-center text-xs bg-[var(--e-subtle)] text-[var(--e-muted)]">
+              本频道已设为公告模式，仅管理员可发言
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* 可折叠在线成员栏 */}
+      {memberRailOpen && (
+        <aside className="hidden xl:flex w-[208px] 2xl:w-[232px] shrink-0 rounded-[20px] bg-[var(--e-glass)] backdrop-blur-xl border border-[var(--e-border)] p-4 flex-col gap-3 overflow-y-auto text-xs">
+          <div className="font-semibold flex items-center justify-between text-[var(--e-muted)]">
+            <span>在线成员 · {members.length}</span>
+            <button
+              type="button"
+              onClick={() => setMemberRailOpen(false)}
+              className="cursor-pointer hover:text-[var(--e-ink)]"
+            >
+              <X size={14} />
+            </button>
+          </div>
+          <div className="space-y-1.5">
+            {members.map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                onClick={() => setDrawer("messages")}
+                className="w-full flex items-center gap-2 p-1.5 rounded-lg hover:bg-[var(--e-hover)] cursor-pointer text-left"
+              >
+                <span
+                  className="w-7 h-7 rounded-full text-white flex items-center justify-center font-semibold text-[11px]"
+                  style={{ background: m.color }}
+                >
+                  {m.avatar}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <div className="font-medium truncate text-[var(--e-ink)]">{m.name}</div>
+                  <div className="text-[10px] text-[var(--e-muted)]">
+                    {roles.find((r) => r.code === m.roleCode)?.name ?? "成员"}
+                  </div>
+                </div>
+              </button>
+            ))}
+          </div>
+        </aside>
+      )}
+
+      {/* 历史消息搜索弹窗 */}
+      <Dialog
+        open={searchOpen}
+        onClose={() => setSearchOpen(false)}
+        title="搜索历史消息"
+        subtitle="按关键词或发送者检索当前频道"
+        size="md"
+      >
+        <input
+          type="text"
+          value={searchQuery}
+          onChange={(e) => setSearchQuery(e.target.value)}
+          placeholder="输入关键词…"
+          className="w-full h-[38px] px-3 rounded-[9px] bg-[var(--e-bg)] border border-[var(--e-border-strong)] outline-none text-sm text-[var(--e-ink)]"
+        />
+        <div className="max-h-60 overflow-y-auto space-y-1.5 text-xs">
+          {searchHits.map((hit) => (
+            <button
+              key={hit.id}
+              type="button"
+              onClick={() => {
+                setSearchOpen(false);
+                notify(`已定位到 ${hit.author} 的消息`);
+              }}
+              className="w-full text-left p-2.5 rounded-lg bg-[var(--e-subtle)] hover:bg-[var(--e-hover)] cursor-pointer space-y-0.5"
+            >
+              <div className="flex justify-between">
+                <span className="font-semibold">{hit.author}</span>
+                <span className="text-[var(--e-muted)]">{hit.time}</span>
+              </div>
+              <div className="truncate text-[var(--e-ink2)]">{hit.text}</div>
+            </button>
+          ))}
+          {searchHits.length === 0 && (
+            <div className="py-6 text-center text-[var(--e-muted)]">无匹配的历史消息</div>
+          )}
+        </div>
+      </Dialog>
+    </section>
+  );
+}

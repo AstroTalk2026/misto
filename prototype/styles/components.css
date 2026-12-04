@@ -1,0 +1,98 @@
+/* Misto · 晨雾语社 共享组件样式 */
+.ethereal { background: var(--e-bg); color: var(--e-ink); transition: background 220ms ease, color 220ms ease; }
+    .e-card { background: var(--e-surface); border: 1px solid var(--e-border); border-radius: 14px; box-shadow: var(--e-shadow); }
+    .e-glass { background: var(--e-glass); backdrop-filter: blur(22px); border: 1px solid var(--e-border); }
+    .e-ai { background: var(--e-ai-soft); border: 1px solid var(--e-ai-border); border-radius: 10px; }
+    .e-btn { border-radius: 8px; transition: background 140ms ease, color 140ms ease; }
+    .e-btn:hover { background: var(--e-hover); }
+    .e-pill-active { background: var(--e-surface); color: var(--e-ink); font-weight: 600; box-shadow: 0 1px 4px rgba(0,0,0,0.06); }
+
+    /* Guarantee .hidden ALWAYS wins over .pill / sm:inline-flex */
+    .hidden { display: none !important; }
+
+    /* Concentric Segmented Control (10px outer track + 7px inner button, zero oval-vs-rect clash) */
+    .seg-track {
+      display: inline-flex; align-items: center; gap: 2px;
+      padding: 3px; border-radius: 10px; height: 34px;
+      background: var(--e-subtle); border: 1px solid var(--e-border);
+    }
+    .seg-btn {
+      display: inline-flex; align-items: center; justify-content: center;
+      height: 26px; padding: 0 11px; border-radius: 7px;
+      font-size: 12px; font-weight: 500; color: var(--e-muted);
+      cursor: pointer; transition: all 140ms ease; white-space: nowrap;
+    }
+    .seg-btn:hover { color: var(--e-ink); }
+    .seg-btn.active {
+      background: var(--e-surface); color: var(--e-ink); font-weight: 600;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+    }
+
+    /* Unified Tertiary Modal System (.m-dialog: Header / Body / Footer) */
+    .m-backdrop {
+      position: absolute; inset: 0; z-index: 50;
+      background: rgba(15, 18, 30, 0.28); backdrop-filter: blur(6px);
+      display: flex; align-items: center; justify-content: center; padding: 16px;
+    }
+    .m-dialog {
+      width: 100%; max-width: 440px; border-radius: 16px; overflow: hidden;
+      background: var(--e-surface); border: 1px solid var(--e-border-strong);
+      box-shadow: 0 22px 60px rgba(15, 18, 36, 0.16);
+      display: flex; flex-direction: column;
+    }
+    .m-dialog-sm { max-width: 400px; }
+    .m-dialog-md { max-width: 480px; }
+    .m-dialog-lg { max-width: 540px; }
+    .m-dialog-hd {
+      padding: 16px 20px 14px; border-bottom: 1px solid var(--e-border);
+      display: flex; align-items: flex-start; justify-content: space-between; gap: 12px;
+    }
+    .m-dialog-title { font-size: 15px; font-weight: 600; letter-spacing: -0.01em; color: var(--e-ink); line-height: 1.35; }
+    .m-dialog-sub { font-size: 12px; color: var(--e-muted); margin-top: 2px; line-height: 1.4; }
+    .m-dialog-close {
+      width: 28px; height: 28px; border-radius: 8px; flex-shrink: 0;
+      display: inline-flex; align-items: center; justify-content: center;
+      color: var(--e-muted); cursor: pointer; transition: background 130ms, color 130ms;
+    }
+    .m-dialog-close:hover { background: var(--e-hover); color: var(--e-ink); }
+    .m-dialog-bd { padding: 18px 20px; display: flex; flex-direction: column; gap: 14px; }
+    .m-dialog-ft {
+      padding: 12px 20px; border-top: 1px solid var(--e-border); background: var(--e-bg);
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    }
+    .m-dialog-ft-end { justify-content: flex-end; }
+    .m-field {
+      width: 100%; height: 38px; padding: 0 12px; border-radius: 9px;
+      background: var(--e-bg); border: 1px solid var(--e-border-strong);
+      color: var(--e-ink); font-size: 13px; outline: none;
+      transition: border-color 140ms, box-shadow 140ms, background 140ms;
+    }
+    .m-field:focus { border-color: var(--e-accent); box-shadow: 0 0 0 3px var(--e-active); background: var(--e-surface); }
+    textarea.m-field { height: auto; padding: 10px 12px; resize: none; line-height: 1.55; }
+    .m-label { display: block; font-size: 12px; font-weight: 500; color: var(--e-ink2); margin-bottom: 6px; }
+    .pill-danger { background: var(--e-danger); color: #fff; }
+    .pill-danger:hover { filter: brightness(0.93); }
+
+    /* Disciplined Button Radii (8px-9px for controls; reserve full-round only for orb/avatars/dots) */
+    .pill {
+      display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+      height: 32px; padding: 0 13px; border-radius: 9px;
+      font-size: 12.5px; font-weight: 500; cursor: pointer;
+      transition: all 140ms ease; white-space: nowrap; user-select: none;
+    }
+    .pill:active { transform: scale(0.98); }
+    .pill-sm { height: 27px; padding: 0 10px; font-size: 12px; border-radius: 7px; }
+    .pill-primary { background: var(--e-accent); color: var(--e-accent-fg); box-shadow: 0 4px 12px rgba(91,91,240,0.22); }
+    .pill-primary:hover { filter: brightness(1.06); }
+    .pill-soft { background: var(--e-active); color: var(--e-accent); }
+    .pill-glass { background: var(--e-glass); border: 1px solid var(--e-border); color: var(--e-ink); }
+    .pill-glass:hover { background: var(--e-surface); }
+    .pill-ghost { background: transparent; color: var(--e-ink2); }
+    .pill-ghost:hover { background: var(--e-hover); color: var(--e-ink); }
+    .pill-ai { background: var(--e-ai-soft); border: 1px solid var(--e-ai-border); color: var(--e-ink); }
+
+    .switch { width: 38px; height: 22px; border-radius: 99px; position: relative; cursor: pointer; transition: background 160ms; flex-shrink: 0; }
+    .switch-dot { width: 18px; height: 18px; border-radius: 99px; background: #fff; position: absolute; top: 2px; transition: left 160ms; box-shadow: 0 1px 3px rgba(0,0,0,0.18); }
+
+    .msg-row .msg-actions { opacity: 0; pointer-events: none; transition: opacity 130ms ease; }
+    .msg-row:hover .msg-actions { opacity: 1; pointer-events: auto; }

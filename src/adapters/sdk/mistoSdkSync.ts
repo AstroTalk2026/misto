@@ -1,0 +1,698 @@
+"use client";
+/** @astro/sdk 实时同步与数据拉取层：已登录时将宇宙、频道、干货、私聊、联系人、黑名单与通话全部接入真实后端。 */
+import { useEffect } from "react";
+import { useAtom, useAtomValue, useSetAtom } from "jotai";
+import type { IMClient } from "@astro/sdk/browser";
+import { useMistoSdk } from "./MistoSdkProvider";
+import { notifPrefsAtom } from "@/shared/state/appAtoms";
+import { playMistoSound } from "@/shared/lib/sound";
+import {
+  DEFAULT_ROLES,
+  type CosmosChannel,
+  type CosmosRole,
+} from "@/features/cosmos/permissions";
+import {
+  activeCallAtom,
+  activeChannelIdAtom,
+  activeCosmosKeyAtom,
+  blockedUsersAtom,
+  channelGroupsAtom,
+  channelMessagesAtom,
+  channelsAtom,
+  coldStartModeAtom,
+  cosmosListAtom,
+  cosmosMembersAtom,
+  dmPeersAtom,
+  forumPostsAtom,
+  friendRequestsAtom,
+  joinRequestsAtom,
+  personaAtom,
+  profileInfoAtom,
+  rolesAtom,
+  sdkSyncingAtom,
+  toastAtom,
+  type ChannelMessage,
+  type CosmosItem,
+  type DmPeer,
+  type ForumPost,
+  type PersonaRole,
+} from "@/features/cosmos/model/mistoStore";
+
+const AVATAR_COLORS = ["#5B5BF0", "#FB7185", "#F59E0B", "#0EA5E9", "#10B981", "#8B5CF6"];
+const GRADIENTS = [
+  "linear-gradient(135deg,#6366F1,#38BDF8)",
+  "linear-gradient(135deg,#8B5CF6,#EC4899)",
+  "linear-gradient(135deg,#10B981,#0EA5E9)",
+  "linear-gradient(135deg,#F472B6,#A78BFA)",
+  "linear-gradient(135deg,#F59E0B,#F43F5E)",
+];
+
+export function pickAvatarColor(seed: string): string {
+  let hash = 0;
+  for (let i = 0; i < seed.length; i += 1) {
+    hash = (hash * 31 + seed.charCodeAt(i)) | 0;
+  }
+  return AVATAR_COLORS[Math.abs(hash) % AVATAR_COLORS.length];
+}
+
+export function formatShortTime(tsMs?: number): string {
+  if (!tsMs) return "刚刚";
+  const d = new Date(tsMs);
+  if (Number.isNaN(d.getTime())) return "刚刚";
+  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+}
+
+export function extractPayloadText(payload?: Record<string, unknown>, fallback = ""): string {
+  if (!payload) return fallback;
+  const content = payload.content ?? payload.text ?? payload.preview;
+  if (typeof content === "string" && content.trim()) return content;
+  if (typeof payload.originalUrl === "string") return "[图片消息]";
+  return fallback || "[消息]";
+}
+
+export function mapCommunityToCosmos(
+  raw: {
+    communityId: string;
+    communityName: string;
+    description?: string;
+    memberCount?: number;
+    ownerId?: string;
+    visibility?: string;
+    isMember?: boolean;
+  },
+  joined: boolean,
+  index: number,
+): CosmosItem {
+  const name = raw.communityName || "未命名宇宙";
+  return {
+    key: raw.communityId,
+    cat: index % 3 === 0 ? "短剧" : index % 3 === 1 ? "游戏" : "搭子",
+    name,
+    avatar: Array.from(name.trim())[0] || "宇",
+    gradient: GRADIENTS[index % GRADIENTS.length],
+    vis: raw.visibility === "private" || raw.visibility === "linkOnly" ? "私密" : "公开",
+    members: raw.memberCount ?? 1,
+    online: Math.max(1, Math.min(raw.memberCount ?? 1, 12)),
+    joined,
+    desc: raw.description || "由 Misto 成员共建的轻兴趣宇宙",
+    sampleCh: "#综合交流 · #干货沉淀",
+    headline: `欢迎回到「${name}」，实时消息与干货已同步。`,
+    voiceTitle: `${name} · 主题语音房`,
+    ownerId: raw.ownerId,
+  };
+}
+
+function mapRoleCode(code?: string): PersonaRole {
+  if (!code) return "member";
+  const lower = code.toLowerCase();
+  if (lower.includes("owner")) return "owner";
+  if (lower.includes("admin")) return "admin";
+  return "member";
+}
+
+export async function syncCosmosList(client: IMClient): Promise<CosmosItem[]> {
+  const [joinedRes, discoverRes] = await Promise.allSettled([
+    client.cmty.listJoined({ page: 1, pageSize: 50 }),
+    client.cmty.discover({ page: 1, pageSize: 50 }),
+  ]);
+
+  const joinedMap = new Map<string, CosmosItem>();
+  const joinedList = joinedRes.status === "fulfilled" ? joinedRes.value.communities ?? [] : [];
+  joinedList.forEach((c, idx) => {
+    joinedMap.set(c.communityId, mapCommunityToCosmos(c, true, idx));
+  });
+
+  const discoverList = discoverRes.status === "fulfilled" ? discoverRes.value.communities ?? [] : [];
+  discoverList.forEach((c, idx) => {
+    if (!joinedMap.has(c.communityId)) {
+      joinedMap.set(c.communityId, mapCommunityToCosmos(c, Boolean(c.isMember), idx + joinedList.length));
+    }
+  });
+
+  return Array.from(joinedMap.values());
+}
+
+export async function syncDmAndContacts(client: IMClient) {
+  const [convRes, contactRes, reqRes, blockRes] = await Promise.allSettled([
+    client.listConversations(),
+    client.contact.getContactList({ page: 1, pageSize: 100 }),
+    client.contact.listRequests(0, 1, 50, 0),
+    client.contact.getBlockList(1, 100),
+  ]);
+
+  const peerMap = new Map<string, DmPeer>();
+
+  if (contactRes.status === "fulfilled") {
+    for (const c of contactRes.value.contacts ?? []) {
+      const displayName = c.remark || c.nickname || c.contactUserId;
+      peerMap.set(c.contactUserId, {
+        id: c.contactUserId,
+        name: displayName,
+        avatar: Array.from(displayName.trim())[0] || "友",
+        color: pickAvatarColor(c.contactUserId),
+        online: c.onlineStatus === 1,
+        unread: 0,
+        pinned: false,
+        preview: "点击开始 1 对 1 私聊",
+        time: formatShortTime(c.lastChatTime || c.createTime),
+        msgs: [],
+      });
+    }
+  }
+
+  if (convRes.status === "fulfilled") {
+    for (const conv of convRes.value.conversations ?? []) {
+      // 仅保留 1v1 单聊会话（conversationType === 1 或非群/频道会话）
+      if (conv.conversationType !== 0 && conv.conversationType !== 1) continue;
+      const targetId = conv.targetId || conv.conversationId;
+      const existing = peerMap.get(targetId);
+      const displayName = existing?.name || conv.displayName || targetId;
+      peerMap.set(targetId, {
+        id: targetId,
+        conversationId: conv.conversationId,
+        name: displayName,
+        avatar: existing?.avatar || Array.from(displayName.trim())[0] || "友",
+        color: existing?.color || pickAvatarColor(targetId),
+        online: existing?.online ?? false,
+        unread: conv.unreadCount ?? 0,
+        pinned: Boolean(conv.pin),
+        preview: conv.summary?.text || existing?.preview || "新会话",
+        time: formatShortTime(conv.updatedAtMs || conv.summary?.sentAt),
+        msgs: existing?.msgs ?? [],
+      });
+    }
+  }
+
+  const friendRequests =
+    reqRes.status === "fulfilled"
+      ? (reqRes.value.requests ?? []).map((r) => ({
+          id: r.requestId,
+          requesterId: r.requesterId,
+          name: r.requesterName || r.requesterId,
+          note: r.message || "请求添加你为好友",
+        }))
+      : [];
+
+  const blockedUsers =
+    blockRes.status === "fulfilled"
+      ? (blockRes.value.contacts ?? []).map((b) => ({
+          userId: b.contactUserId,
+          name: b.remark || b.nickname || b.contactUserId,
+        }))
+      : [];
+
+  return {
+    peers: Array.from(peerMap.values()),
+    friendRequests,
+    blockedUsers,
+  };
+}
+
+export async function syncChannelHistory(
+  client: IMClient,
+  channelId: string,
+  currentUserId: string,
+): Promise<ChannelMessage[]> {
+  await client.cmch.enterChannel(channelId).catch(() => {});
+  const history = await client.cmch.getHistory(channelId, { size: 40 });
+  const list = history?.messages ?? [];
+  return list
+    .slice()
+    .sort((a, b) => (a.sendTime || 0) - (b.sendTime || 0))
+    .map((m) => {
+      const authorName = m.nick || (m.from === currentUserId ? "我" : m.from);
+      return {
+        id: m.serverMsgId || m.clientMsgId || `cm_${m.conversationSeq}`,
+        serverMsgId: m.serverMsgId,
+        authorId: m.from,
+        author: authorName,
+        avatar: Array.from(authorName.trim())[0] || "M",
+        color: pickAvatarColor(m.from || authorName),
+        role: m.from === currentUserId ? "我" : "成员",
+        time: formatShortTime(m.sendTime),
+        text: m.recalled ? "消息已撤回" : extractPayloadText(m.payload),
+        recalled: Boolean(m.recalled),
+      };
+    });
+}
+
+export async function syncForumArticles(
+  client: IMClient,
+  channelId: string,
+): Promise<ForumPost[]> {
+  const page = await client.cmch.listArticles(channelId, { limit: 30 });
+  return (page?.items ?? []).map((item) => {
+    const firstTag = item.tags?.[0];
+    const tag: ForumPost["tag"] =
+      firstTag === "工具实操" || firstTag === "避坑指南" ? firstTag : "拉片拆解";
+    return {
+      id: item.articleId,
+      channelId: item.channelId,
+      version: item.version,
+      tag,
+      author: item.authorId,
+      authorId: item.authorId,
+      time: formatShortTime(item.createdAt),
+      pinned: Boolean(item.pinned),
+      essence: Boolean(item.featured),
+      locked: Boolean(item.moderatorClosed || item.authorClosed),
+      likes: item.reactionCount ?? 0,
+      reactedByMe: Boolean(item.reactedByMe),
+      title: item.title,
+      aiSummary: item.excerpt || "点击查看完整干货正文与讨论。",
+      body: item.excerpt || "",
+      comments: [],
+    };
+  });
+}
+
+/** 挂载在 MistoShell 中：登录后自动全量拉取真实后端数据，并监听实时消息与通话推送。 */
+export function useMistoSdkSync() {
+  const { client, user } = useMistoSdk();
+  const notif = useAtomValue(notifPrefsAtom);
+
+  const [activeCosmosKey, setActiveCosmosKey] = useAtom(activeCosmosKeyAtom);
+  const [activeChannelId, setActiveChannelId] = useAtom(activeChannelIdAtom);
+  const [cosmosList, setCosmosList] = useAtom(cosmosListAtom);
+  const setColdStart = useSetAtom(coldStartModeAtom);
+  const setPersona = useSetAtom(personaAtom);
+  const setRoles = useSetAtom(rolesAtom);
+  const setGroups = useSetAtom(channelGroupsAtom);
+  const setChannels = useSetAtom(channelsAtom);
+  const setChannelMessages = useSetAtom(channelMessagesAtom);
+  const setForumPosts = useSetAtom(forumPostsAtom);
+  const setMembers = useSetAtom(cosmosMembersAtom);
+  const setJoinRequests = useSetAtom(joinRequestsAtom);
+  const setDmPeers = useSetAtom(dmPeersAtom);
+  const setFriendRequests = useSetAtom(friendRequestsAtom);
+  const setBlockedUsers = useSetAtom(blockedUsersAtom);
+  const setProfile = useSetAtom(profileInfoAtom);
+  const setActiveCall = useSetAtom(activeCallAtom);
+  const setSyncing = useSetAtom(sdkSyncingAtom);
+  const setToast = useSetAtom(toastAtom);
+
+  // 1. 登录就绪后同步宇宙列表、私聊会话、联系人、好友申请、黑名单与用户资料；退出时清空所有状态
+  useEffect(() => {
+    if (!client || !user) {
+      setCosmosList([]);
+      setActiveCosmosKey("");
+      setGroups([]);
+      setChannels([]);
+      setActiveChannelId("");
+      setChannelMessages([]);
+      setForumPosts([]);
+      setMembers([]);
+      setJoinRequests([]);
+      setDmPeers([]);
+      setFriendRequests([]);
+      setBlockedUsers([]);
+      setProfile({ name: "", bio: "" });
+      setActiveCall(null);
+      return;
+    }
+    let cancelled = false;
+    setSyncing(true);
+    setProfile({ name: user.nickname || user.userId, bio: `Misto ID · ${user.userId}` });
+
+    void (async () => {
+      try {
+        const [cosmos, social] = await Promise.all([
+          syncCosmosList(client),
+          syncDmAndContacts(client),
+        ]);
+        if (cancelled) return;
+
+        setCosmosList(cosmos);
+        const firstJoined = cosmos.find((c) => c.joined);
+        if (firstJoined) {
+          setActiveCosmosKey(firstJoined.key);
+          setColdStart(false);
+        } else {
+          setActiveCosmosKey("");
+          setColdStart(true);
+        }
+
+        setDmPeers(social.peers);
+        setFriendRequests(social.friendRequests);
+        setBlockedUsers(social.blockedUsers);
+      } catch (err) {
+        if (!cancelled) {
+          setToast(err instanceof Error ? `数据同步失败：${err.message}` : "后端数据同步失败");
+        }
+      } finally {
+        if (!cancelled) setSyncing(false);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    client,
+    user,
+    setActiveCosmosKey,
+    setBlockedUsers,
+    setColdStart,
+    setCosmosList,
+    setDmPeers,
+    setFriendRequests,
+    setProfile,
+    setSyncing,
+    setToast,
+  ]);
+
+  // 2. 切换宇宙时同步该宇宙的分组、频道、私有授权、成员、角色、入宇申请与干货帖
+  useEffect(() => {
+    if (!client || !user || !activeCosmosKey) return;
+    let cancelled = false;
+
+    void (async () => {
+      try {
+        const [infoRes, groupsRes, channelsRes, membersRes, rolesRes, myRolesRes, joinsRes] =
+          await Promise.allSettled([
+            client.cmty.info(activeCosmosKey),
+            client.cmch.listGroups(activeCosmosKey),
+            client.cmch.listChannels(activeCosmosKey),
+            client.cmty.listMembers({ communityId: activeCosmosKey, page: 1, pageSize: 50 }),
+            client.cmty.listRoles(activeCosmosKey),
+            client.cmty.getRoles(activeCosmosKey, user.userId),
+            client.cmty.listJoins(activeCosmosKey, { page: 1, pageSize: 20 }),
+          ]);
+        if (cancelled) return;
+
+        const mappedGroups =
+          groupsRes.status === "fulfilled" && groupsRes.value.length > 0
+            ? groupsRes.value.map((g) => ({ id: g.groupId, name: g.groupName }))
+            : [{ id: "default", name: "交流频道" }];
+
+        let rawChannels: Array<{
+          channelId: string;
+          groupId?: string;
+          categoryId?: string;
+          channelName: string;
+          isPrivate?: boolean;
+          muteAll?: boolean;
+        }> = channelsRes.status === "fulfilled" ? channelsRes.value : [];
+
+        // 兜底 1：部分后端通过 cmty.listChannels 返回频道列表
+        if (rawChannels.length === 0) {
+          try {
+            const cmtyCh = await client.cmty.listChannels({
+              communityId: activeCosmosKey,
+              page: 1,
+              pageSize: 100,
+            });
+            if (cmtyCh.channels && cmtyCh.channels.length > 0) {
+              rawChannels = cmtyCh.channels.map((c) => ({
+                channelId: c.channelId,
+                groupId: c.categoryId,
+                channelName: c.channelName,
+                isPrivate: false,
+                muteAll: c.muteAll,
+              }));
+            }
+          } catch {
+            /* 继续尝试按分组拉取 */
+          }
+        }
+
+        // 兜底 2：按分组逐个拉取频道
+        if (rawChannels.length === 0 && groupsRes.status === "fulfilled" && groupsRes.value.length > 0) {
+          const perGroup = await Promise.allSettled(
+            groupsRes.value.map((g) => client.cmch.listChannels(activeCosmosKey, g.groupId)),
+          );
+          const merged = new Map<string, (typeof rawChannels)[number]>();
+          for (const res of perGroup) {
+            if (res.status === "fulfilled") {
+              for (const ch of res.value) merged.set(ch.channelId, ch);
+            }
+          }
+          rawChannels = Array.from(merged.values());
+        }
+
+        const groupIdSet = new Set(mappedGroups.map((g) => g.id));
+        const fallbackGroupId = mappedGroups[0].id;
+        setGroups(mappedGroups);
+
+        const mappedChannels: CosmosChannel[] = await Promise.all(
+          rawChannels.map(async (ch) => {
+            let access: CosmosChannel["access"] = [];
+            if (ch.isPrivate) {
+              try {
+                const acl = await client.cmch.accessList(ch.channelId);
+                access = acl.map((item) => ({
+                  type: String(item.subjectType).toLowerCase().includes("role") ? "role" : "user",
+                  id: item.subjectId,
+                }));
+              } catch {
+                access = [];
+              }
+            }
+            const rawGid = ch.groupId || ch.categoryId || "";
+            return {
+              id: ch.channelId,
+              groupId: rawGid && groupIdSet.has(rawGid) ? rawGid : fallbackGroupId,
+              name: ch.channelName,
+              isPrivate: Boolean(ch.isPrivate),
+              speakMode: ch.muteAll ? "admin_only" : "all",
+              access,
+            };
+          }),
+        );
+        if (cancelled) return;
+
+        setChannels(mappedChannels);
+        const firstChId = mappedChannels[0]?.id ?? "";
+        setActiveChannelId(firstChId);
+
+        if (membersRes.status === "fulfilled") {
+          setMembers(
+            (membersRes.value.members ?? []).map((m) => {
+              const name = m.nickname || m.userId;
+              return {
+                id: m.userId,
+                name,
+                avatar: Array.from(name.trim())[0] || "M",
+                color: pickAvatarColor(m.userId),
+                roleCode: mapRoleCode(m.roleCodes?.[0]),
+              };
+            }),
+          );
+        }
+
+        if (rolesRes.status === "fulfilled" && rolesRes.value.length > 0) {
+          const mappedRoles: CosmosRole[] = rolesRes.value.map((r) => {
+            const normalized = mapRoleCode(r.roleCode);
+            const template = DEFAULT_ROLES.find((d) => d.code === normalized);
+            const isBuiltIn =
+              r.roleCode === "cmty_owner" ||
+              r.roleCode === "cmty_admin" ||
+              r.roleCode === "cmty_member";
+            return {
+              code: isBuiltIn ? normalized : r.roleCode,
+              name: r.roleName || template?.name || r.roleCode,
+              priority: template?.priority ?? 10,
+              locked: normalized === "owner",
+              permissions: template?.permissions ?? [],
+            };
+          });
+          setRoles(mappedRoles);
+        }
+
+        const serverOwnerId =
+          infoRes.status === "fulfilled" ? infoRes.value?.ownerId : undefined;
+        const currentCosmos = cosmosList.find((c) => c.key === activeCosmosKey);
+        const ownerId = serverOwnerId || currentCosmos?.ownerId;
+        if (ownerId && ownerId === user.userId) {
+          setPersona("owner");
+        } else if (myRolesRes.status === "fulfilled" && myRolesRes.value.length > 0) {
+          setPersona(mapRoleCode(myRolesRes.value[0].code));
+        } else {
+          setPersona("member");
+        }
+
+        if (joinsRes.status === "fulfilled") {
+          const rawJoins = (joinsRes.value as { requests?: Array<Record<string, unknown>> }).requests ?? [];
+          setJoinRequests(
+            rawJoins.map((r, idx) => ({
+              id: String(r.requestId ?? idx),
+              numericRequestId: Number(r.requestId ?? 0),
+              name: String(r.nickname || r.userId || "新成员"),
+              cosmosName: activeCosmosKey,
+              note: String(r.requestMessage || "申请加入当前宇宙"),
+              time: formatShortTime(Number(r.createdAt ?? Date.now())),
+            })),
+          );
+        } else {
+          setJoinRequests([]);
+        }
+
+        if (firstChId) {
+          try {
+            const articles = await syncForumArticles(client, firstChId);
+            if (!cancelled) setForumPosts(articles);
+          } catch {
+            if (!cancelled) setForumPosts([]);
+          }
+        } else {
+          setForumPosts([]);
+        }
+      } catch {
+        /* 单个宇宙子接口失败时不阻断页面 */
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    client,
+    user,
+    activeCosmosKey,
+    setActiveChannelId,
+    setChannels,
+    setForumPosts,
+    setGroups,
+    setJoinRequests,
+    setMembers,
+    setPersona,
+    setRoles,
+  ]);
+
+  // 3. 切换频道时进入频道并拉取历史消息
+  useEffect(() => {
+    if (!client || !user || !activeChannelId) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const msgs = await syncChannelHistory(client, activeChannelId, user.userId);
+        if (!cancelled) setChannelMessages(msgs);
+      } catch {
+        if (!cancelled) setChannelMessages([]);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [client, user, activeChannelId, setChannelMessages]);
+
+  // 4. 实时推送监听：频道消息、1v1 私聊消息、干货帖子变更、1v1 RTC 来电
+  useEffect(() => {
+    if (!client || !user) return;
+
+    const unsubMessage = client.listen("MESSAGE", "receive", (envelope) => {
+      const msg = (envelope?.payload ?? envelope) as {
+        serverMsgId?: string;
+        clientMsgId?: string;
+        conversationId?: string;
+        from?: string;
+        to?: string;
+        nick?: string;
+        sendTime?: number;
+        payload?: Record<string, unknown>;
+      };
+      if (!msg || !msg.from) return;
+      const text = extractPayloadText(msg.payload);
+      const time = formatShortTime(msg.sendTime);
+      const isMe = msg.from === user.userId;
+
+      if (msg.to === activeChannelId || msg.conversationId === activeChannelId) {
+        setChannelMessages((prev) => {
+          const id = msg.serverMsgId || msg.clientMsgId || `live_${Date.now()}`;
+          if (prev.some((m) => m.id === id)) return prev;
+          const author = msg.nick || (isMe ? user.nickname : msg.from!);
+          return [
+            ...prev,
+            {
+              id,
+              serverMsgId: msg.serverMsgId,
+              authorId: msg.from,
+              author,
+              avatar: Array.from(author.trim())[0] || "M",
+              color: pickAvatarColor(msg.from || author),
+              role: isMe ? "我" : "成员",
+              time,
+              text,
+            },
+          ];
+        });
+      } else if (!isMe) {
+        const peerId = msg.from;
+        setDmPeers((prev) => {
+          const idx = prev.findIndex((p) => p.id === peerId);
+          const nextMsg = {
+            id: msg.serverMsgId || `dm_${Date.now()}`,
+            serverMsgId: msg.serverMsgId,
+            from: "peer" as const,
+            text,
+            time,
+          };
+          if (idx >= 0) {
+            return prev.map((p, i) =>
+              i === idx
+                ? {
+                    ...p,
+                    conversationId: msg.conversationId || p.conversationId,
+                    preview: text,
+                    time,
+                    unread: p.unread + 1,
+                    msgs: [...p.msgs, nextMsg],
+                  }
+                : p,
+            );
+          }
+          const name = msg.nick || peerId;
+          return [
+            {
+              id: peerId,
+              conversationId: msg.conversationId,
+              name,
+              avatar: Array.from(name.trim())[0] || "友",
+              color: pickAvatarColor(peerId),
+              online: true,
+              unread: 1,
+              pinned: false,
+              preview: text,
+              time,
+              msgs: [nextMsg],
+            },
+            ...prev,
+          ];
+        });
+      }
+
+      if (!isMe) {
+        playMistoSound(notif.soundId, notif.soundEnabled && !notif.dnd);
+      }
+    });
+
+    const unsubRtc = client.listen("RTC", "s_call", (envelope) => {
+      const call = envelope?.payload;
+      if (!call) return;
+      const status = String(call.status || "").toLowerCase();
+      if (status === "ringing" || status === "calling" || status === "inviting") {
+        setActiveCall({
+          callId: call.callId,
+          peerId: call.creatorUserId,
+          peerName: call.creatorUserId || "来电",
+          kind: String(call.callType).toLowerCase().includes("video") ? "视频" : "语音",
+          direction: "incoming",
+          status: "ringing",
+        });
+        playMistoSound(notif.soundId, notif.soundEnabled && !notif.dnd);
+      } else if (
+        status === "ended" ||
+        status === "rejected" ||
+        status === "cancelled" ||
+        status === "timeout"
+      ) {
+        setActiveCall(null);
+      }
+    });
+
+    return () => {
+      unsubMessage();
+      unsubRtc();
+    };
+  }, [client, user, activeChannelId, notif, setActiveCall, setChannelMessages, setDmPeers]);
+}

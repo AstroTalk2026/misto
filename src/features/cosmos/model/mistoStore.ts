@@ -1,0 +1,162 @@
+"use client";
+/** Misto · 雾语社核心领域状态（全量由 @astro/sdk 实时同步驱动，无内置测试假数据）。 */
+import { atom } from "jotai";
+import {
+  DEFAULT_ROLES,
+  type CosmosChannel,
+  type CosmosRole,
+} from "@/features/cosmos/permissions";
+
+export interface CosmosItem {
+  key: string;
+  cat: "短剧" | "游戏" | "搭子";
+  name: string;
+  avatar: string;
+  gradient: string;
+  vis: "公开" | "私密";
+  members: number;
+  online: number;
+  joined: boolean;
+  desc: string;
+  sampleCh: string;
+  headline: string;
+  voiceTitle: string;
+  ownerId?: string;
+}
+
+export interface ChannelGroup {
+  id: string;
+  name: string;
+}
+
+export interface ChannelMessage {
+  id: string;
+  serverMsgId?: string;
+  authorId?: string;
+  author: string;
+  avatar: string;
+  color: string;
+  role: string;
+  time: string;
+  text: string;
+  quote?: string | null;
+  translation?: string | null;
+  hideTrans?: boolean;
+  isImage?: boolean;
+  recalled?: boolean;
+}
+
+export interface ForumComment {
+  id: string;
+  author: string;
+  authorId?: string;
+  time: string;
+  text: string;
+}
+
+export interface ForumPost {
+  id: string;
+  channelId?: string;
+  version?: number;
+  tag: "拉片拆解" | "工具实操" | "避坑指南";
+  author: string;
+  authorId?: string;
+  time: string;
+  pinned: boolean;
+  essence: boolean;
+  locked: boolean;
+  likes: number;
+  reactedByMe?: boolean;
+  title: string;
+  aiSummary: string;
+  body: string;
+  comments: ForumComment[];
+}
+
+export interface CosmosMember {
+  id: string;
+  name: string;
+  avatar: string;
+  color: string;
+  roleCode: string;
+}
+
+export interface DmMessage {
+  id: string;
+  serverMsgId?: string;
+  from: "me" | "peer";
+  text: string;
+  trans?: string | null;
+  hideTrans?: boolean;
+  time: string;
+  recalled?: boolean;
+}
+
+export interface DmPeer {
+  id: string;
+  conversationId?: string;
+  name: string;
+  avatar: string;
+  color: string;
+  online: boolean;
+  unread: number;
+  pinned: boolean;
+  preview: string;
+  time: string;
+  msgs: DmMessage[];
+}
+
+export interface FriendRequestItem {
+  id: string;
+  requesterId: string;
+  name: string;
+  note: string;
+}
+
+export interface BlockedUserItem {
+  userId: string;
+  name: string;
+}
+
+export interface JoinRequest {
+  id: string;
+  numericRequestId?: number;
+  name: string;
+  cosmosName: string;
+  note: string;
+  time: string;
+}
+
+export interface ActiveCallState {
+  callId?: string;
+  peerId?: string;
+  peerName: string;
+  kind: "语音" | "视频";
+  direction?: "outgoing" | "incoming";
+  status?: "ringing" | "connected";
+}
+
+export type PersonaRole = "owner" | "admin" | "member";
+
+export const cosmosListAtom = atom<CosmosItem[]>([]);
+export const activeCosmosKeyAtom = atom<string>("");
+export const personaAtom = atom<PersonaRole>("member");
+export const rolesAtom = atom<CosmosRole[]>([...DEFAULT_ROLES]);
+
+export const channelGroupsAtom = atom<ChannelGroup[]>([]);
+export const channelsAtom = atom<CosmosChannel[]>([]);
+export const activeChannelIdAtom = atom<string>("");
+export const channelMessagesAtom = atom<ChannelMessage[]>([]);
+
+export const forumPostsAtom = atom<ForumPost[]>([]);
+export const cosmosMembersAtom = atom<CosmosMember[]>([]);
+export const dmPeersAtom = atom<DmPeer[]>([]);
+export const friendRequestsAtom = atom<FriendRequestItem[]>([]);
+export const joinRequestsAtom = atom<JoinRequest[]>([]);
+export const blockedUsersAtom = atom<BlockedUserItem[]>([]);
+
+export const profileInfoAtom = atom({ name: "", bio: "" });
+export const activeCallAtom = atom<ActiveCallState | null>(null);
+export const coldStartModeAtom = atom<boolean>(false);
+export const sdkSyncingAtom = atom<boolean>(false);
+export const toastAtom = atom<string>("");

@@ -1,0 +1,150 @@
+@import "tailwindcss";
+
+/* Misto · 雾语社（晨雾语社）晨雾星尘（Ethereal Aura）语义变量 */
+:root,
+[data-theme="light"] {
+  --e-bg: #f8f9fc;
+  --e-surface: #ffffff;
+  --e-subtle: #f1f3f9;
+  --e-glass: rgba(255, 255, 255, 0.84);
+  --e-hover: rgba(91, 91, 240, 0.06);
+  --e-active: rgba(91, 91, 240, 0.105);
+  --e-ink: #14161f;
+  --e-ink2: #4a4f63;
+  --e-muted: #848a9e;
+  --e-border: rgba(20, 22, 31, 0.068);
+  --e-border-strong: rgba(20, 22, 31, 0.12);
+  --e-accent: #5b5bf0;
+  --e-accent-fg: #ffffff;
+  --e-online: #10b981;
+  --e-amber: #d97706;
+  --e-danger: #ef4444;
+  --e-ai-grad: conic-gradient(
+    from 135deg at 50% 50%,
+    #818cf8,
+    #38bdf8,
+    #f472b6,
+    #a78bfa,
+    #818cf8
+  );
+  --e-ai-soft: linear-gradient(
+    135deg,
+    rgba(129, 140, 248, 0.1),
+    rgba(56, 189, 248, 0.075),
+    rgba(244, 114, 182, 0.075)
+  );
+  --e-ai-border: rgba(129, 140, 248, 0.26);
+  --e-aura-1: radial-gradient(
+    circle,
+    rgba(129, 140, 248, 0.18) 0%,
+    rgba(56, 189, 248, 0.06) 45%,
+    transparent 70%
+  );
+  --e-aura-2: radial-gradient(
+    circle,
+    rgba(244, 114, 182, 0.12) 0%,
+    transparent 65%
+  );
+  --e-shadow: 0 8px 30px rgba(24, 28, 60, 0.045);
+  --e-dialog-shadow: 0 22px 60px rgba(15, 18, 36, 0.16);
+  --e-surface-solid: var(--e-surface);
+  --e-surface-soft: var(--e-subtle);
+  --e-text: var(--e-ink);
+  --e-text-2: var(--e-ink2);
+  --e-text-3: var(--e-muted);
+  --e-border-subtle: var(--e-border);
+  --e-accent-soft: var(--e-active);
+  --e-ai: #6366f1;
+  --e-danger-soft: rgba(239, 68, 68, 0.08);
+  --e-success: var(--e-online);
+  --e-success-soft: rgba(16, 185, 129, 0.12);
+}
+
+[data-theme="dark"] {
+  --e-bg: #0c0f17;
+  --e-surface: #131724;
+  --e-subtle: #1b2032;
+  --e-glass: rgba(19, 23, 36, 0.86);
+  --e-hover: rgba(165, 180, 252, 0.08);
+  --e-active: rgba(165, 180, 252, 0.14);
+  --e-ink: #f2f4fc;
+  --e-ink2: #bcc3d8;
+  --e-muted: #7c849e;
+  --e-border: rgba(255, 255, 255, 0.075);
+  --e-border-strong: rgba(255, 255, 255, 0.13);
+  --e-accent: #818cf8;
+  --e-accent-fg: #0c0f17;
+  --e-online: #34d399;
+  --e-amber: #fbbf24;
+  --e-danger: #f87171;
+  --e-ai-soft: linear-gradient(
+    135deg,
+    rgba(129, 140, 248, 0.15),
+    rgba(56, 189, 248, 0.095),
+    rgba(244, 114, 182, 0.095)
+  );
+  --e-ai-border: rgba(165, 180, 252, 0.26);
+  --e-aura-1: radial-gradient(
+    circle,
+    rgba(129, 140, 248, 0.22) 0%,
+    rgba(56, 189, 248, 0.08) 45%,
+    transparent 70%
+  );
+  --e-aura-2: radial-gradient(
+    circle,
+    rgba(244, 114, 182, 0.15) 0%,
+    transparent 65%
+  );
+  --e-shadow: 0 12px 36px rgba(0, 0, 0, 0.38);
+  --e-dialog-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
+  --e-surface-solid: var(--e-surface);
+  --e-surface-soft: var(--e-subtle);
+  --e-text: var(--e-ink);
+  --e-text-2: var(--e-ink2);
+  --e-text-3: var(--e-muted);
+  --e-border-subtle: var(--e-border);
+  --e-accent-soft: var(--e-active);
+  --e-ai: #a5b4fc;
+  --e-danger-soft: rgba(248, 113, 113, 0.14);
+  --e-success: var(--e-online);
+  --e-success-soft: rgba(52, 211, 153, 0.16);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  background: var(--e-bg);
+  color: var(--e-ink);
+  font-family: "PingFang SC", "Noto Sans SC", -apple-system, BlinkMacSystemFont, "Inter", system-ui, sans-serif;
+  font-size: 14px;
+  -webkit-font-smoothing: antialiased;
+}
+
+@keyframes misto-breathe {
+  0%,
+  100% {
+    transform: scale(1);
+    box-shadow: 0 0 18px rgba(129, 140, 248, 0.32);
+  }
+  50% {
+    transform: scale(1.06);
+    box-shadow: 0 0 28px rgba(129, 140, 248, 0.5), 0 0 10px rgba(244, 114, 182, 0.3);
+  }
+}
+
+.misto-orb {
+  background: var(--e-ai-grad);
+  animation: misto-breathe 3.8s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .misto-orb {
+    animation: none;
+  }
+}

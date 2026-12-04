@@ -1,0 +1,44 @@
+{
+  "name": "misto-web",
+  "version": "0.1.0",
+  "private": true,
+  "packageManager": "pnpm@9.12.2",
+  "description": "Misto · 雾语社（晨雾语社）— AI 原生轻兴趣社群 Web 客户端",
+  "scripts": {
+    "dev": "next dev -p 3010",
+    "build": "next build",
+    "start": "serve out -l 3010",
+    "typecheck": "tsc --noEmit --incremental false",
+    "lint": "eslint src --max-warnings=0",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@astro/proto": "file:vendor/astro-proto-1.1.5-c917a9f965.tgz",
+    "@astro/sdk": "file:vendor/astro-sdk-1.1.5-connection-state-0556b0d8b7.tgz",
+    "clsx": "^2.1.1",
+    "jotai": "^2.16.2",
+    "lucide-react": "^0.555.0",
+    "next": "15.0.3",
+    "protobufjs": "7.6.6",
+    "react": "19.0.0",
+    "react-dom": "19.0.0",
+    "tailwind-merge": "^2.6.0"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.5",
+    "@tailwindcss/postcss": "^4.1.18",
+    "@types/node": "^22.19.7",
+    "@types/react": "^19.2.9",
+    "@types/react-dom": "^19.2.3",
+    "@vitejs/plugin-react": "^4.3.4",
+    "autoprefixer": "^10.4.23",
+    "eslint": "^9.39.4",
+    "jsdom": "^25.0.1",
+    "postcss": "^8.5.6",
+    "serve": "^14.2.4",
+    "tailwindcss": "^4.1.18",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.72.1",
+    "vitest": "^2.1.9"
+  }
+}

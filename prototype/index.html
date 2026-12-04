@@ -1,0 +1,913 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Misto · 雾语社（晨雾语社）— 完整合体版交互原型</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+    <link rel="stylesheet" href="./styles/tokens.css" />
+  <link rel="stylesheet" href="./styles/components.css" />
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] min-h-screen flex flex-col">
+
+  <!-- ================= PROTOTYPE STAGE + PERSONA CONTROL BAR ================= -->
+  <div class="px-4 py-2 border-b border-[var(--border)] bg-[var(--card)] flex flex-wrap items-center justify-between gap-2 text-xs">
+    <div class="flex items-center gap-2">
+      <span class="w-2.5 h-2.5 rounded-full" style="background: conic-gradient(#818CF8, #38BDF8, #F472B6, #818CF8);"></span>
+      <span class="font-semibold">Misto · 雾语社（晨雾语社）完整合体版</span>
+    </div>
+
+    <!-- 5 Lifecycle Stages -->
+    <div class="flex flex-wrap items-center gap-1 p-0.5 rounded-full bg-[var(--background)] border border-[var(--border)]">
+      <button onclick="setStage('auth')" data-stage-btn="auth" class="st-btn px-2.5 py-1 rounded-full font-medium cursor-pointer transition">登录页</button>
+      <button onclick="setStage('active')" data-stage-btn="active" class="st-btn px-2.5 py-1 rounded-full font-medium cursor-pointer transition">活跃宇宙</button>
+      <button onclick="setStage('cold')" data-stage-btn="cold" class="st-btn px-2.5 py-1 rounded-full font-medium cursor-pointer transition">冷启动 (0宇宙)</button>
+      <button onclick="setStage('quiet')" data-stage-btn="quiet" class="st-btn px-2.5 py-1 rounded-full font-medium cursor-pointer transition">安静宇宙</button>
+      <button onclick="setStage('invite')" data-stage-btn="invite" class="st-btn px-2.5 py-1 rounded-full font-medium cursor-pointer transition">邀请落地页</button>
+    </div>
+
+    <!-- 3 Role Perspectives + Theme Mode -->
+    <div class="flex items-center gap-2">
+      <div class="flex items-center gap-0.5 p-0.5 rounded-full bg-[var(--background)] border border-[var(--border)]">
+        <button onclick="setPersona('owner')" data-p="owner" class="p-btn px-2.5 py-1 rounded-full font-medium cursor-pointer transition">社群主</button>
+        <button onclick="setPersona('admin')" data-p="admin" class="p-btn px-2.5 py-1 rounded-full font-medium cursor-pointer transition">管理员</button>
+        <button onclick="setPersona('member')" data-p="member" class="p-btn px-2.5 py-1 rounded-full font-medium cursor-pointer transition">普通成员</button>
+      </div>
+      <button onclick="toggleMode()" id="topModeBtn" class="px-3 py-1 rounded-full border border-[var(--border)] bg-[var(--background)] cursor-pointer font-medium">☀️ 浅色</button>
+    </div>
+  </div>
+
+  <!-- ================= MAIN SIMULATED APP ================= -->
+  <main class="flex-1 p-2 sm:p-4 flex justify-center">
+    <div id="app" class="ethereal relative w-full max-w-[1380px] rounded-[18px] overflow-hidden border border-[var(--border)] shadow-2xl flex flex-col" data-mode="light" style="height: calc(100vh - 76px); min-height: 670px;">
+
+      <!-- Dual Floating Ethereal Mist Auras -->
+      <div class="aura absolute -top-28 right-12 w-[480px] h-[480px] rounded-full" style="background: var(--e-aura-1);"></div>
+      <div class="aura absolute -bottom-32 left-1/4 w-[420px] h-[420px] rounded-full" style="background: var(--e-aura-2); animation-delay: -5s;"></div>
+
+      <!-- Live 1-on-1 Call Banner -->
+      <div id="callBanner" class="hidden relative z-40 px-5 py-2 flex items-center justify-between text-xs text-white" style="background: linear-gradient(90deg, #10B981, #059669);">
+        <div class="flex items-center gap-2.5">
+          <span class="w-2 h-2 rounded-full bg-white animate-ping"></span>
+          <span id="callBannerText" class="font-medium">正在进行 1 对 1 语音通话</span>
+        </div>
+        <div class="flex items-center gap-2">
+          <button onclick="showToast('已切换麦克风静音')" class="px-2.5 py-1 rounded-full bg-white/20 hover:bg-white/30 cursor-pointer">静音</button>
+          <button onclick="endCall()" class="px-3 py-1 rounded-full bg-rose-500 hover:bg-rose-600 font-semibold cursor-pointer">挂断</button>
+        </div>
+      </div>
+
+      <!-- ================= 1. PURE MINIMAL TOP NAVIGATION ================= -->
+      <header id="appHeader" class="relative z-30 h-16 px-5 flex items-center justify-between gap-3 border-b shrink-0 e-glass" style="border-left:0; border-right:0; border-top:0;">
+        <!-- Left: Orb Brand + Cosmos Switcher + Quiet Manage Pill -->
+        <div class="flex items-center gap-2.5 min-w-0">
+          <button onclick="goHome()" class="flex items-center gap-2 cursor-pointer shrink-0">
+            <span class="w-7 h-7 rounded-full orb inline-block" style="background: var(--e-ai-grad);"></span>
+            <span class="font-semibold text-[15px] tracking-tight">雾语社</span>
+          </button>
+
+          <div id="cosmosSelectorWrap" class="flex items-center gap-2">
+            <span class="opacity-20 text-sm">/</span>
+            <div class="relative">
+              <button onclick="toggleCosmosMenu()" class="h-9 px-3 rounded-full flex items-center gap-2 text-[13px] font-medium cursor-pointer transition" style="background: var(--e-subtle); color: var(--e-ink);">
+                <span class="w-2 h-2 rounded-full shrink-0" id="curCosmosDot" style="background: var(--e-online);"></span>
+                <span id="curCosmosName" class="truncate max-w-[130px] sm:max-w-[175px]">短剧创作者干货社</span>
+                <span id="curCosmosVis" class="text-[10px] px-1.5 py-0.5 rounded-full font-medium" style="background: rgba(16,185,129,0.12); color: var(--e-online);">公开</span>
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color: var(--e-muted);"><polyline points="6 9 12 15 18 9"/></svg>
+              </button>
+
+              <!-- Multi-Interest Cosmos Popover -->
+              <div id="cosmosMenu" class="hidden pop-anim absolute left-0 top-11 w-80 e-card p-2 z-50 space-y-1">
+                <div class="px-3 py-1 text-[11px] font-medium flex justify-between" style="color: var(--e-muted);"><span>我的宇宙（取代群聊）</span><span>3 个空间</span></div>
+                <button onclick="selectCosmos('drama')" class="e-btn w-full px-3 py-2 flex items-center gap-2.5 text-left cursor-pointer">
+                  <span class="w-8 h-8 rounded-full flex items-center justify-center text-xs font-semibold text-white shrink-0" style="background: linear-gradient(135deg,#6366F1,#38BDF8);">剧</span>
+                  <div class="min-w-0 flex-1"><div class="flex items-center gap-1.5"><span class="text-xs font-semibold truncate">短剧创作者干货社</span><span class="text-[10px] px-1.5 rounded-full" style="background: rgba(16,185,129,0.12); color: var(--e-online);">公开</span></div><div class="text-[11px]" style="color: var(--e-muted);">首批种子宇宙 · 拉片拆解 / 剧本围读</div></div>
+                </button>
+                <button onclick="selectCosmos('game')" class="e-btn w-full px-3 py-2 flex items-center gap-2.5 text-left cursor-pointer">
+                  <span class="w-8 h-8 rounded-full flex items-center justify-center text-xs font-semibold text-white shrink-0" style="background: linear-gradient(135deg,#10B981,#0EA5E9);">游</span>
+                  <div class="min-w-0 flex-1"><div class="flex items-center gap-1.5"><span class="text-xs font-semibold truncate">独立游戏开黑社</span><span class="text-[10px] px-1.5 rounded-full" style="background: rgba(16,185,129,0.12); color: var(--e-online);">公开</span></div><div class="text-[11px]" style="color: var(--e-muted);">语音开黑 / 攻略干货沉淀</div></div>
+                </button>
+                <button onclick="selectCosmos('buddy')" class="e-btn w-full px-3 py-2 flex items-center gap-2.5 text-left cursor-pointer">
+                  <span class="w-8 h-8 rounded-full flex items-center justify-center text-xs font-semibold text-white shrink-0" style="background: linear-gradient(135deg,#F472B6,#A78BFA);">搭</span>
+                  <div class="min-w-0 flex-1"><div class="flex items-center gap-1.5"><span class="text-xs font-semibold truncate">周末城市搭子小宇宙</span><span class="text-[10px] px-1.5 rounded-full" style="background: var(--e-active); color: var(--e-accent);">私密</span></div><div class="text-[11px]" style="color: var(--e-muted);">6 人私密空间 · 露营/探店约搭子</div></div>
+                </button>
+                <div class="pt-1.5 mt-1 border-t flex items-center gap-1.5" style="border-color: var(--e-border);">
+                  <button onclick="toggleCosmosMenu(); openDiscoverModal()" class="pill pill-sm pill-soft flex-1">发现与搜索</button>
+                  <button onclick="toggleCosmosMenu(); openCreateModal()" class="pill pill-sm pill-ai flex-1">✦ AI 建宇宙</button>
+                </div>
+                <div id="leaveCosmosWrap" class="pt-1 border-t" style="border-color: var(--e-border);">
+                  <button onclick="toggleCosmosMenu(); askLeaveCosmos()" class="e-btn w-full py-1.5 text-xs text-center cursor-pointer" style="color: var(--e-danger);">退出当前宇宙</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Quiet Management Entry (Auto-hidden for 普通成员) -->
+            <button id="manageEntryBtn" onclick="openManageSheet('channels')" class="pill pill-sm pill-glass" title="频道管理、私有授权与角色权限">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+              <span>管理</span>
+            </button>
+          </div>
+
+          <div id="coldHeaderTag" class="hidden items-center gap-2">
+            <span class="opacity-20 text-sm">/</span>
+            <span class="text-xs px-2.5 py-1 rounded-full" style="background: var(--e-ai-soft); border: 1px solid var(--e-ai-border);">个人 AI 空间</span>
+          </div>
+        </div>
+
+        <!-- Center: Quiet Segmented Pill Switcher -->
+        <nav id="centerNav" class="flex items-center gap-1 p-1 rounded-full shrink-0" style="background: var(--e-subtle);">
+          <button onclick="setTab('brief')" data-tab="brief" class="nav-pill px-3.5 h-8 rounded-full text-xs cursor-pointer transition flex items-center gap-1.5"><span>✦</span><span>简报</span></button>
+          <button onclick="setTab('channel')" data-tab="channel" class="nav-pill px-3.5 h-8 rounded-full text-xs cursor-pointer transition flex items-center gap-1.5"><span>#</span><span>频道</span></button>
+          <button onclick="setTab('forum')" data-tab="forum" class="nav-pill px-3.5 h-8 rounded-full text-xs cursor-pointer transition flex items-center gap-1.5"><span>▤</span><span>干货</span></button>
+          <button onclick="setTab('voice')" data-tab="voice" class="nav-pill px-3.5 h-8 rounded-full text-xs cursor-pointer transition flex items-center gap-1.5"><span class="w-1.5 h-1.5 rounded-full" style="background: var(--e-online);"></span><span>语音房</span></button>
+        </nav>
+
+        <!-- Right: Quiet IM Utility Cluster (Crisp SVGs) -->
+        <div class="flex items-center gap-1 shrink-0">
+          <button onclick="openDrawer('messages')" class="relative w-9 h-9 rounded-full e-btn flex items-center justify-center cursor-pointer" style="color: var(--e-ink2);" title="1 对 1 私聊">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+            <span id="dmBadge" class="absolute top-1 right-1 min-w-[15px] h-[15px] px-1 rounded-full text-[10px] font-semibold text-white flex items-center justify-center" style="background: var(--e-accent);">2</span>
+          </button>
+          <button onclick="openDrawer('contacts')" class="relative w-9 h-9 rounded-full e-btn flex items-center justify-center cursor-pointer" style="color: var(--e-ink2);" title="联系人与好友申请">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+            <span id="contactBadge" class="absolute top-1.5 right-1.5 w-2 h-2 rounded-full" style="background: var(--e-amber);"></span>
+          </button>
+          <button onclick="openDrawer('notifications')" class="relative w-9 h-9 rounded-full e-btn flex items-center justify-center cursor-pointer" style="color: var(--e-ink2);" title="通知中心">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+            <span id="notifBadge" class="absolute top-1.5 right-1.5 w-2 h-2 rounded-full" style="background: var(--e-danger);"></span>
+          </button>
+          <button onclick="openDrawer('profile')" class="ml-1 flex items-center gap-2 pl-1 pr-2.5 h-9 rounded-full e-btn cursor-pointer" style="background: var(--e-subtle);" title="个人与设置">
+            <span id="meAv" class="w-7 h-7 rounded-full flex items-center justify-center text-xs font-semibold text-white" style="background: var(--e-accent);">林</span>
+            <span id="meLabel" class="text-xs font-medium hidden sm:inline">林远 · 社群主</span>
+          </button>
+        </div>
+      </header>
+
+      <!-- ================= 2. MAIN CONTENT CANVAS ================= -->
+      <div class="relative z-10 flex-1 min-h-0 overflow-y-auto">
+
+        <!-- VIEW -1: 登录 / 注册页（合规必需：手机号验证码 + 强制手动勾选用户协议与隐私政策） -->
+        <section id="view-auth" class="hidden min-h-full max-w-md mx-auto px-5 py-10 flex flex-col justify-center">
+          <div class="e-card p-7 space-y-6">
+            <div class="text-center space-y-2.5">
+              <div class="w-12 h-12 rounded-full orb mx-auto" style="background: var(--e-ai-grad);"></div>
+              <h1 class="text-xl font-semibold tracking-tight">登录 晨雾语社 · Misto</h1>
+              <p class="text-xs" style="color: var(--e-muted);">少爬楼，多同频 · 手机验证码一键登录 / 注册</p>
+            </div>
+            <div class="space-y-3">
+              <div class="space-y-1">
+                <label class="text-xs font-medium" style="color: var(--e-ink2);">手机号</label>
+                <div class="flex items-center gap-2 h-10 px-3 rounded-lg border" style="background: var(--e-bg); border-color: var(--e-border);">
+                  <span class="text-xs font-medium" style="color: var(--e-muted);">+86</span>
+                  <input id="authPhone" type="tel" maxlength="11" placeholder="请输入 11 位手机号" value="13800138000" class="flex-1 bg-transparent outline-none text-sm" style="color: var(--e-ink);" />
+                </div>
+              </div>
+              <div class="space-y-1">
+                <label class="text-xs font-medium" style="color: var(--e-ink2);">短信验证码</label>
+                <div class="flex items-center gap-2">
+                  <input id="authCode" type="text" maxlength="6" placeholder="6 位验证码" value="842619" class="flex-1 h-10 px-3 rounded-lg border outline-none text-sm" style="background: var(--e-bg); border-color: var(--e-border); color: var(--e-ink);" />
+                  <button id="sendCodeBtn" onclick="sendSmsCode()" class="pill pill-glass h-10 px-3.5 shrink-0">获取验证码</button>
+                </div>
+              </div>
+              <label class="flex items-start gap-2 pt-1 text-xs cursor-pointer leading-relaxed" style="color: var(--e-muted);">
+                <input id="authAgree" type="checkbox" class="mt-0.5 accent-[var(--e-accent)]" />
+                <span>我已阅读并同意 <button type="button" onclick="openLegalModal('terms')" class="underline cursor-pointer" style="color: var(--e-accent);">《晨雾语社用户协议》</button> 与 <button type="button" onclick="openLegalModal('privacy')" class="underline cursor-pointer" style="color: var(--e-accent);">《隐私政策》</button></span>
+              </label>
+              <div id="authErr" class="hidden text-xs px-3 py-2 rounded-lg" style="background: rgba(239,68,68,0.08); color: var(--e-danger);"></div>
+              <button onclick="submitAuthLogin()" class="pill pill-primary w-full h-10 text-sm mt-1">进入雾语社</button>
+            </div>
+
+            <!-- Third-Party OAuth Login (WeChat + Sign in with Apple + Google) -->
+            <div class="space-y-3 pt-1">
+              <div class="flex items-center gap-3 text-[11px]" style="color: var(--e-muted);">
+                <span class="flex-1 h-px" style="background: var(--e-border);"></span>
+                <span>或使用第三方账号登录</span>
+                <span class="flex-1 h-px" style="background: var(--e-border);"></span>
+              </div>
+              <div class="grid grid-cols-3 gap-2">
+                <button onclick="startOAuthLogin('微信')" class="pill pill-glass h-9 text-xs gap-1.5">
+                  <span class="w-2 h-2 rounded-full" style="background: #07C160;"></span><span>微信</span>
+                </button>
+                <button onclick="startOAuthLogin('Apple')" class="pill pill-glass h-9 text-xs gap-1.5">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.81-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83M15.97 6.33c.64-.78 1.08-1.86.96-2.94-.93.04-2.05.62-2.71 1.4-.58.68-1.1 1.79-.96 2.84 1.04.08 2.07-.52 2.71-1.3z"/></svg>
+                  <span>Apple</span>
+                </button>
+                <button onclick="startOAuthLogin('Google')" class="pill pill-glass h-9 text-xs gap-1.5">
+                  <span class="font-bold text-[12px]" style="color: #4285F4;">G</span><span>Google</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="text-[11px] text-center pt-3 border-t leading-relaxed" style="border-color: var(--e-border); color: var(--e-muted);">
+              依据网络实名制要求，首次三方登录需绑定手机号；请勿轻信陌生人转账引流。
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW 0: 公开邀请落地页 -->
+        <section id="view-invite" class="hidden min-h-full max-w-xl mx-auto px-5 py-12 flex flex-col justify-center">
+          <div class="e-card p-8 text-center space-y-6">
+            <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs" style="background: var(--e-subtle); color: var(--e-muted);">
+              <span class="w-4 h-4 rounded-full orb" style="background: var(--e-ai-grad);"></span>
+              <span>苏晴 邀请你加入 Misto · 雾语社</span>
+            </div>
+            <div class="space-y-2">
+              <div class="w-16 h-16 rounded-full mx-auto flex items-center justify-center text-white text-xl font-semibold shadow-md" style="background: linear-gradient(135deg,#6366F1,#38BDF8);">剧</div>
+              <h1 class="text-2xl font-semibold tracking-tight">短剧创作者干货社</h1>
+              <div class="text-xs flex items-center justify-center gap-3" style="color: var(--e-muted);">
+                <span>公开宇宙</span><span>·</span><span>428 位创作者</span><span>·</span><span style="color: var(--e-online);">● 36 人在线</span>
+              </div>
+            </div>
+            <div class="e-ai p-4 text-left text-xs leading-relaxed space-y-1.5">
+              <div class="font-semibold">✦ 雾语 AI 为你预览这个宇宙</div>
+              <p style="color: var(--e-ink2);">聚集短剧编剧、AI 漫剧实操玩家与出海团队。本周最热干货：《爆款短剧前 3 集黄金卡点 5 个实操模板》《出海短剧过审避坑清单》，今晚有线上拉片语音沙龙。</p>
+            </div>
+            <div class="flex flex-col sm:flex-row gap-2.5 pt-1">
+              <button onclick="setStage('active'); showToast('欢迎加入「短剧创作者干货社」')" class="pill pill-primary flex-1 h-11 text-sm">一键登录并加入宇宙</button>
+              <button onclick="setStage('cold')" class="pill pill-glass h-11 px-5">先体验个人 AI 空间</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW 1: 冷启动 (0 宇宙新用户) -->
+        <section id="view-cold" class="hidden min-h-full max-w-2xl mx-auto px-5 py-10 flex flex-col justify-center gap-8">
+          <div class="text-center space-y-3">
+            <div class="w-14 h-14 rounded-full orb mx-auto" style="background: var(--e-ai-grad);"></div>
+            <h1 class="text-2xl sm:text-[30px] font-semibold tracking-tight">你好，林远。欢迎来到雾语社。</h1>
+            <p class="text-sm leading-relaxed max-w-md mx-auto" style="color: var(--e-muted);">
+              在加入任何兴趣宇宙之前，这里就是你的私人 AI 思考空间。你可以直接聊天、整理灵感，或一句话拉起属于自己的小宇宙。
+            </p>
+          </div>
+          <div class="space-y-3">
+            <div class="e-card p-2 pl-4 flex items-center gap-3">
+              <span class="text-base">✦</span>
+              <input id="coldAiInput" type="text" placeholder="问雾语任何事，例如「拆解一下短剧前 3 集的钩子写法」…" class="flex-1 bg-transparent outline-none text-sm py-2" style="color: var(--e-ink);" onkeydown="if(event.key==='Enter') askColdAi()" />
+              <button onclick="askColdAi()" class="pill pill-primary h-9 px-5">发送</button>
+            </div>
+            <div class="flex flex-wrap items-center justify-center gap-2 text-xs">
+              <button onclick="askColdAi('帮我拆解爆款短剧前 3 集的黄金 3 秒钩子结构')" class="pill pill-sm pill-glass">拆解短剧前 3 集节奏</button>
+              <button onclick="askColdAi('润色一段周末露营约搭子文案')" class="pill pill-sm pill-glass">润色约搭子文案</button>
+              <button onclick="openCreateModal()" class="pill pill-sm pill-ai">✦ 一句话建个小宇宙</button>
+            </div>
+            <div id="coldAiReply" class="hidden e-ai p-4 text-sm leading-relaxed space-y-1.5"></div>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
+            <div onclick="openCreateModal()" class="e-card p-5 cursor-pointer transition hover:-translate-y-0.5 space-y-2">
+              <div class="font-semibold text-[15px]">创建一个兴趣宇宙</div>
+              <p class="text-xs leading-relaxed" style="color: var(--e-muted);">熟人私密小宇宙（取代群聊），或对外开放的干货兴趣社。说一句话，AI 10 秒建好。</p>
+            </div>
+            <div class="e-card p-5 flex flex-col justify-between space-y-3">
+              <div class="space-y-1.5">
+                <div class="font-semibold text-[15px]">加入首批种子宇宙</div>
+                <p class="text-xs leading-relaxed" style="color: var(--e-muted);">输入邀请码，或直接去「短剧创作者干货社」看看大家在聊什么。</p>
+              </div>
+              <div class="flex items-center gap-2">
+                <button onclick="openDiscoverModal()" class="pill pill-sm pill-glass">搜索 / 发现宇宙</button>
+                <button onclick="setStage('active')" class="pill pill-sm pill-soft">进短剧干货社 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" class="inline-block align-middle"><polyline points="9 18 15 12 9 6"/></svg></button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW 2: 安静宇宙 -->
+        <section id="view-quiet" class="hidden min-h-full max-w-2xl mx-auto px-5 py-12 flex flex-col justify-center">
+          <div class="e-card p-8 text-center space-y-5">
+            <div class="w-12 h-12 rounded-full orb mx-auto" style="background: var(--e-ai-grad);"></div>
+            <div class="space-y-2">
+              <div class="text-xs font-medium" style="color: var(--e-muted);">周末城市搭子小宇宙 · 私密 · 6 位成员</div>
+              <h2 class="text-xl sm:text-2xl font-semibold">今天宇宙很安静，还没有新消息。</h2>
+              <p class="text-xs sm:text-sm max-w-md mx-auto leading-relaxed" style="color: var(--e-muted);">不制造红点焦虑。可以让雾语 AI 抛个轻松话题破冰，或直接开间语音房等搭子进来。</p>
+            </div>
+            <div class="flex flex-wrap items-center justify-center gap-2.5 pt-2">
+              <button onclick="setStage('active'); setTab('channel'); showToast('✦ 雾语 AI 已抛出破冰话题')" class="pill pill-primary">✦ 让 AI 抛个话题</button>
+              <button onclick="setStage('active'); setTab('voice')" class="pill pill-glass">开一间语音房</button>
+              <button onclick="showToast('已复制专属邀请链接')" class="pill pill-ghost">邀请朋友</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW 3: ✦ 活跃宇宙 (完整 4 视图) -->
+        <div id="view-active" class="h-full">
+
+          <!-- TAB 1: 今日简报 -->
+          <section id="tab-brief" class="max-w-4xl mx-auto px-5 sm:px-8 py-7 space-y-6">
+            <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+              <div class="space-y-2">
+                <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-medium" style="background: var(--e-ai-soft); border: 1px solid var(--e-ai-border);">
+                  <span class="w-2 h-2 rounded-full orb" style="background: var(--e-ai-grad);"></span>
+                  <span>今日宇宙简报 · 已为你过滤 62 条水消息</span>
+                </div>
+                <h1 id="briefHeadline" class="text-2xl sm:text-[26px] font-semibold tracking-tight">早安，林远。短剧创作者干货社今天有 3 条值得看的干货。</h1>
+              </div>
+              <button onclick="showToast('已复制当前宇宙公开邀请链接')" class="pill pill-glass shrink-0">复制邀请链接</button>
+            </div>
+
+            <div onclick="setTab('voice')" class="e-card p-5 cursor-pointer transition hover:-translate-y-0.5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div class="flex items-center gap-4 min-w-0">
+                <div class="w-12 h-12 rounded-2xl flex items-center justify-center shrink-0" style="background: rgba(16,185,129,0.12);">
+                  <div class="flex items-end gap-1 h-5">
+                    <span class="wave-b w-1 rounded-full" style="background: var(--e-online);"></span>
+                    <span class="wave-b w-1 rounded-full" style="background: var(--e-online);"></span>
+                    <span class="wave-b w-1 rounded-full" style="background: var(--e-online);"></span>
+                  </div>
+                </div>
+                <div class="min-w-0">
+                  <div class="text-xs font-medium" style="color: var(--e-online);">正在发声 · 语音复盘沙龙 · 3 人在麦上</div>
+                  <div id="briefVoiceTitle" class="font-semibold text-base mt-0.5 truncate">拉片复盘：近期爆款出海短剧前 3 集卡点拆解</div>
+                  <div class="text-xs mt-1 truncate" style="color: var(--e-muted);">✦ AI 实时摘要：已提炼 3 条节奏公式，点击可旁听或直接看文字纪要。</div>
+                </div>
+              </div>
+              <span class="pill text-white shrink-0" style="background: var(--e-online);">进去听听</span>
+            </div>
+
+            <div id="briefCards" class="grid grid-cols-1 md:grid-cols-3 gap-4"></div>
+          </section>
+
+          <!-- TAB 2: # 频道（左侧带搜索 + 可折叠分组，去掉底部冗余链接，大数据量清晰好扫） -->
+          <section id="tab-channel" class="hidden h-full max-w-6xl mx-auto px-4 sm:px-6 py-4 flex gap-4">
+            <!-- Scalable Grouped Channel Sidebar -->
+            <aside class="w-[224px] shrink-0 hidden md:flex flex-col min-h-0 gap-2.5">
+              <div class="relative">
+                <input id="chSearchInput" type="text" oninput="renderChannelView()" placeholder="筛选频道…" class="w-full h-8 pl-3 pr-2.5 rounded-lg text-xs outline-none border" style="background: var(--e-surface); border-color: var(--e-border); color: var(--e-ink);" />
+              </div>
+              <div id="channelDirList" class="flex-1 space-y-3 overflow-y-auto pr-1"></div>
+            </aside>
+
+            <!-- Center Channel Chat Card -->
+            <div class="e-card flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden" id="channelMainCard"></div>
+
+            <!-- Collapsible Online Member Rail -->
+            <aside id="memberRail" class="hidden xl:flex w-[216px] shrink-0 e-card p-3.5 flex-col gap-3 overflow-y-auto text-xs">
+              <div class="font-semibold flex items-center justify-between" style="color: var(--e-muted);">
+                <span>在线成员 · 36</span>
+                <button onclick="toggleMemberRail()" class="cursor-pointer">✕</button>
+              </div>
+              <div id="memberRailList" class="space-y-1.5"></div>
+            </aside>
+          </section>
+
+          <!-- TAB 3: ▤ 干货论坛（筛选 / 置顶精华锁评内联管理 / 详情与子评论 / 发帖弹窗） -->
+          <section id="tab-forum" class="hidden max-w-4xl mx-auto px-5 sm:px-8 py-6 space-y-5">
+            <div id="forumListView" class="space-y-5">
+              <div class="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 class="text-xl font-semibold">干货沉淀区</h2>
+                  <p class="text-xs mt-0.5" style="color: var(--e-muted);">置顶帖自动排前 · 每篇附带 AI 30 秒精华卡</p>
+                </div>
+                <div class="flex items-center gap-2">
+                  <button id="forumManageBtn" onclick="openManageSheet('posts')" class="pill pill-glass">管理帖子</button>
+                  <button onclick="openPostModal()" class="pill pill-primary">+ 发布干货</button>
+                </div>
+              </div>
+              <div class="flex items-center gap-1.5 overflow-x-auto text-xs" id="forumFilterBar"></div>
+              <div id="forumGrid" class="e-card divide-y overflow-hidden" style="border-color: var(--e-border);"></div>
+            </div>
+
+            <div id="forumDetailView" class="hidden space-y-4">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <button onclick="closePostDetail()" class="pill pill-sm pill-glass"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" class="inline-block align-middle"><polyline points="15 18 9 12 15 6"/></svg> 返回干货列表</button>
+                <div id="detailModBar" class="flex flex-wrap items-center gap-1.5"></div>
+              </div>
+              <div id="postDetailCard" class="e-card p-6 space-y-5"></div>
+            </div>
+          </section>
+
+          <!-- TAB 4: 🎙️ 语音房（上下麦 / 静音 / AI 纪要 / 分享长图卡 / 同步干货区） -->
+          <section id="tab-voice" class="hidden max-w-4xl mx-auto px-5 sm:px-8 py-6">
+            <div class="e-card p-6 sm:p-8 space-y-7">
+              <div class="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <div class="text-xs font-medium" style="color: var(--e-online);">● 语音复盘沙龙 · 实时连麦中 · 19ms</div>
+                  <h2 id="voiceRoomTitle" class="text-xl font-semibold mt-1">拉片复盘：近期爆款出海短剧前 3 集卡点拆解</h2>
+                </div>
+                <div class="flex items-center gap-2">
+                  <button onclick="document.getElementById('shareCardModal').classList.remove('hidden')" class="pill pill-ai">✦ 保存纪要卡</button>
+                  <button id="voiceSyncBtn" onclick="publishNotesToForum()" class="pill pill-glass">同步到干货区</button>
+                </div>
+              </div>
+              <div id="voiceSpeakers" class="grid grid-cols-2 sm:grid-cols-4 gap-6 py-3"></div>
+              <div class="e-ai p-4 text-xs leading-relaxed space-y-1.5" style="color: var(--e-ink2);">
+                <div class="font-semibold" style="color: var(--e-ink);">✦ 雾语 AI 实时干货纪要</div>
+                <p>1. <strong>黄金 3 秒</strong>：第一帧直接抛冲突结果，前 15 秒完成第一次情绪反转。</p>
+                <p>2. <strong>协同防穿帮</strong>：人物设定与三视图统一归档到干货区，外部用什么工具都能对齐。</p>
+              </div>
+              <div class="flex flex-wrap items-center justify-center gap-3 pt-1">
+                <button id="seatToggleBtn" onclick="toggleOnSeat()" class="pill pill-primary h-10 px-5">申请上麦</button>
+                <button id="micToggleBtn" onclick="toggleMic()" class="pill pill-glass h-10 px-5">麦克风：开</button>
+                <button onclick="showToast('已复制语音房邀请链接')" class="pill pill-glass h-10 px-5">邀人旁听</button>
+                <button onclick="setTab('brief'); showToast('已安静离开语音房')" class="pill h-10 px-5 bg-rose-500 text-white">离开房间</button>
+              </div>
+            </div>
+          </section>
+        </div>
+
+      </div>
+
+      <!-- ================= 3. FLOATING AI ORB & PALETTE (⌘K) ================= -->
+      <div class="absolute right-5 bottom-5 z-30 flex flex-col items-end gap-3">
+        <div id="aiPalette" class="hidden pop-anim w-[360px] max-w-[calc(100vw-40px)] e-glass rounded-[22px] shadow-2xl overflow-hidden flex flex-col" style="border: 1px solid var(--e-ai-border);">
+          <div class="px-4 py-3 border-b flex items-center justify-between" style="border-color: var(--e-border); background: var(--e-ai-soft);">
+            <div class="flex items-center gap-2"><span class="w-4 h-4 rounded-full orb" style="background: var(--e-ai-grad);"></span><span class="text-xs font-semibold">雾语 AI · 社群知识助理</span></div>
+            <button onclick="closeAiPalette()" class="text-xs cursor-pointer px-1.5 py-0.5 rounded-md e-btn" style="color: var(--e-muted);">ESC</button>
+          </div>
+          <div id="aiPaletteBody" class="p-3.5 max-h-[240px] overflow-y-auto space-y-2 text-xs">
+            <button onclick="runAiAction('搜一下站内关于「出海短剧过审」的干货')" class="e-btn w-full text-left px-3 py-2 border cursor-pointer" style="border-color: var(--e-border);">搜站内「出海短剧过审」干货</button>
+            <button onclick="runAiAction('把刚才频道的讨论整理成一篇干货帖')" class="e-btn w-full text-left px-3 py-2 border cursor-pointer" style="border-color: var(--e-border);">把当前频道聊天一键转干货帖</button>
+            <button onclick="closeAiPalette(); openCreateModal()" class="e-btn w-full text-left px-3 py-2 border cursor-pointer" style="border-color: var(--e-border);">一句话创建新的私密/公开宇宙</button>
+          </div>
+          <div class="p-2.5 border-t flex items-center gap-2" style="border-color: var(--e-border);">
+            <input id="aiPaletteInput" type="text" placeholder="问雾语任何事，或跨宇宙搜索…" class="flex-1 bg-transparent outline-none text-xs px-2 py-1.5" style="color: var(--e-ink);" onkeydown="if(event.key==='Enter') runAiAction()" />
+            <button onclick="runAiAction()" class="pill pill-sm pill-primary">发送</button>
+          </div>
+        </div>
+        <button onclick="toggleAiPalette()" title="唤起雾语 AI (⌘K)" class="w-12 h-12 rounded-full orb flex items-center justify-center text-white text-lg cursor-pointer shadow-lg hover:scale-105 transition" style="background: var(--e-ai-grad);">✦</button>
+      </div>
+
+      <!-- ================= 4. FLOATING FROSTED-GLASS MANAGEMENT SHEET ================= -->
+      <div id="manageBackdrop" onclick="closeManageSheet()" class="hidden absolute inset-0 z-40 bg-black/15 backdrop-blur-[4px] flex items-center justify-center p-4 sm:p-6">
+        <div onclick="event.stopPropagation()" class="pop-anim e-glass w-full max-w-[920px] h-[590px] max-h-full rounded-[18px] shadow-2xl flex flex-col overflow-hidden">
+          <div class="px-6 py-4 border-b flex flex-wrap items-center justify-between gap-3 shrink-0" style="border-color: var(--e-border);">
+            <div class="flex items-center gap-3">
+              <span class="w-6 h-6 rounded-full orb" style="background: var(--e-ai-grad);"></span>
+              <div>
+                <div class="font-semibold text-[15px] leading-tight">管理 · <span id="manageCosmosTitle">短剧创作者干货社</span></div>
+                <div id="sheetRoleHint" class="text-[11px]" style="color: var(--e-muted);">当前身份：社群主</div>
+              </div>
+            </div>
+            <div class="seg-track">
+              <button onclick="setManageTab('general')" data-mtab="general" class="m-pill seg-btn">宇宙设置</button>
+              <button onclick="setManageTab('channels')" data-mtab="channels" class="m-pill seg-btn">频道与授权</button>
+              <button onclick="setManageTab('roles')" data-mtab="roles" class="m-pill seg-btn">角色权限</button>
+              <button onclick="setManageTab('posts')" data-mtab="posts" class="m-pill seg-btn">帖子管理</button>
+              <button onclick="setManageTab('members')" data-mtab="members" class="m-pill seg-btn">成员审批</button>
+            </div>
+            <button onclick="closeManageSheet()" class="w-8 h-8 rounded-full e-btn flex items-center justify-center cursor-pointer" style="color: var(--e-muted);">✕</button>
+          </div>
+          <div id="manageSheetBody" class="flex-1 min-h-0 overflow-y-auto p-6"></div>
+        </div>
+      </div>
+
+      <!-- ================= 5. EXPANDABLE TOP-RIGHT IM DRAWER (DM / CONTACTS / NOTIF / SETTINGS) ================= -->
+      <div id="drawerBackdrop" onclick="closeDrawer()" class="hidden absolute inset-0 z-40 bg-black/15 backdrop-blur-[2px]"></div>
+      <aside id="rightDrawer" class="hidden drawer-anim absolute top-0 right-0 bottom-0 z-50 w-full max-w-[430px] flex flex-col border-l transition-all duration-200" style="background: var(--e-surface); border-color: var(--e-border); box-shadow: var(--e-drawer-shadow);">
+        <div class="h-14 px-4 border-b flex items-center justify-between shrink-0" style="border-color: var(--e-border);">
+          <div class="flex items-center gap-1">
+            <button onclick="openDrawer('messages')" data-dtab="messages" class="d-tab px-2.5 py-1 rounded-full text-xs cursor-pointer">私聊</button>
+            <button onclick="openDrawer('contacts')" data-dtab="contacts" class="d-tab px-2.5 py-1 rounded-full text-xs cursor-pointer">联系人</button>
+            <button onclick="openDrawer('notifications')" data-dtab="notifications" class="d-tab px-2.5 py-1 rounded-full text-xs cursor-pointer">通知</button>
+            <button onclick="openDrawer('profile')" data-dtab="profile" class="d-tab px-2.5 py-1 rounded-full text-xs cursor-pointer">设置</button>
+          </div>
+          <div class="flex items-center gap-1">
+            <button id="drawerExpandBtn" onclick="toggleDrawerWidth()" class="w-8 h-8 rounded-lg e-btn flex items-center justify-center cursor-pointer" style="color: var(--e-muted);" title="展开 / 收起私聊宽度">
+              <svg id="drawerExpandIco" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
+            </button>
+            <button onclick="closeDrawer()" class="w-8 h-8 rounded-lg e-btn flex items-center justify-center cursor-pointer" style="color: var(--e-muted);" title="关闭">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+            </button>
+          </div>
+        </div>
+
+        <!-- 1-on-1 DM -->
+        <div id="drawer-messages" class="flex-1 flex flex-col min-h-0">
+          <div id="dmListView" class="flex-1 flex flex-col min-h-0 p-3 space-y-2.5">
+            <input id="dmSearch" type="text" oninput="renderDmList()" placeholder="搜索 1 对 1 私聊联系人…" class="w-full h-9 px-3.5 rounded-full text-xs outline-none" style="background: var(--e-subtle); color: var(--e-ink);" />
+            <div id="dmListItems" class="flex-1 overflow-y-auto space-y-1"></div>
+          </div>
+          <div id="dmChatView" class="hidden flex-1 flex flex-col min-h-0">
+            <div class="px-3.5 py-2.5 border-b flex items-center justify-between shrink-0" style="border-color: var(--e-border); background: var(--e-subtle);">
+              <div class="flex items-center gap-2 min-w-0">
+                <button onclick="backToDmList()" class="w-7 h-7 rounded-full e-btn flex items-center justify-center cursor-pointer text-xs"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" class="inline-block align-middle"><polyline points="15 18 9 12 15 6"/></svg></button>
+                <span id="dmAvatar" class="w-8 h-8 rounded-full bg-amber-500 text-white text-xs font-semibold flex items-center justify-center shrink-0">K</span>
+                <div class="min-w-0"><div id="dmPeerName" class="text-xs font-semibold truncate">Kenji Sato</div><div class="text-[11px]" style="color: var(--e-online);">在线 · 自动翻译已开</div></div>
+              </div>
+              <div class="flex items-center gap-1">
+                <button onclick="startCall('语音')" class="pill pill-sm pill-glass">语音</button>
+                <button onclick="startCall('视频')" class="pill pill-sm pill-glass">视频</button>
+                <button onclick="openReportModal('私聊对象：' + document.getElementById('dmPeerName').textContent)" class="pill pill-sm pill-ghost" style="color: var(--e-muted);" title="举报或拉黑">举报</button>
+              </div>
+            </div>
+            <!-- Subtle Anti-Fraud Banner in 1-on-1 DM -->
+            <div id="dmAntiFraudBar" class="px-3.5 py-2 border-b flex items-center justify-between gap-2 text-[11px] shrink-0" style="background: rgba(217,119,6,0.07); border-color: rgba(217,119,6,0.16); color: var(--e-ink2);">
+              <span class="leading-snug"><strong style="color: var(--e-amber);">反诈提醒：</strong>谨防站外转账、刷单、投资理财等诈骗，遇可疑情况请勿轻信。</span>
+              <button onclick="document.getElementById('dmAntiFraudBar').classList.add('hidden')" class="cursor-pointer opacity-60 hover:opacity-100 shrink-0">✕</button>
+            </div>
+            <div id="dmStream" class="flex-1 overflow-y-auto p-4 space-y-3 text-xs"></div>
+            <div class="p-3 border-t flex items-center gap-2 shrink-0" style="border-color: var(--e-border);">
+              <input id="dmInput" type="text" placeholder="发 1 对 1 私聊消息…" class="flex-1 h-9 px-3.5 rounded-full text-xs outline-none" style="background: var(--e-subtle); color: var(--e-ink);" onkeydown="if(event.key==='Enter') sendDm()" />
+              <button onclick="sendDm()" class="pill pill-primary h-9">发送</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Pure Contacts -->
+        <div id="drawer-contacts" class="hidden flex-1 overflow-y-auto p-4 space-y-4 text-xs">
+          <div class="flex items-center gap-2">
+            <button onclick="showToast('已复制个人邀请链接')" class="pill pill-soft flex-1">个人邀请链接</button>
+            <button onclick="openAddFriendModal()" class="pill pill-glass flex-1">+ 添加好友</button>
+          </div>
+          <div id="friendReqBox" class="p-3.5 rounded-2xl border space-y-2" style="border-color: var(--e-border); background: var(--e-subtle);">
+            <div class="flex justify-between"><span class="font-semibold">好友申请 (1)</span><span style="color: var(--e-muted);">5 分钟前</span></div>
+            <div class="flex items-center gap-2.5"><span class="w-8 h-8 rounded-full bg-emerald-500 text-white flex items-center justify-center font-semibold">墨</span><div><div class="font-medium">陈默</div><div class="text-[11px]" style="color: var(--e-muted);">“看到你写的拉片贴，交个朋友！”</div></div></div>
+            <div class="flex gap-2 pt-1">
+              <button onclick="acceptFriendReq()" class="pill pill-sm pill-primary">通过</button>
+              <button onclick="document.getElementById('friendReqBox').remove(); document.getElementById('contactBadge').classList.add('hidden');" class="pill pill-sm pill-glass">忽略</button>
+            </div>
+          </div>
+          <div id="friendsList" class="space-y-1"></div>
+        </div>
+
+        <!-- Notifications (Role-scoped: Members only see personal mentions/replies; Admins/Owners also see join approvals) -->
+        <div id="drawer-notifications" class="hidden flex-1 overflow-y-auto p-4 space-y-3 text-xs"></div>
+
+        <!-- Profile & Settings (NO WALLET; With i18n, Left-Right Theme Switch, and Crisp SVG Icons — Zero Text Arrows) -->
+        <div id="drawer-profile" class="hidden flex-1 overflow-y-auto p-4 space-y-3 text-xs">
+          <div class="p-4 rounded-xl flex items-center justify-between" style="background: var(--e-subtle);">
+            <div class="flex items-center gap-3"><span id="profAv" class="w-11 h-11 rounded-full flex items-center justify-center text-white font-semibold text-base" style="background: var(--e-accent);">林</span><div><div id="profName" class="font-semibold text-sm">林远</div><div id="profBio" style="color: var(--e-muted);">Misto ID · linyuan</div></div></div>
+            <button onclick="openEditProfileModal()" class="pill pill-sm pill-glass">编辑</button>
+          </div>
+
+          <!-- Appearance: Left-Right Toggle Switch -->
+          <div class="p-3 rounded-xl flex items-center justify-between" style="background: var(--e-subtle);">
+            <span class="flex items-center gap-2.5">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" style="color: var(--e-muted);"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+              <span>深色模式</span>
+            </span>
+            <div onclick="toggleMode()" id="drawerThemeSwitch" class="switch" role="switch" aria-label="切换深色模式" style="background: rgba(128,136,160,0.32);">
+              <div id="drawerThemeDot" class="switch-dot" style="left: 2px;"></div>
+            </div>
+          </div>
+
+          <!-- Interface Language Switcher (i18n) -->
+          <div class="p-3 rounded-xl flex items-center justify-between gap-2" style="background: var(--e-subtle);">
+            <span class="flex items-center gap-2.5 shrink-0">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" style="color: var(--e-muted);"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+              <span>界面语言</span>
+            </span>
+            <div class="seg-track h-[30px]">
+              <button onclick="setLocale('zh')" data-loc="zh" class="loc-btn seg-btn h-[22px] px-2 text-[11px] active">中文</button>
+              <button onclick="setLocale('en')" data-loc="en" class="loc-btn seg-btn h-[22px] px-2 text-[11px]">EN</button>
+              <button onclick="setLocale('ja')" data-loc="ja" class="loc-btn seg-btn h-[22px] px-2 text-[11px]">日本語</button>
+            </div>
+          </div>
+
+          <!-- Auto Translation -->
+          <div class="p-3 rounded-xl flex items-center justify-between" style="background: var(--e-subtle);">
+            <span class="flex items-center gap-2.5">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" style="color: var(--e-muted);"><path d="m5 8 6 6"/><path d="m4 14 6-6 2-3"/><path d="M2 5h12"/><path d="M7 2h1"/><path d="m22 22-5-10-5 10"/><path d="M14 18h6"/></svg>
+              <span>消息自动翻译</span>
+            </span>
+            <span id="autoTransLabel" class="font-medium" style="color: var(--e-accent);">已开启 · 简体中文</span>
+          </div>
+
+          <!-- Connection Status -->
+          <div class="p-3 rounded-xl flex items-center justify-between" style="background: var(--e-subtle);">
+            <span class="flex items-center gap-2.5">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" style="color: var(--e-muted);"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M1.42 9a16 16 0 0 1 21.16 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><line x1="12" y1="20" x2="12.01" y2="20"/></svg>
+              <span>连接状态</span>
+            </span>
+            <span style="color: var(--e-online);">● 已连接 · 21ms</span>
+          </div>
+
+          <!-- Notification Preferences -->
+          <div class="pt-2 space-y-1.5">
+            <div class="text-[11px] font-medium px-1" style="color: var(--e-muted);">通知提醒</div>
+            <div class="p-3 rounded-xl flex items-center justify-between" style="background: var(--e-subtle);">
+              <span class="flex items-center gap-2.5">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" style="color: var(--e-muted);"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+                <span>新消息与 @提及推送</span>
+              </span>
+              <div onclick="toggleNotifPref('mention')" id="sw-mention" class="switch" style="background: var(--e-accent);"><div id="dot-mention" class="switch-dot" style="left: 18px;"></div></div>
+            </div>
+            <div class="p-3 rounded-xl space-y-2.5" style="background: var(--e-subtle);">
+              <div class="flex items-center justify-between">
+                <span class="flex items-center gap-2.5">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" style="color: var(--e-muted);"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>
+                  <span>消息提示音</span>
+                </span>
+                <div onclick="toggleNotifPref('sound')" id="sw-sound" class="switch" style="background: var(--e-accent);"><div id="dot-sound" class="switch-dot" style="left: 18px;"></div></div>
+              </div>
+              <div class="flex items-center justify-between gap-2 pt-2 border-t" style="border-color: var(--e-border);">
+                <div class="seg-track h-[30px]">
+                  <button onclick="selectSound('dewdrop')" data-snd="dewdrop" class="snd-btn seg-btn h-[22px] px-2.5 text-[11px] active">晨露</button>
+                  <button onclick="selectSound('starlight')" data-snd="starlight" class="snd-btn seg-btn h-[22px] px-2.5 text-[11px]">星尘</button>
+                  <button onclick="selectSound('marimba')" data-snd="marimba" class="snd-btn seg-btn h-[22px] px-2.5 text-[11px]">轻木</button>
+                </div>
+                <button onclick="playMistoSound(selectedSound, true)" class="pill pill-sm pill-soft h-[28px] px-2.5">
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+                  <span>试听</span>
+                </button>
+              </div>
+            </div>
+            <div class="p-3 rounded-xl flex items-center justify-between" style="background: var(--e-subtle);">
+              <span class="flex items-center gap-2.5">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" style="color: var(--e-muted);"><path d="M13.73 21a2 2 0 0 1-3.46 0"/><path d="M18.63 13A17.89 17.89 0 0 1 18 8"/><path d="M6.26 6.26A5.86 5.86 0 0 0 6 8c0 7-3 9-3 9h14"/><path d="M18 8a6 6 0 0 0-9.33-5"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
+                <span>全局免打扰（静默）</span>
+              </span>
+              <div onclick="toggleNotifPref('dnd')" id="sw-dnd" class="switch" style="background: rgba(128,136,160,0.32);"><div id="dot-dnd" class="switch-dot" style="left: 2px;"></div></div>
+            </div>
+          </div>
+
+          <!-- Safety & Compliance (Crisp SVG icons + Chevron Right, zero text arrows) -->
+          <div class="pt-2 space-y-1.5">
+            <div class="text-[11px] font-medium px-1" style="color: var(--e-muted);">安全与合规</div>
+            <div onclick="openBlockListModal()" class="p-3 rounded-xl flex items-center justify-between cursor-pointer e-btn" style="background: var(--e-subtle);">
+              <span class="flex items-center gap-2.5">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" style="color: var(--e-muted);"><circle cx="12" cy="12" r="10"/><line x1="4.93" y1="4.93" x2="19.07" y2="19.07"/></svg>
+                <span>黑名单与屏蔽管理</span>
+              </span>
+              <span class="flex items-center gap-1" style="color: var(--e-muted);"><span id="blockCountLabel">0 人</span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><polyline points="9 18 15 12 9 6"/></svg></span>
+            </div>
+            <div onclick="openReportModal('平台内容 / 涉诈线索')" class="p-3 rounded-xl flex items-center justify-between cursor-pointer e-btn" style="background: var(--e-subtle);">
+              <span class="flex items-center gap-2.5">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" style="color: var(--e-amber);"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+                <span>违法违规与反诈举报</span>
+              </span>
+              <span class="flex items-center gap-1" style="color: var(--e-amber);"><span>去举报</span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><polyline points="9 18 15 12 9 6"/></svg></span>
+            </div>
+            <div onclick="openLegalModal('privacy')" class="p-3 rounded-xl flex items-center justify-between cursor-pointer e-btn" style="background: var(--e-subtle);">
+              <span class="flex items-center gap-2.5">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" style="color: var(--e-muted);"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+                <span>用户协议与隐私政策</span>
+              </span>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" style="color: var(--e-muted);"><polyline points="9 18 15 12 9 6"/></svg>
+            </div>
+            <div onclick="openConfirm('申请注销账号','提交注销后将进入 30 天冷静期并永久清理个人数据，确定继续吗？',()=>{ setStage('auth'); showToast('已提交账号注销申请'); })" class="p-3 rounded-xl flex items-center justify-between cursor-pointer e-btn" style="background: var(--e-subtle);">
+              <span class="flex items-center gap-2.5" style="color: var(--e-danger);">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="8.5" cy="7" r="4"/><line x1="18" y1="8" x2="23" y2="13"/><line x1="23" y1="8" x2="18" y2="13"/></svg>
+                <span>注销账号</span>
+              </span>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" style="color: var(--e-muted);"><polyline points="9 18 15 12 9 6"/></svg>
+            </div>
+            <div onclick="closeDrawer(); setStage('auth'); showToast('已退出登录')" class="p-3 rounded-xl flex items-center justify-between cursor-pointer e-btn" style="background: var(--e-subtle);">
+              <span class="flex items-center gap-2.5">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" style="color: var(--e-muted);"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+                <span>退出登录</span>
+              </span>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" style="color: var(--e-muted);"><polyline points="9 18 15 12 9 6"/></svg>
+            </div>
+          </div>
+        </div>
+      </aside>
+
+      <!-- ================= 6. UNIFIED TERTIARY MODALS (.m-dialog) ================= -->
+      <!-- Cosmos & Channel Discovery / Search Modal (lg) -->
+      <div id="discoverModal" class="hidden m-backdrop">
+        <div class="pop-anim m-dialog m-dialog-lg">
+          <div class="m-dialog-hd">
+            <div>
+              <div class="m-dialog-title">发现与搜索宇宙</div>
+              <div class="m-dialog-sub">搜索公开兴趣宇宙、公开频道，或直接输入邀请码加入</div>
+            </div>
+            <button onclick="document.getElementById('discoverModal').classList.add('hidden')" class="m-dialog-close" aria-label="关闭"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
+          </div>
+          <div class="m-dialog-bd">
+            <div class="flex items-center gap-2">
+              <input id="discoverSearchInput" type="text" oninput="renderDiscoverList()" placeholder="搜索宇宙名、频道名（如：短剧 / 游戏 / 摄影）或粘贴邀请码…" class="m-field flex-1" />
+              <button onclick="document.getElementById('discoverModal').classList.add('hidden'); setStage('invite');" class="pill pill-glass h-[38px] shrink-0">邀请码</button>
+            </div>
+            <div class="seg-track self-start" id="discoverCatBar">
+              <button onclick="setDiscoverCat('全部')" data-dcat="全部" class="dcat-btn seg-btn active">精选</button>
+              <button onclick="setDiscoverCat('短剧')" data-dcat="短剧" class="dcat-btn seg-btn">短剧创作</button>
+              <button onclick="setDiscoverCat('游戏')" data-dcat="游戏" class="dcat-btn seg-btn">独立游戏</button>
+              <button onclick="setDiscoverCat('搭子')" data-dcat="搭子" class="dcat-btn seg-btn">兴趣搭子</button>
+            </div>
+            <div id="discoverResults" class="max-h-72 overflow-y-auto space-y-2 text-xs"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Create Cosmos Modal (md) -->
+      <div id="createModal" class="hidden m-backdrop">
+        <div class="pop-anim m-dialog m-dialog-md">
+          <div class="m-dialog-hd">
+            <div class="flex items-center gap-2.5">
+              <span class="w-5 h-5 rounded-full orb shrink-0" style="background: var(--e-ai-grad);"></span>
+              <div><div class="m-dialog-title">一句话创建你的宇宙</div><div class="m-dialog-sub">描述主题与用途，雾语 AI 将自动配置初始频道</div></div>
+            </div>
+            <button onclick="closeCreateModal()" class="m-dialog-close" aria-label="关闭"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
+          </div>
+          <div class="m-dialog-bd">
+            <div>
+              <label class="m-label">宇宙描述</label>
+              <textarea id="createPrompt" rows="3" placeholder="例如：建一个 6 人私密宇宙，专门用来和朋友周末约露营、分享路线攻略…" class="m-field"></textarea>
+            </div>
+          </div>
+          <div class="m-dialog-ft">
+            <div class="seg-track h-[32px]">
+              <button onclick="setNewVis('私密')" id="visPrivBtn" class="seg-btn h-[24px] active">私密宇宙</button>
+              <button onclick="setNewVis('公开')" id="visPubBtn" class="seg-btn h-[24px]">公开宇宙</button>
+            </div>
+            <div class="flex items-center gap-2">
+              <button onclick="closeCreateModal()" class="pill pill-glass">取消</button>
+              <button onclick="confirmAiCreateCosmos()" class="pill pill-primary">✦ 生成并进入</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Publish Forum Post Modal (lg) -->
+      <div id="postModal" class="hidden m-backdrop">
+        <div class="pop-anim m-dialog m-dialog-lg">
+          <div class="m-dialog-hd">
+            <div><div class="m-dialog-title">发布干货帖</div><div class="m-dialog-sub">发布后将自动生成 30 秒 AI 精华卡</div></div>
+            <button onclick="closePostModal()" class="m-dialog-close" aria-label="关闭"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
+          </div>
+          <div class="m-dialog-bd">
+            <div><label class="m-label">干货标题</label><input id="postTitleInput" type="text" placeholder="输入清晰的标题，便于同好检索…" class="m-field" /></div>
+            <div><label class="m-label">正文内容</label><textarea id="postBodyInput" rows="4" placeholder="写下你的实操经验、避坑清单或拆解思路…" class="m-field"></textarea></div>
+          </div>
+          <div class="m-dialog-ft">
+            <button onclick="aiPolishPost()" class="pill pill-sm pill-ai">✦ AI 润色结构</button>
+            <div class="flex items-center gap-2">
+              <button onclick="closePostModal()" class="pill pill-glass">取消</button>
+              <button onclick="publishPost()" class="pill pill-primary">立即发布</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Shareable Voice Notes Card Modal (sm) -->
+      <div id="shareCardModal" class="hidden m-backdrop">
+        <div class="pop-anim m-dialog m-dialog-sm">
+          <div class="m-dialog-hd">
+            <div class="flex items-center gap-2"><span class="w-4 h-4 rounded-full orb" style="background: var(--e-ai-grad);"></span><span class="m-dialog-title">语音纪要分享卡</span></div>
+            <button onclick="document.getElementById('shareCardModal').classList.add('hidden')" class="m-dialog-close" aria-label="关闭"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
+          </div>
+          <div class="m-dialog-bd">
+            <h3 class="font-semibold text-[15px]">爆款出海短剧前 3 集卡点拆解</h3>
+            <div class="e-ai p-3.5 text-xs leading-relaxed space-y-1.5" style="color: var(--e-ink2);">
+              <p>• 第一帧直接抛冲突结果，不铺垫世界观。</p>
+              <p>• 前 15 秒完成第一次情绪反转。</p>
+              <p>• 集尾留强悬念台词，忌黑屏无声。</p>
+            </div>
+            <div class="text-[11px]" style="color: var(--e-muted);">来自 Misto · 雾语社「短剧创作者干货社」</div>
+          </div>
+          <div class="m-dialog-ft m-dialog-ft-end">
+            <button onclick="document.getElementById('shareCardModal').classList.add('hidden')" class="pill pill-glass">取消</button>
+            <button onclick="document.getElementById('shareCardModal').classList.add('hidden'); showToast('已保存高清纪要长图')" class="pill pill-primary">保存高清长图</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- OAuth First-Time Phone Binding Modal (sm) -->
+      <div id="oauthBindModal" class="hidden m-backdrop">
+        <div class="pop-anim m-dialog m-dialog-sm">
+          <div class="m-dialog-hd">
+            <div><div id="oauthBindTitle" class="m-dialog-title">微信授权成功</div><div class="m-dialog-sub">首次登录请绑定手机号以完成实名核验</div></div>
+            <button onclick="document.getElementById('oauthBindModal').classList.add('hidden')" class="m-dialog-close" aria-label="关闭"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
+          </div>
+          <div class="m-dialog-bd">
+            <div><label class="m-label">手机号</label><input id="bindPhoneInput" type="tel" maxlength="11" value="13800138000" placeholder="请输入 11 位手机号" class="m-field" /></div>
+            <div>
+              <label class="m-label">短信验证码</label>
+              <div class="flex gap-2">
+                <input id="bindCodeInput" type="text" maxlength="6" value="842619" placeholder="6 位验证码" class="m-field flex-1" />
+                <button onclick="showToast('验证码已发送（演示码：842619）')" class="pill pill-glass h-[38px]">获取验证码</button>
+              </div>
+            </div>
+          </div>
+          <div class="m-dialog-ft m-dialog-ft-end">
+            <button onclick="document.getElementById('oauthBindModal').classList.add('hidden')" class="pill pill-glass">取消</button>
+            <button onclick="completeOAuthBind()" class="pill pill-primary">绑定并进入</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Message Search Modal (md) -->
+      <div id="msgSearchModal" class="hidden m-backdrop">
+        <div class="pop-anim m-dialog m-dialog-md">
+          <div class="m-dialog-hd">
+            <div><div class="m-dialog-title">搜索历史消息</div><div class="m-dialog-sub">按关键词或发送者快速检索当前频道</div></div>
+            <button onclick="document.getElementById('msgSearchModal').classList.add('hidden')" class="m-dialog-close" aria-label="关闭"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
+          </div>
+          <div class="m-dialog-bd">
+            <input id="msgSearchInput" type="text" oninput="renderMsgSearchResults()" placeholder="输入关键词搜索…" class="m-field" />
+            <div id="msgSearchResults" class="max-h-60 overflow-y-auto space-y-1.5 text-xs"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Add Friend Modal (sm) -->
+      <div id="addFriendModal" class="hidden m-backdrop">
+        <div class="pop-anim m-dialog m-dialog-sm">
+          <div class="m-dialog-hd">
+            <div><div class="m-dialog-title">添加好友</div><div class="m-dialog-sub">通过 Misto ID 或手机号发起 1 对 1 好友申请</div></div>
+            <button onclick="document.getElementById('addFriendModal').classList.add('hidden')" class="m-dialog-close" aria-label="关闭"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
+          </div>
+          <div class="m-dialog-bd">
+            <div><label class="m-label">对方账号</label><input id="addFriendInput" type="text" placeholder="输入 Misto ID 或手机号" class="m-field" /></div>
+            <div><label class="m-label">打招呼附言（选填）</label><input id="addFriendNote" type="text" placeholder="简单介绍一下自己…" class="m-field" /></div>
+          </div>
+          <div class="m-dialog-ft m-dialog-ft-end">
+            <button onclick="document.getElementById('addFriendModal').classList.add('hidden')" class="pill pill-glass">取消</button>
+            <button onclick="submitAddFriend()" class="pill pill-primary">发送申请</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Edit Profile Modal (sm) -->
+      <div id="editProfileModal" class="hidden m-backdrop">
+        <div class="pop-anim m-dialog m-dialog-sm">
+          <div class="m-dialog-hd">
+            <div><div class="m-dialog-title">编辑个人资料</div><div class="m-dialog-sub">修改后的昵称与签名将同步显示在所有宇宙</div></div>
+            <button onclick="document.getElementById('editProfileModal').classList.add('hidden')" class="m-dialog-close" aria-label="关闭"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
+          </div>
+          <div class="m-dialog-bd">
+            <div><label class="m-label">昵称</label><input id="editNickInput" type="text" class="m-field" /></div>
+            <div><label class="m-label">个性签名</label><input id="editBioInput" type="text" class="m-field" /></div>
+          </div>
+          <div class="m-dialog-ft m-dialog-ft-end">
+            <button onclick="document.getElementById('editProfileModal').classList.add('hidden')" class="pill pill-glass">取消</button>
+            <button onclick="saveProfileEdit()" class="pill pill-primary">保存修改</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Blocklist Modal (sm) -->
+      <div id="blockListModal" class="hidden m-backdrop">
+        <div class="pop-anim m-dialog m-dialog-sm">
+          <div class="m-dialog-hd">
+            <div><div class="m-dialog-title">黑名单与屏蔽管理</div><div class="m-dialog-sub">已屏蔽用户的私聊与提及将自动折叠</div></div>
+            <button onclick="document.getElementById('blockListModal').classList.add('hidden')" class="m-dialog-close" aria-label="关闭"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
+          </div>
+          <div class="m-dialog-bd">
+            <div id="blockListBody" class="space-y-2 text-xs max-h-56 overflow-y-auto"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Legal Modal (md) -->
+      <div id="legalModal" class="hidden m-backdrop">
+        <div class="pop-anim m-dialog m-dialog-md">
+          <div class="m-dialog-hd">
+            <div id="legalTitle" class="m-dialog-title">晨雾语社隐私政策</div>
+            <button onclick="document.getElementById('legalModal').classList.add('hidden')" class="m-dialog-close" aria-label="关闭"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
+          </div>
+          <div class="m-dialog-bd">
+            <div id="legalContent" class="text-xs leading-relaxed space-y-2.5 max-h-64 overflow-y-auto" style="color: var(--e-ink2);"></div>
+          </div>
+          <div class="m-dialog-ft m-dialog-ft-end">
+            <button onclick="document.getElementById('legalModal').classList.add('hidden')" class="pill pill-primary">我知道了</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Report & Anti-Fraud Modal (md) -->
+      <div id="reportModal" class="hidden m-backdrop">
+        <div class="pop-anim m-dialog m-dialog-md">
+          <div class="m-dialog-hd">
+            <div><div class="m-dialog-title">举报与安全处理</div><div id="reportTargetLabel" class="m-dialog-sub">举报对象</div></div>
+            <button onclick="closeReportModal()" class="m-dialog-close" aria-label="关闭"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
+          </div>
+          <div class="m-dialog-bd text-xs">
+            <div>
+              <label class="m-label">选择举报原因</label>
+              <div class="grid grid-cols-2 gap-2" id="reportReasonGrid">
+                <button onclick="selectReportReason(this,'涉嫌诈骗 / 站外引流')" class="r-opt p-2.5 rounded-lg border text-left cursor-pointer font-medium" style="border-color: var(--e-accent); background: var(--e-active); color: var(--e-accent);">涉嫌诈骗 / 引流转账</button>
+                <button onclick="selectReportReason(this,'垃圾广告 / 刷屏')" class="r-opt p-2.5 rounded-lg border text-left cursor-pointer" style="border-color: var(--e-border); background: var(--e-bg); color: var(--e-ink2);">垃圾广告 / 刷屏</button>
+                <button onclick="selectReportReason(this,'人身攻击 / 骚扰')" class="r-opt p-2.5 rounded-lg border text-left cursor-pointer" style="border-color: var(--e-border); background: var(--e-bg); color: var(--e-ink2);">人身攻击 / 骚扰</button>
+                <button onclick="selectReportReason(this,'违法违规内容')" class="r-opt p-2.5 rounded-lg border text-left cursor-pointer" style="border-color: var(--e-border); background: var(--e-bg); color: var(--e-ink2);">违法违规内容</button>
+              </div>
+            </div>
+            <div>
+              <label class="m-label">补充说明（选填）</label>
+              <textarea id="reportNote" rows="2" placeholder="平台将在 24 小时内核实处理…" class="m-field"></textarea>
+            </div>
+            <label class="flex items-center gap-2 cursor-pointer" style="color: var(--e-ink2);">
+              <input id="reportBlockCheck" type="checkbox" class="accent-[var(--e-accent)]" />
+              <span>提交举报的同时屏蔽 / 拉黑该用户</span>
+            </label>
+          </div>
+          <div class="m-dialog-ft m-dialog-ft-end">
+            <button onclick="closeReportModal()" class="pill pill-glass">取消</button>
+            <button onclick="submitReport()" class="pill pill-primary">提交举报</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Danger Confirm Modal (sm) -->
+      <div id="confirmModal" class="hidden m-backdrop">
+        <div class="pop-anim m-dialog m-dialog-sm">
+          <div class="m-dialog-hd">
+            <div class="m-dialog-title" id="confirmTitle">确认删除</div>
+            <button onclick="closeConfirm()" class="m-dialog-close" aria-label="关闭"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
+          </div>
+          <div class="m-dialog-bd">
+            <p class="text-xs leading-relaxed" style="color: var(--e-ink2);" id="confirmDesc"></p>
+          </div>
+          <div class="m-dialog-ft m-dialog-ft-end">
+            <button onclick="closeConfirm()" class="pill pill-glass">取消</button>
+            <button id="confirmOkBtn" class="pill pill-danger">确认执行</button>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </main>
+
+  <div id="toast" class="fixed bottom-5 left-1/2 -translate-x-1/2 z-[60] px-4 py-2 rounded-full bg-slate-900 text-white text-xs font-medium shadow-lg opacity-0 pointer-events-none transition duration-200"></div>
+
+    <script src="./js/store.js"></script>
+  <script src="./js/app.js"></script>
+</body>
+</html>
