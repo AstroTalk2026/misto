@@ -3,7 +3,9 @@
 import { useState } from "react";
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import {
+  CheckCircle2,
   ChevronLeft,
+  Clock,
   FileText,
   Flag,
   Heart,
@@ -12,6 +14,7 @@ import {
   Pin,
   Plus,
   Settings2,
+  ShieldCheck,
   Sparkles,
   Trash2,
 } from "lucide-react";
@@ -19,6 +22,7 @@ import { featureFlags } from "@/shared/config/features";
 import { Button } from "@/shared/ui/Button";
 import { Dialog } from "@/shared/ui/Dialog";
 import { SegmentedControl } from "@/shared/ui/SegmentedControl";
+import { Switch } from "@/shared/ui/Switch";
 import { hasPermission } from "@/features/cosmos/permissions";
 import { useMistoSdk } from "@/adapters/sdk/MistoSdkProvider";
 import { createRequestId } from "@/adapters/sdk/mistoBridge";
@@ -66,6 +70,7 @@ export function ForumWorkspace({ onOpenManagePosts, onReportPost }: ForumWorkspa
   const [draftTag, setDraftTag] = useState<string>("经验分享");
   const [draftTitle, setDraftTitle] = useState("");
   const [draftBody, setDraftBody] = useState("");
+  const [draftPreviewable, setDraftPreviewable] = useState(true);
 
   const canManagePosts = hasPermission(persona, "manage_posts", roles);
   const activePost = activePostId ? posts.find((p) => p.id === activePostId) ?? null : null;
@@ -88,10 +93,15 @@ export function ForumWorkspace({ onOpenManagePosts, onReportPost }: ForumWorkspa
     ),
   ).slice(0, 6);
 
+  const pendingReviewCount = channelScopedPosts.filter(
+    (p) => p.previewable && !p.previewApproved,
+  ).length;
+
   const visiblePosts = channelScopedPosts
     .filter((p) => {
       if (filter === "all") return true;
       if (filter === "essence") return p.essence;
+      if (filter === "pending_review") return Boolean(p.previewable && !p.previewApproved);
       return p.tag === filter || Boolean(p.tags?.includes(filter));
     })
     .slice()
@@ -119,10 +129,14 @@ export function ForumWorkspace({ onOpenManagePosts, onReportPost }: ForumWorkspa
                 author: nameMap.get(detail.authorId) || p.author,
                 body: detail.body || p.body,
                 version: detail.version,
+                contentVersion: detail.contentVersion,
                 pinned: Boolean(detail.pinned),
                 essence: Boolean(detail.featured),
                 locked: Boolean(detail.moderatorClosed || detail.authorClosed),
+                previewable: Boolean(detail.previewable),
+                previewApproved: Boolean(detail.previewApproved),
                 likes: detail.reactionCount ?? p.likes,
+                commentCount: detail.commentCount ?? commentItems.length,
                 reactedByMe: Boolean(detail.reactedByMe),
                 comments: commentItems.map((c) => ({
                   id: c.commentId,
@@ -138,6 +152,50 @@ export function ForumWorkspace({ onOpenManagePosts, onReportPost }: ForumWorkspa
     } catch {
       /* 详情拉取失败时保留当前卡片摘要 */
     }
+  }
+
+  async function togglePreviewApproval(post: ForumPost) {
+    if (!canManagePosts) return;
+    const chId = post.channelId || activeChannelId;
+    const nextApproved = !post.previewApproved;
+    if (client && chId) {
+      try {
+        const res = nextApproved
+          ? await client.cmch.approveArticlePreview(chId, {
+              articleId: post.id,
+              requestId: createRequestId("apv"),
+              expectedVersion: post.version ?? 1,
+              expectedContentVersion: post.contentVersion ?? 1,
+            })
+          : await client.cmch.revokeArticlePreviewApproval(chId, {
+              articleId: post.id,
+              requestId: createRequestId("rvk"),
+              expectedVersion: post.version ?? 1,
+            });
+        setPosts((prev) =>
+          prev.map((p) =>
+            p.id === post.id
+              ? {
+                  ...p,
+                  version: res.version,
+                  contentVersion: res.contentVersion,
+                  previewable: res.previewable,
+                  previewApproved: res.previewApproved,
+                }
+              : p,
+          ),
+        );
+        setToast(res.previewApproved ? "已审核通过该帖子" : "已撤销审核通过状态");
+        return;
+      } catch (err) {
+        setToast(err instanceof Error ? `审核操作失败：${err.message}` : "审核操作失败");
+        return;
+      }
+    }
+    setPosts((prev) =>
+      prev.map((p) => (p.id === post.id ? { ...p, previewApproved: nextApproved } : p)),
+    );
+    setToast(nextApproved ? "已审核通过该帖子" : "已撤销审核通过状态");
   }
 
   async function toggleField(postId: string, field: "pinned" | "essence" | "locked", label: string) {
@@ -355,11 +413,12 @@ export function ForumWorkspace({ onOpenManagePosts, onReportPost }: ForumWorkspa
           body,
           tags: draftTag.trim() ? [draftTag.trim()] : [],
           allowReply: true,
+          previewable: draftPreviewable,
         });
         articleId = created.articleId;
         version = created.version;
       } catch (err) {
-        setToast(err instanceof Error ? `发帖失败：${err.message}` : "发布频道帖失败");
+        setToast(err instanceof Error ? `发帖失败：${err.message}` : "发布帖子失败");
         return;
       }
     }
@@ -368,13 +427,16 @@ export function ForumWorkspace({ onOpenManagePosts, onReportPost }: ForumWorkspa
       channelId: targetChId || undefined,
       channelName: targetChName,
       version,
-      tag: draftTag.trim() || targetChName || "频道帖",
+      contentVersion: 1,
+      tag: draftTag.trim() || targetChName || "干货帖",
       tags: draftTag.trim() ? [draftTag.trim()] : [],
       author: profile.name,
       time: "刚刚",
       pinned: false,
       essence: false,
       locked: false,
+      previewable: draftPreviewable,
+      previewApproved: false,
       likes: 0,
       title,
       aiSummary: body.slice(0, 48).replace(/\s+/g, " ") + (body.length > 48 ? "…" : ""),
@@ -400,6 +462,14 @@ export function ForumWorkspace({ onOpenManagePosts, onReportPost }: ForumWorkspa
           <div className="flex flex-wrap items-center gap-1.5">
             {canManagePosts && (
               <>
+                <Button
+                  variant={activePost.previewApproved ? "soft" : "primary"}
+                  size="sm"
+                  onClick={() => void togglePreviewApproval(activePost)}
+                >
+                  <ShieldCheck className="h-3.5 w-3.5" />
+                  {activePost.previewApproved ? "撤销过审" : "通过审核"}
+                </Button>
                 <Button
                   variant="ghost"
                   size="sm"
@@ -453,6 +523,17 @@ export function ForumWorkspace({ onOpenManagePosts, onReportPost }: ForumWorkspa
                 精华
               </span>
             )}
+            {activePost.previewApproved ? (
+              <span className="inline-flex items-center gap-1 rounded-[6px] bg-[var(--e-success-soft)] px-2 py-0.5 text-[var(--e-success)]">
+                <CheckCircle2 className="h-3 w-3" />
+                已过审
+              </span>
+            ) : activePost.previewable ? (
+              <span className="inline-flex items-center gap-1 rounded-[6px] bg-[rgba(217,119,6,0.12)] px-2 py-0.5 text-[#b45309]">
+                <Clock className="h-3 w-3" />
+                待审核
+              </span>
+            ) : null}
             {activePost.locked && (
               <span className="rounded-[6px] bg-[var(--e-surface-soft)] px-2 py-0.5 text-[var(--e-text-3)]">
                 已锁评
@@ -588,11 +669,15 @@ export function ForumWorkspace({ onOpenManagePosts, onReportPost }: ForumWorkspa
     <section className="mx-auto w-full max-w-[1120px] px-5 py-7">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-[20px] font-bold tracking-tight text-[var(--e-text)]">频道帖与干货区</h1>
+          <h1 className="text-[20px] font-bold tracking-tight text-[var(--e-text)]">干货帖</h1>
           <p className="mt-0.5 text-[12.5px] text-[var(--e-text-3)]">
             {articleChannels.length > 0
-              ? `已自动识别 ${articleChannels.length} 个已开通频道帖的频道，共 ${posts.length} 篇帖子。`
-              : "汇总社群内的置顶公告、长文沉淀与专题讨论。"}
+              ? `共 ${articleChannels.length} 个帖子频道 · ${posts.length} 篇帖子${
+                  canManagePosts && pendingReviewCount > 0
+                    ? ` · ${pendingReviewCount} 篇待审核`
+                    : ""
+                }`
+              : "社群置顶公告、长文沉淀与专题讨论，支持管理员审核与精华推荐。"}
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -670,6 +755,14 @@ export function ForumWorkspace({ onOpenManagePosts, onReportPost }: ForumWorkspa
           options={[
             { value: "all", label: "全部" },
             { value: "essence", label: "精华" },
+            ...(canManagePosts
+              ? [
+                  {
+                    value: "pending_review",
+                    label: pendingReviewCount > 0 ? `待审核 (${pendingReviewCount})` : "待审核",
+                  },
+                ]
+              : []),
             ...dynamicTags.map((t) => ({ value: t, label: t })),
           ]}
         />
@@ -701,6 +794,17 @@ export function ForumWorkspace({ onOpenManagePosts, onReportPost }: ForumWorkspa
                           精华
                         </span>
                       )}
+                      {post.previewApproved ? (
+                        <span className="inline-flex items-center gap-0.5 rounded-[6px] bg-[var(--e-success-soft)] px-1.5 py-0.5 text-[var(--e-success)]">
+                          <CheckCircle2 className="h-2.5 w-2.5" />
+                          已过审
+                        </span>
+                      ) : post.previewable ? (
+                        <span className="inline-flex items-center gap-0.5 rounded-[6px] bg-[rgba(217,119,6,0.12)] px-1.5 py-0.5 text-[#b45309]">
+                          <Clock className="h-2.5 w-2.5" />
+                          待审核
+                        </span>
+                      ) : null}
                       {post.locked && (
                         <span className="rounded-[6px] bg-[var(--e-surface-soft)] px-1.5 py-0.5 text-[var(--e-text-3)]">
                           锁评
@@ -832,6 +936,22 @@ export function ForumWorkspace({ onOpenManagePosts, onReportPost }: ForumWorkspa
               className="w-full rounded-[9px] border border-[var(--e-border)] bg-[var(--e-surface-soft)] p-3 text-[13.5px] leading-relaxed text-[var(--e-text)] outline-none focus:border-[var(--e-accent)]"
             />
           </label>
+
+          <div className="flex items-center justify-between gap-3 rounded-[10px] border border-[var(--e-border)] bg-[var(--e-surface-soft)] px-3.5 py-2.5">
+            <div>
+              <div className="text-[12.5px] font-medium text-[var(--e-text)]">
+                提交管理员审核（公开精选预览）
+              </div>
+              <div className="text-[11px] text-[var(--e-text-3)]">
+                开启后将进入管理员待审核列表，通过后可对外展示摘要
+              </div>
+            </div>
+            <Switch
+              label="提交管理员审核"
+              checked={draftPreviewable}
+              onChange={setDraftPreviewable}
+            />
+          </div>
         </div>
       </Dialog>
 

@@ -64,6 +64,7 @@ export interface ForumPost {
   channelId?: string;
   channelName?: string;
   version?: number;
+  contentVersion?: number;
   tag: string;
   tags?: string[];
   author: string;
@@ -72,8 +73,14 @@ export interface ForumPost {
   pinned: boolean;
   essence: boolean;
   locked: boolean;
+  /** 作者是否申请对外预览/审核展示 */
+  previewable?: boolean;
+  /** 管理员是否已审核通过 */
+  previewApproved?: boolean;
   likes: number;
+  commentCount?: number;
   reactedByMe?: boolean;
+  bookmarkedByMe?: boolean;
   title: string;
   aiSummary: string;
   body: string;
