@@ -62,6 +62,7 @@ export function VoiceRoomProvider({ children }: { children: ReactNode }) {
   const vendorRoomRef = useRef<VendorRoom | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const joinedRoomRef = useRef<JoinedVoiceRoom | null>(null);
+  const joinEpochRef = useRef(0);
   const clientRef = useRef(client);
   clientRef.current = client;
 
@@ -122,23 +123,25 @@ export function VoiceRoomProvider({ children }: { children: ReactNode }) {
   }, [client, user, setToast]);
 
   const leaveRoom = useCallback(async () => {
+    joinEpochRef.current += 1;
     abortRef.current?.abort();
     abortRef.current = null;
+
+    const prevCh = joinedRoomRef.current?.channelId ?? null;
+    joinedRoomRef.current = null;
+    setJoinedRoom(null);
+    setJoining(false);
+    setPublishing(false);
+    setRtcProvider(null);
+    setMediaNotice(null);
+    setResumeAudioFn(null);
+    setJoinedOnlineUserIds([]);
 
     const room = vendorRoomRef.current;
     vendorRoomRef.current = null;
     if (room) {
       await room.leave().catch(() => {});
     }
-
-    const prevCh = joinedRoomRef.current?.channelId ?? null;
-    joinedRoomRef.current = null;
-    setJoinedRoom(null);
-    setPublishing(false);
-    setRtcProvider(null);
-    setMediaNotice(null);
-    setResumeAudioFn(null);
-    setJoinedOnlineUserIds([]);
 
     const c = clientRef.current;
     if (c && prevCh) {
@@ -175,6 +178,7 @@ export function VoiceRoomProvider({ children }: { children: ReactNode }) {
       if (joinedRoomRef.current) {
         await leaveRoom();
       }
+      const epoch = ++joinEpochRef.current;
       setJoining(true);
       setMediaNotice(null);
       setResumeAudioFn(null);
@@ -184,6 +188,10 @@ export function VoiceRoomProvider({ children }: { children: ReactNode }) {
 
       try {
         await c.cmch.enterChannel(target.channelId);
+        if (abort.signal.aborted || joinEpochRef.current !== epoch) {
+          void c.cmch.leaveChannel(target.channelId).catch(() => {});
+          return;
+        }
         joinedRoomRef.current = target;
         setJoinedRoom(target);
         void fetchRoster(target.channelId);
@@ -195,6 +203,7 @@ export function VoiceRoomProvider({ children }: { children: ReactNode }) {
             false,
             abort.signal,
           );
+          if (abort.signal.aborted || joinEpochRef.current !== epoch) return;
           const mediaRoom = await createVendorRoom(
             credential,
             user.userId,
@@ -205,11 +214,15 @@ export function VoiceRoomProvider({ children }: { children: ReactNode }) {
             },
             abort.signal,
           );
+          if (abort.signal.aborted || joinEpochRef.current !== epoch) {
+            void mediaRoom.leave().catch(() => {});
+            return;
+          }
           vendorRoomRef.current = mediaRoom;
           setRtcProvider(credential.channelType.toUpperCase());
           setToast(`已进入语音房（${credential.channelType.toUpperCase()} 实时音频已连接）`);
         } catch (rtcErr) {
-          if (abort.signal.aborted) return;
+          if (abort.signal.aborted || joinEpochRef.current !== epoch) return;
           const msg = rtcErr instanceof Error ? rtcErr.message : String(rtcErr);
           if (
             msg.includes("rtc_config") ||
@@ -224,9 +237,12 @@ export function VoiceRoomProvider({ children }: { children: ReactNode }) {
           }
         }
       } catch (err) {
+        if (abort.signal.aborted || joinEpochRef.current !== epoch) return;
         setToast(err instanceof Error ? `进入语音房失败：${err.message}` : "进入语音房失败");
       } finally {
-        setJoining(false);
+        if (joinEpochRef.current === epoch) {
+          setJoining(false);
+        }
       }
     },
     [user, joining, leaveRoom, fetchRoster, setToast],
