@@ -35,6 +35,7 @@ import {
 import { MISTO_SOUNDS, playMistoSound, type MistoSoundId } from "@/shared/lib/sound";
 import { Button } from "@/shared/ui/Button";
 import { Dialog } from "@/shared/ui/Dialog";
+import { MistoAvatar } from "@/shared/ui/MistoAvatar";
 import { SegmentedControl } from "@/shared/ui/SegmentedControl";
 import { Switch } from "@/shared/ui/Switch";
 import { useMistoSdk } from "@/adapters/sdk/MistoSdkProvider";
@@ -409,12 +410,13 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
               {isMessagesTab && activePeer ? (
                 <div className="flex min-w-0 items-center gap-2.5">
                   <div className="relative shrink-0">
-                    <span
-                      className="inline-flex h-9 w-9 items-center justify-center rounded-full text-[13px] font-semibold text-white shadow-sm"
-                      style={{ background: activePeer.color }}
-                    >
-                      {activePeer.avatar}
-                    </span>
+                    <MistoAvatar
+                      src={activePeer.avatarUrl}
+                      fallback={activePeer.avatar}
+                      bg={activePeer.color}
+                      alt={activePeer.name}
+                      className="h-9 w-9 rounded-full text-[13px] shadow-sm"
+                    />
                     {activePeer.online && (
                       <span className="absolute right-0 bottom-0 h-2.5 w-2.5 rounded-full border-2 border-[var(--e-surface)] bg-[var(--e-online)]" />
                     )}
@@ -522,12 +524,13 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
                       className="flex w-full cursor-pointer items-center gap-3 rounded-[13px] border border-transparent bg-transparent px-3 py-3 text-left transition hover:border-[var(--e-border)] hover:bg-[var(--e-surface)] hover:shadow-[0_4px_14px_rgba(20,22,31,0.04)]"
                     >
                       <div className="relative shrink-0">
-                        <span
-                          className="inline-flex h-11 w-11 items-center justify-center rounded-full text-[14px] font-semibold text-white shadow-sm"
-                          style={{ background: peer.color }}
-                        >
-                          {peer.avatar}
-                        </span>
+                        <MistoAvatar
+                          src={peer.avatarUrl}
+                          fallback={peer.avatar}
+                          bg={peer.color}
+                          alt={peer.name}
+                          className="h-11 w-11 rounded-full text-[14px] shadow-sm"
+                        />
                         {peer.online && (
                           <span className="absolute right-0 bottom-0 h-3 w-3 rounded-full border-2 border-[var(--e-surface)] bg-[var(--e-online)]" />
                         )}
@@ -857,9 +860,12 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
               {/* 个人资料卡片 */}
               <div className="flex items-center justify-between rounded-[16px] bg-[var(--e-surface)] p-4 shadow-[0_4px_18px_rgba(20,22,31,0.04)]">
                 <div className="flex min-w-0 items-center gap-3">
-                  <span className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[var(--e-accent)] text-[15px] font-semibold text-[var(--e-accent-fg)] shadow-sm">
-                    {(user?.nickname || profile.name).slice(0, 1)}
-                  </span>
+                  <MistoAvatar
+                    src={user?.avatar}
+                    fallback={(user?.nickname || profile.name).slice(0, 1) || "M"}
+                    alt={user?.nickname || profile.name}
+                    className="h-11 w-11 rounded-full text-[15px] shadow-sm"
+                  />
                   <div className="min-w-0">
                     <div className="truncate text-[14.5px] font-semibold text-[var(--e-ink)]">
                       {user?.nickname || profile.name}

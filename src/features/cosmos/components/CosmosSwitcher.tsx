@@ -12,19 +12,17 @@ import {
 } from "../model/mistoStore";
 import { Button } from "@/shared/ui/Button";
 import { Dialog } from "@/shared/ui/Dialog";
+import { MistoAvatar } from "@/shared/ui/MistoAvatar";
 import { SegmentedControl } from "@/shared/ui/SegmentedControl";
 import { featureFlags } from "@/shared/config/features";
 import { useMistoSdk } from "@/adapters/sdk/MistoSdkProvider";
 import { mapCommunityToCosmos } from "@/adapters/sdk/mistoSdkSync";
 
-type DiscoverCat = "全部" | "短剧" | "游戏" | "搭子";
-
-const CAT_OPTIONS = [
-  { value: "全部" as const, label: "精选" },
-  { value: "短剧" as const, label: "短剧创作" },
-  { value: "游戏" as const, label: "独立游戏" },
-  { value: "搭子" as const, label: "兴趣搭子" },
-];
+const ACCESS_RULE_LABEL: Record<"open" | "apply" | "invite", string> = {
+  open: "开放加入",
+  apply: "需审批",
+  invite: "仅邀请",
+};
 
 export function CosmosSwitcher({
   onOpenDiscoverRef,
@@ -42,7 +40,7 @@ export function CosmosSwitcher({
 
   const [menuOpen, setMenuOpen] = useState(false);
   const [discoverOpen, setDiscoverOpen] = useState(false);
-  const [discoverCat, setDiscoverCat] = useState<DiscoverCat>("全部");
+  const [discoverCat, setDiscoverCat] = useState<string>("全部");
   const [discoverQuery, setDiscoverQuery] = useState("");
   const [createOpen, setCreateOpen] = useState(false);
   const [createPrompt, setCreatePrompt] = useState("");
@@ -54,6 +52,13 @@ export function CosmosSwitcher({
 
   const joined = cosmosList.filter((c) => c.joined);
   const current = cosmosList.find((c) => c.key === activeKey) ?? joined[0];
+  const catOptions = [
+    { value: "全部", label: "全部" },
+    ...Array.from(new Set(cosmosList.map((c) => c.cat).filter(Boolean))).map((cat) => ({
+      value: cat,
+      label: cat,
+    })),
+  ];
 
   const notify = (msg: string) => {
     setToast(msg);
@@ -145,9 +150,19 @@ export function CosmosSwitcher({
       <button
         type="button"
         onClick={() => setMenuOpen((o) => !o)}
-        className="h-9 px-3 rounded-full bg-[var(--e-subtle)] hover:bg-[var(--e-hover)] flex items-center gap-2 text-[13px] font-medium cursor-pointer transition"
+        className="h-9 pl-1.5 pr-3 rounded-full bg-[var(--e-subtle)] hover:bg-[var(--e-hover)] flex items-center gap-2 text-[13px] font-medium cursor-pointer transition"
       >
-        <span className="w-2 h-2 rounded-full bg-[var(--e-online)] shrink-0" />
+        {current ? (
+          <MistoAvatar
+            src={current.avatarUrl}
+            fallback={current.avatar}
+            bg={current.gradient}
+            alt={current.name}
+            className="w-6 h-6 rounded-full text-[11px]"
+          />
+        ) : (
+          <span className="w-2 h-2 ml-1.5 rounded-full bg-[var(--e-online)] shrink-0" />
+        )}
         <span className="truncate max-w-[140px] sm:max-w-[180px]">{current?.name ?? "我的宇宙"}</span>
         {current && (
           <span
@@ -188,12 +203,13 @@ export function CosmosSwitcher({
                     : "hover:bg-[var(--e-hover)]"
                 }`}
               >
-                <span
-                  className="w-8 h-8 rounded-full flex items-center justify-center text-xs font-semibold text-white shrink-0"
-                  style={{ background: item.gradient }}
-                >
-                  {item.avatar}
-                </span>
+                <MistoAvatar
+                  src={item.avatarUrl}
+                  fallback={item.avatar}
+                  bg={item.gradient}
+                  alt={item.name}
+                  className="w-8 h-8 rounded-[10px] text-xs"
+                />
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-1.5">
                     <span className="text-xs font-semibold truncate text-[var(--e-ink)]">
@@ -270,12 +286,14 @@ export function CosmosSwitcher({
           placeholder="搜索宇宙名、频道名（如：短剧 / 游戏 / 摄影）…"
           className="w-full h-[38px] px-3 rounded-[9px] bg-[var(--e-bg)] border border-[var(--e-border-strong)] outline-none text-sm text-[var(--e-ink)]"
         />
-        <SegmentedControl<DiscoverCat>
-          value={discoverCat}
-          options={CAT_OPTIONS}
-          onChange={setDiscoverCat}
-          className="self-start"
-        />
+        {catOptions.length > 2 && (
+          <SegmentedControl<string>
+            value={discoverCat}
+            options={catOptions}
+            onChange={setDiscoverCat}
+            className="self-start"
+          />
+        )}
         <div className="max-h-72 overflow-y-auto space-y-2 text-xs">
           {filteredDiscover.map((item) => (
             <div
@@ -283,24 +301,31 @@ export function CosmosSwitcher({
               className="p-3.5 rounded-xl border border-[var(--e-border)] bg-[var(--e-bg)] flex items-center justify-between gap-3"
             >
               <div className="flex items-start gap-3 min-w-0 flex-1">
-                <span
-                  className="w-10 h-10 rounded-full text-white font-semibold text-sm flex items-center justify-center shrink-0 mt-0.5"
-                  style={{ background: item.gradient }}
-                >
-                  {item.avatar}
-                </span>
+                <MistoAvatar
+                  src={item.avatarUrl}
+                  fallback={item.avatar}
+                  bg={item.gradient}
+                  alt={item.name}
+                  className="w-10 h-10 rounded-[11px] text-sm mt-0.5"
+                />
                 <div className="min-w-0 space-y-1">
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
                     <span className="font-semibold text-[13.5px] truncate">{item.name}</span>
+                    {item.cat && (
+                      <span className="rounded-[5px] bg-[var(--e-subtle)] px-1.5 py-0.5 text-[10px] text-[var(--e-ink2)]">
+                        {item.cat}
+                      </span>
+                    )}
+                    {item.accessRule && (
+                      <span className="rounded-[5px] bg-[var(--e-active)] px-1.5 py-0.5 text-[10px] text-[var(--e-accent)]">
+                        {ACCESS_RULE_LABEL[item.accessRule]}
+                      </span>
+                    )}
                     <span className="text-[11px] text-[var(--e-muted)]">
-                      {item.members} 人 ·{" "}
-                      <span className="text-[var(--e-online)]">{item.online} 在线</span>
+                      {item.members} 成员
                     </span>
                   </div>
-                  <div className="text-xs text-[var(--e-ink2)]">{item.desc}</div>
-                  <div className="text-[11px] text-[var(--e-muted)]">
-                    公开频道：{item.sampleCh}
-                  </div>
+                  <div className="text-xs text-[var(--e-ink2)] line-clamp-2">{item.desc}</div>
                 </div>
               </div>
               {item.joined ? (

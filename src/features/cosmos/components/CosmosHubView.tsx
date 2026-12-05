@@ -11,6 +11,7 @@ import {
 } from "../model/mistoStore";
 import { activeSpaceTabAtom } from "@/shared/state/appAtoms";
 import { Button } from "@/shared/ui/Button";
+import { MistoAvatar } from "@/shared/ui/MistoAvatar";
 import { useMistoSdk } from "@/adapters/sdk/MistoSdkProvider";
 
 function getGreeting(): string {
@@ -126,20 +127,29 @@ export function CosmosHubView({
                     : "border-[var(--e-border)] bg-[var(--e-glass)]"
                 }`}
               >
-                {/* 右上柔光点缀，拒绝生硬色块 */}
-                <div
-                  className="pointer-events-none absolute -top-12 -right-12 h-40 w-40 rounded-full opacity-20 blur-2xl transition group-hover:opacity-35"
-                  style={{ background: c.gradient }}
-                />
+                {/* 若后端下发封面 banner 则柔光叠底，否则使用右上柔光点缀 */}
+                {c.bannerUrl ? (
+                  <img
+                    src={c.bannerUrl}
+                    alt=""
+                    className="pointer-events-none absolute inset-x-0 top-0 h-24 w-full object-cover opacity-15 [mask-image:linear-gradient(to_bottom,black,transparent)]"
+                  />
+                ) : (
+                  <div
+                    className="pointer-events-none absolute -top-12 -right-12 h-40 w-40 rounded-full opacity-20 blur-2xl transition group-hover:opacity-35"
+                    style={{ background: c.gradient }}
+                  />
+                )}
 
                 <div className="relative">
                   <div className="flex items-start justify-between gap-3">
-                    <span
-                      className="inline-flex h-12 w-12 items-center justify-center rounded-[14px] text-[17px] font-bold text-white shadow-sm"
-                      style={{ background: c.gradient }}
-                    >
-                      {c.avatar}
-                    </span>
+                    <MistoAvatar
+                      src={c.avatarUrl}
+                      fallback={c.avatar}
+                      bg={c.gradient}
+                      alt={c.name}
+                      className="h-12 w-12 rounded-[14px] text-[17px] shadow-sm"
+                    />
                     <div className="flex items-center gap-1.5 text-[11px]">
                       <span
                         className={`rounded-full px-2.5 py-0.5 font-medium ${
@@ -221,12 +231,13 @@ export function CosmosHubView({
                 />
                 <div className="relative">
                   <div className="flex items-center justify-between gap-2">
-                    <span
-                      className="inline-flex h-11 w-11 items-center justify-center rounded-[13px] text-[15px] font-bold text-white shadow-sm"
-                      style={{ background: c.gradient }}
-                    >
-                      {c.avatar}
-                    </span>
+                    <MistoAvatar
+                      src={c.avatarUrl}
+                      fallback={c.avatar}
+                      bg={c.gradient}
+                      alt={c.name}
+                      className="h-11 w-11 rounded-[13px] text-[15px] shadow-sm"
+                    />
                     <span
                       className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${
                         c.vis === "公开"
@@ -279,12 +290,13 @@ export function CosmosHubView({
                 className="flex items-center justify-between gap-3 rounded-[16px] border border-[var(--e-border)] bg-[var(--e-glass)] p-4 backdrop-blur-xl transition hover:bg-[var(--e-surface)]"
               >
                 <div className="flex min-w-0 items-center gap-3">
-                  <span
-                    className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-[12px] text-[14px] font-bold text-white"
-                    style={{ background: c.gradient }}
-                  >
-                    {c.avatar}
-                  </span>
+                  <MistoAvatar
+                    src={c.avatarUrl}
+                    fallback={c.avatar}
+                    bg={c.gradient}
+                    alt={c.name}
+                    className="h-10 w-10 rounded-[12px] text-[14px]"
+                  />
                   <div className="min-w-0">
                     <div className="truncate text-[13.5px] font-semibold text-[var(--e-ink)]">
                       {c.name}

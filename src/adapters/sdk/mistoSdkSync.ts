@@ -70,12 +70,17 @@ export function extractPayloadText(payload?: Record<string, unknown>, fallback =
   return fallback || "[消息]";
 }
 
-/** 批量解析 userId -> 真实用户昵称，优先用缓存，缺失再批量请求 batchPublicInfo。 */
-export async function resolveUserNames(
+export interface ResolvedUserProfile {
+  nickname: string;
+  avatar?: string;
+}
+
+/** 批量解析 userId -> 真实用户昵称与头像 URL，优先用缓存，缺失再批量请求 batchPublicInfo。 */
+export async function resolveUserProfiles(
   client: IMClient | null,
   userIds: readonly string[],
-): Promise<Map<string, string>> {
-  const result = new Map<string, string>();
+): Promise<Map<string, ResolvedUserProfile>> {
+  const result = new Map<string, ResolvedUserProfile>();
   if (!client) return result;
 
   const unique = Array.from(new Set(userIds.map((id) => id?.trim()).filter(Boolean) as string[]));
@@ -84,7 +89,7 @@ export async function resolveUserNames(
   for (const id of unique) {
     const cached = client.user.getCachedProfile(id);
     if (cached?.nickname?.trim()) {
-      result.set(id, cached.nickname.trim());
+      result.set(id, { nickname: cached.nickname.trim(), avatar: cached.avatar || undefined });
     } else {
       missing.push(id);
     }
@@ -95,8 +100,11 @@ export async function resolveUserNames(
     try {
       const profiles = await client.user.batchPublicInfo(batch);
       for (const p of profiles ?? []) {
-        if (p?.userId && p.nickname?.trim()) {
-          result.set(p.userId, p.nickname.trim());
+        if (p?.userId) {
+          result.set(p.userId, {
+            nickname: p.nickname?.trim() || client.user.resolveDisplayName(p.userId),
+            avatar: p.avatar || undefined,
+          });
         }
       }
     } catch {
@@ -106,36 +114,60 @@ export async function resolveUserNames(
 
   for (const id of unique) {
     if (!result.has(id)) {
-      result.set(id, client.user.resolveDisplayName(id));
+      result.set(id, { nickname: client.user.resolveDisplayName(id) });
     }
   }
 
   return result;
 }
 
+export async function resolveUserNames(
+  client: IMClient | null,
+  userIds: readonly string[],
+): Promise<Map<string, string>> {
+  const profiles = await resolveUserProfiles(client, userIds);
+  const map = new Map<string, string>();
+  for (const [id, p] of profiles.entries()) {
+    map.set(id, p.nickname);
+  }
+  return map;
+}
+
 export function mapCommunityToCosmos(
   raw: {
     communityId: string;
     communityName: string;
+    communityAvatar?: string;
     description?: string;
     memberCount?: number;
     ownerId?: string;
     visibility?: string;
+    accessRule?: "open" | "apply" | "invite";
+    appearance?: { banner?: string; themeColor?: string };
+    topicCategory?: { name?: string };
+    topicCategories?: string[];
     isMember?: boolean;
   },
   joined: boolean,
   index: number,
 ): CosmosItem {
   const name = raw.communityName || "未命名宇宙";
+  const themeColor = raw.appearance?.themeColor?.trim() || undefined;
   return {
     key: raw.communityId,
-    cat: index % 3 === 0 ? "短剧" : index % 3 === 1 ? "游戏" : "搭子",
+    cat: raw.topicCategory?.name?.trim() || raw.topicCategories?.[0]?.trim() || "综合",
     name,
     avatar: Array.from(name.trim())[0] || "宇",
-    gradient: GRADIENTS[index % GRADIENTS.length],
+    avatarUrl: raw.communityAvatar?.trim() || undefined,
+    bannerUrl: raw.appearance?.banner?.trim() || undefined,
+    themeColor,
+    gradient: themeColor
+      ? `linear-gradient(135deg,${themeColor},#6366F1)`
+      : GRADIENTS[index % GRADIENTS.length],
     vis: raw.visibility === "private" || raw.visibility === "linkOnly" ? "私密" : "公开",
+    accessRule: raw.accessRule,
     members: raw.memberCount ?? 1,
-    online: Math.max(1, Math.min(raw.memberCount ?? 1, 12)),
+    online: 0,
     joined,
     desc: raw.description || "由 Misto 成员共建的轻兴趣宇宙",
     sampleCh: "#综合交流 · #干货沉淀",
@@ -192,6 +224,7 @@ export async function syncDmAndContacts(client: IMClient) {
         id: c.contactUserId,
         name: displayName,
         avatar: Array.from(displayName.trim())[0] || "友",
+        avatarUrl: c.avatar || undefined,
         color: pickAvatarColor(c.contactUserId),
         online: c.onlineStatus === 1,
         unread: 0,
@@ -215,6 +248,7 @@ export async function syncDmAndContacts(client: IMClient) {
         conversationId: conv.conversationId,
         name: displayName,
         avatar: existing?.avatar || Array.from(displayName.trim())[0] || "友",
+        avatarUrl: existing?.avatarUrl,
         color: existing?.color || pickAvatarColor(targetId),
         online: existing?.online ?? false,
         unread: conv.unreadCount ?? 0,
@@ -259,7 +293,7 @@ export async function syncChannelHistory(
   await client.cmch.enterChannel(channelId).catch(() => {});
   const history = await client.cmch.getHistory(channelId, { size: 40 });
   const list = history?.messages ?? [];
-  const nameMap = await resolveUserNames(
+  const profileMap = await resolveUserProfiles(
     client,
     list.map((m) => m.from).filter(Boolean),
   );
@@ -267,9 +301,10 @@ export async function syncChannelHistory(
     .slice()
     .sort((a, b) => (a.sendTime || 0) - (b.sendTime || 0))
     .map((m) => {
+      const resolved = profileMap.get(m.from);
       const authorName =
         m.nick?.trim() ||
-        nameMap.get(m.from) ||
+        resolved?.nickname ||
         (m.from === currentUserId ? "我" : m.from);
       return {
         id: m.serverMsgId || m.clientMsgId || `cm_${m.conversationSeq}`,
@@ -277,6 +312,7 @@ export async function syncChannelHistory(
         authorId: m.from,
         author: authorName,
         avatar: Array.from(authorName.trim())[0] || "M",
+        avatarUrl: resolved?.avatar,
         color: pickAvatarColor(m.from || authorName),
         role: m.from === currentUserId ? "我" : "成员",
         time: formatShortTime(m.sendTime),
@@ -426,6 +462,7 @@ export function useMistoSdkSync() {
       try {
         const [
           infoRes,
+          onlineRes,
           groupsRes,
           cmchChannelsRes,
           cmtyChannelsRes,
@@ -435,6 +472,7 @@ export function useMistoSdkSync() {
           joinsRes,
         ] = await Promise.allSettled([
           client.cmty.info(activeCosmosKey),
+          client.cmty.onlineCount(activeCosmosKey),
           client.cmch.listGroups(activeCosmosKey),
           client.cmch.listChannels(activeCosmosKey),
           client.cmty.listChannels({ communityId: activeCosmosKey, page: 1, pageSize: 100 }),
@@ -444,6 +482,29 @@ export function useMistoSdkSync() {
           client.cmty.listJoins(activeCosmosKey, { page: 1, pageSize: 20 }),
         ]);
         if (cancelled) return;
+
+        // 用真实 cmty.info 与 cmty.onlineCount 回填头像、封面、简介、在线人数
+        const infoData = infoRes.status === "fulfilled" ? infoRes.value : null;
+        const realOnline =
+          onlineRes.status === "fulfilled" ? onlineRes.value?.onlineCount : undefined;
+        if (infoData || realOnline !== undefined) {
+          setCosmosList((prev) =>
+            prev.map((c) => {
+              if (c.key !== activeCosmosKey) return c;
+              return {
+                ...c,
+                avatarUrl: infoData?.communityAvatar?.trim() || c.avatarUrl,
+                bannerUrl: infoData?.appearance?.banner?.trim() || c.bannerUrl,
+                themeColor: infoData?.appearance?.themeColor?.trim() || c.themeColor,
+                desc: infoData?.description?.trim() || c.desc,
+                members: infoData?.memberCount ?? c.members,
+                online: realOnline ?? c.online,
+                cat: infoData?.topicCategory?.name?.trim() || c.cat,
+                accessRule: infoData?.accessRule ?? c.accessRule,
+              };
+            }),
+          );
+        }
 
         let mappedGroups: Array<{ id: string; name: string }> =
           groupsRes.status === "fulfilled" && groupsRes.value.length > 0
@@ -472,6 +533,7 @@ export function useMistoSdkSync() {
             channelId: string;
             groupId?: string;
             channelName: string;
+            description?: string;
             channelType?: number;
             isPrivate?: boolean;
             muteAll?: boolean;
@@ -489,6 +551,7 @@ export function useMistoSdkSync() {
             channelId: string;
             groupId: string;
             channelName: string;
+            description?: string;
             channelType: "text" | "voice";
             isPrivate: boolean;
             muteAll: boolean;
@@ -502,6 +565,7 @@ export function useMistoSdkSync() {
               channelId: ch.channelId,
               groupId: extra?.groupId || ch.categoryId || "",
               channelName: ch.channelName || extra?.channelName || "",
+              description: ch.description || extra?.description || undefined,
               channelType: Number(ch.channelType ?? extra?.channelType) === 1 ? "voice" : "text",
               isPrivate: Boolean(extra?.isPrivate),
               muteAll: Boolean(ch.muteAll ?? extra?.muteAll),
@@ -514,6 +578,7 @@ export function useMistoSdkSync() {
               channelId: ch.channelId,
               groupId: ch.groupId || "",
               channelName: ch.channelName,
+              description: ch.description || undefined,
               channelType: Number(ch.channelType) === 1 ? "voice" : "text",
               isPrivate: Boolean(ch.isPrivate),
               muteAll: Boolean(ch.muteAll),
@@ -544,6 +609,7 @@ export function useMistoSdkSync() {
               id: ch.channelId,
               groupId: ch.groupId && groupIdSet.has(ch.groupId) ? ch.groupId : fallbackGroupId,
               name: ch.channelName,
+              description: ch.description,
               channelType: ch.channelType,
               isPrivate: ch.isPrivate,
               speakMode: ch.muteAll ? "admin_only" : "all",
@@ -560,16 +626,16 @@ export function useMistoSdkSync() {
 
         if (membersRes.status === "fulfilled") {
           const rawMembers = membersRes.value.members ?? [];
-          const nameMap = await resolveUserNames(
+          const profileMap = await resolveUserProfiles(
             client,
-            rawMembers.filter((m) => !m.nickname?.trim()).map((m) => m.userId),
+            rawMembers.map((m) => m.userId),
           );
           if (!cancelled) {
             setMembers(
               rawMembers.map((m) => {
-                const name = m.nickname?.trim() || nameMap.get(m.userId) || m.userId;
+                const resolved = profileMap.get(m.userId);
+                const name = m.nickname?.trim() || resolved?.nickname || m.userId;
                 const roleList = m.roles ?? [];
-                // 优先取最高/特色角色（社群主 > 自定义特色角色 > 管理员 > 普通成员）
                 const ownerRole = roleList.find((r) => r.code === "cmty_owner");
                 const customRole = roleList.find(
                   (r) => r.code !== "cmty_member" && r.code !== "cmty_admin" && r.code !== "cmty_owner",
@@ -585,6 +651,7 @@ export function useMistoSdkSync() {
                   id: m.userId,
                   name,
                   avatar: Array.from(name.trim())[0] || "M",
+                  avatarUrl: m.avatar || resolved?.avatar,
                   color: pickAvatarColor(m.userId),
                   roleCode: isBuiltIn ? mapRoleCode(rawCode) : rawCode,
                   roleName: picked?.name || undefined,

@@ -27,6 +27,7 @@ export interface CosmosChannel {
   id: string;
   groupId: string;
   name: string;
+  description?: string;
   channelType?: "text" | "voice";
   isPrivate: boolean;
   speakMode: "all" | "admin_only";

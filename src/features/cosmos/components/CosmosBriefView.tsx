@@ -12,6 +12,7 @@ import {
 } from "../model/mistoStore";
 import { activeSpaceTabAtom, drawerAtom } from "@/shared/state/appAtoms";
 import { Button } from "@/shared/ui/Button";
+import { MistoAvatar } from "@/shared/ui/MistoAvatar";
 import { featureFlags } from "@/shared/config/features";
 
 export function CosmosBriefView() {
@@ -38,13 +39,22 @@ export function CosmosBriefView() {
   return (
     <section className="mx-auto w-full max-w-[1120px] space-y-6 overflow-y-auto px-5 py-7 sm:px-8">
       <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
-        <div className="space-y-2">
-          <div className="inline-flex items-center gap-2 rounded-full border border-[var(--e-ai-border)] [background:var(--e-ai-soft)] px-3 py-1 text-xs font-medium">
-            <span className="misto-orb h-2 w-2 rounded-full" />
-            <span>宇宙动态概览</span>
+        <div className="flex items-start gap-4">
+          <MistoAvatar
+            src={current.avatarUrl}
+            fallback={current.avatar}
+            bg={current.gradient}
+            alt={current.name}
+            className="h-14 w-14 rounded-[16px] text-lg shadow-sm"
+          />
+          <div className="space-y-1.5">
+            <div className="inline-flex items-center gap-2 rounded-full border border-[var(--e-ai-border)] [background:var(--e-ai-soft)] px-3 py-0.5 text-xs font-medium">
+              <span className="misto-orb h-2 w-2 rounded-full" />
+              <span>{current.cat || "宇宙动态概览"}</span>
+            </div>
+            <h1 className="text-2xl font-semibold tracking-tight">{current.name}</h1>
+            <p className="text-[13px] text-[var(--e-muted)]">{current.desc}</p>
           </div>
-          <h1 className="text-2xl font-semibold tracking-tight">{current.name}</h1>
-          <p className="text-[13px] text-[var(--e-muted)]">{current.desc}</p>
         </div>
         <Button
           variant="glass"

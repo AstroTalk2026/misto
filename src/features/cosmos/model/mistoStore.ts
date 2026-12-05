@@ -9,11 +9,15 @@ import {
 
 export interface CosmosItem {
   key: string;
-  cat: "短剧" | "游戏" | "搭子";
+  cat: string;
   name: string;
   avatar: string;
+  avatarUrl?: string;
+  bannerUrl?: string;
+  themeColor?: string;
   gradient: string;
   vis: "公开" | "私密";
+  accessRule?: "open" | "apply" | "invite";
   members: number;
   online: number;
   joined: boolean;
@@ -35,6 +39,7 @@ export interface ChannelMessage {
   authorId?: string;
   author: string;
   avatar: string;
+  avatarUrl?: string;
   color: string;
   role: string;
   time: string;
@@ -77,6 +82,7 @@ export interface CosmosMember {
   id: string;
   name: string;
   avatar: string;
+  avatarUrl?: string;
   color: string;
   roleCode: string;
   roleName?: string;
@@ -98,6 +104,7 @@ export interface DmPeer {
   conversationId?: string;
   name: string;
   avatar: string;
+  avatarUrl?: string;
   color: string;
   online: boolean;
   unread: number;

@@ -20,6 +20,7 @@ import {
 } from "@/shared/state/appAtoms";
 import { featureFlags } from "@/shared/config/features";
 import { Button } from "@/shared/ui/Button";
+import { MistoAvatar } from "@/shared/ui/MistoAvatar";
 import { useMistoSdk } from "@/adapters/sdk/MistoSdkProvider";
 import { bridgeSubmitReport } from "@/adapters/sdk/mistoBridge";
 import { useMistoSdkSync } from "@/adapters/sdk/mistoSdkSync";
@@ -252,9 +253,12 @@ export function MistoShell() {
               onClick={() => setDrawer("settings")}
               className="ml-1 flex h-9 cursor-pointer items-center gap-2 rounded-full bg-[var(--e-subtle)] pr-2.5 pl-1 hover:bg-[var(--e-hover)]"
             >
-              <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[var(--e-accent)] text-xs font-semibold text-[var(--e-accent-fg)]">
-                {Array.from(user.nickname.trim())[0] || "M"}
-              </span>
+              <MistoAvatar
+                src={user.avatar}
+                fallback={Array.from(user.nickname.trim())[0] || "M"}
+                alt={user.nickname}
+                className="h-7 w-7 rounded-full text-xs"
+              />
               <span className="hidden max-w-[96px] truncate text-xs font-medium sm:inline">
                 {user.nickname}
               </span>

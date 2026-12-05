@@ -4,11 +4,13 @@ import { useEffect, useState } from "react";
 import { useAtomValue, useSetAtom } from "jotai";
 import { Mic, MicOff, Radio } from "lucide-react";
 import { Button } from "@/shared/ui/Button";
+import { MistoAvatar } from "@/shared/ui/MistoAvatar";
 import { useMistoSdk } from "@/adapters/sdk/MistoSdkProvider";
-import { pickAvatarColor, resolveUserNames } from "@/adapters/sdk/mistoSdkSync";
+import { pickAvatarColor, resolveUserProfiles } from "@/adapters/sdk/mistoSdkSync";
 import {
   activeChannelIdAtom,
   activeCosmosKeyAtom,
+  channelsAtom,
   cosmosListAtom,
   cosmosMembersAtom,
   profileInfoAtom,
@@ -18,6 +20,7 @@ import {
 export function VoiceRoomView() {
   const { client, user } = useMistoSdk();
   const activeChannelId = useAtomValue(activeChannelIdAtom);
+  const channels = useAtomValue(channelsAtom);
   const cosmosList = useAtomValue(cosmosListAtom);
   const activeKey = useAtomValue(activeCosmosKeyAtom);
   const members = useAtomValue(cosmosMembersAtom);
@@ -25,26 +28,33 @@ export function VoiceRoomView() {
   const setToast = useSetAtom(toastAtom);
 
   const [onlineUserIds, setOnlineUserIds] = useState<string[]>([]);
-  const [resolvedNames, setResolvedNames] = useState<Record<string, string>>({});
+  const [resolvedProfiles, setResolvedProfiles] = useState<
+    Record<string, { nickname: string; avatar?: string }>
+  >({});
   const [onStage, setOnStage] = useState(false);
   const [muted, setMuted] = useState(false);
 
   const currentCosmos = cosmosList.find((c) => c.key === activeKey) ?? cosmosList[0];
+  const activeVoiceChannel =
+    channels.find((c) => c.id === activeChannelId && c.channelType === "voice") ??
+    channels.find((c) => c.channelType === "voice") ??
+    null;
 
   useEffect(() => {
-    if (!client || !activeChannelId) {
+    const targetChId = activeVoiceChannel?.id || activeChannelId;
+    if (!client || !targetChId) {
       setOnlineUserIds([]);
       return;
     }
     let cancelled = false;
     void client.cmch
-      .getOnlineUsers(activeChannelId)
+      .getOnlineUsers(targetChId)
       .then(async (res) => {
         const ids = res.userIds ?? [];
         if (cancelled) return;
         setOnlineUserIds(ids);
-        const map = await resolveUserNames(client, ids);
-        if (!cancelled) setResolvedNames(Object.fromEntries(map.entries()));
+        const map = await resolveUserProfiles(client, ids);
+        if (!cancelled) setResolvedProfiles(Object.fromEntries(map.entries()));
       })
       .catch(() => {
         if (!cancelled) setOnlineUserIds([]);
@@ -52,18 +62,20 @@ export function VoiceRoomView() {
     return () => {
       cancelled = true;
     };
-  }, [client, activeChannelId]);
+  }, [client, activeChannelId, activeVoiceChannel?.id]);
 
   const participants = onlineUserIds
     .filter((id) => id !== user?.userId)
     .map((id) => {
       const m = members.find((item) => item.id === id);
-      const name = m?.name || resolvedNames[id] || id;
+      const prof = resolvedProfiles[id];
+      const name = m?.name || prof?.nickname || id;
       return {
         id,
         name,
-        role: "在线成员",
+        role: m?.roleName || "在线成员",
         avatar: Array.from(name.trim())[0] || "M",
+        avatarUrl: m?.avatarUrl || prof?.avatar,
         color: m?.color || pickAvatarColor(id),
         speaking: false,
       };
@@ -77,6 +89,7 @@ export function VoiceRoomView() {
           name: `${user?.nickname || profile.name || "我"}（我）`,
           role: muted ? "已静音" : "发言中",
           avatar: Array.from((user?.nickname || profile.name || "我").trim())[0] || "我",
+          avatarUrl: user?.avatar,
           color: "#5B5BF0",
           speaking: !muted,
         },
@@ -93,8 +106,13 @@ export function VoiceRoomView() {
               语音交流房 · {speakers.length} 人在线
             </div>
             <h1 className="text-[19px] font-bold tracking-tight text-[var(--e-text)]">
-              {currentCosmos?.voiceTitle ?? "主题语音交流房"}
+              {activeVoiceChannel?.name ?? currentCosmos?.voiceTitle ?? "主题语音交流房"}
             </h1>
+            {activeVoiceChannel?.description && (
+              <p className="mt-1 text-[12.5px] text-[var(--e-text-3)]">
+                {activeVoiceChannel.description}
+              </p>
+            )}
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -151,14 +169,15 @@ export function VoiceRoomView() {
                 key={s.id}
                 className="flex flex-col items-center rounded-[16px] border border-[var(--e-border)] bg-[var(--e-surface)] px-3 py-5 text-center"
               >
-                <span
-                  className={`inline-flex h-12 w-12 items-center justify-center rounded-full text-[16px] font-bold text-white transition-shadow ${
+                <MistoAvatar
+                  src={s.avatarUrl}
+                  fallback={s.avatar}
+                  bg={s.color}
+                  alt={s.name}
+                  className={`h-12 w-12 rounded-full text-[16px] transition-shadow ${
                     s.speaking ? "ring-4 ring-[var(--e-accent-soft)]" : ""
                   }`}
-                  style={{ background: s.color }}
-                >
-                  {s.avatar}
-                </span>
+                />
                 <div className="mt-2.5 text-[13.5px] font-semibold text-[var(--e-text)]">
                   {s.name}
                 </div>

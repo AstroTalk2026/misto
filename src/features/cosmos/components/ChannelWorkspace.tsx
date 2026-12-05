@@ -40,6 +40,7 @@ import { activeSpaceTabAtom, drawerAtom, localeAtom } from "@/shared/state/appAt
 import { featureFlags } from "@/shared/config/features";
 import { Button } from "@/shared/ui/Button";
 import { Dialog } from "@/shared/ui/Dialog";
+import { MistoAvatar } from "@/shared/ui/MistoAvatar";
 import { useMistoSdk } from "@/adapters/sdk/MistoSdkProvider";
 import { bridgeTranslate } from "@/adapters/sdk/mistoBridge";
 import { pickAvatarColor } from "@/adapters/sdk/mistoSdkSync";
@@ -108,6 +109,7 @@ export function ChannelWorkspace({
   const senderMeta = {
     author: myName,
     avatar: Array.from(myName.trim())[0] || "我",
+    avatarUrl: meMember?.avatarUrl || user?.avatar,
     color: meMember?.color || pickAvatarColor(currentUserId || myName),
     role: myRoleLabel,
   };
@@ -260,6 +262,7 @@ export function ChannelWorkspace({
         authorId: user?.userId,
         author: senderMeta.author,
         avatar: senderMeta.avatar,
+        avatarUrl: senderMeta.avatarUrl,
         color: senderMeta.color,
         role: senderMeta.role,
         time: "刚刚",
@@ -416,17 +419,24 @@ export function ChannelWorkspace({
       {/* 中间频道主聊天卡 */}
       <div className="flex-1 min-w-0 min-h-0 rounded-[20px] bg-[var(--e-glass)] backdrop-blur-xl border border-[var(--e-border)] shadow-[var(--e-shadow)] flex flex-col overflow-hidden">
         <div className="px-6 py-3.5 border-b border-[var(--e-border)] flex items-center justify-between gap-2 shrink-0">
-          <div className="flex items-center gap-2 min-w-0">
-            <span className="text-[var(--e-muted)]">
-              {activeChannel?.isPrivate ? <Lock size={14} /> : <Hash size={14} />}
-            </span>
-            <span className="font-semibold text-[15px] truncate">
-              {activeChannel?.name ?? "频道"}
-            </span>
-            {activeChannel?.isPrivate && (
-              <span className="text-[10px] px-2 py-0.5 rounded-full font-medium bg-[var(--e-active)] text-[var(--e-accent)]">
-                私有 · {activeChannel.access.length} 条授权
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="text-[var(--e-muted)]">
+                {activeChannel?.isPrivate ? <Lock size={14} /> : <Hash size={14} />}
               </span>
+              <span className="font-semibold text-[15px] truncate">
+                {activeChannel?.name ?? "频道"}
+              </span>
+              {activeChannel?.isPrivate && (
+                <span className="text-[10px] px-2 py-0.5 rounded-full font-medium bg-[var(--e-active)] text-[var(--e-accent)] shrink-0">
+                  私有 · {activeChannel.access.length} 条授权
+                </span>
+              )}
+            </div>
+            {activeChannel?.description && (
+              <p className="mt-0.5 truncate text-[11.5px] text-[var(--e-muted)]">
+                {activeChannel.description}
+              </p>
             )}
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
@@ -486,12 +496,13 @@ export function ChannelWorkspace({
                 key={m.id}
                 className="group relative flex items-start gap-3 p-2 -mx-2 rounded-xl hover:bg-[var(--e-hover)] transition"
               >
-                <div
-                  className="w-9 h-9 rounded-full text-white text-xs font-semibold flex items-center justify-center shrink-0 mt-0.5"
-                  style={{ background: m.color }}
-                >
-                  {m.avatar}
-                </div>
+                <MistoAvatar
+                  src={m.avatarUrl}
+                  fallback={m.avatar}
+                  bg={m.color}
+                  alt={m.author}
+                  className="w-9 h-9 rounded-full text-xs mt-0.5"
+                />
                 <div className="flex-1 min-w-0 space-y-1">
                   <div className="flex items-baseline gap-2">
                     <span className="font-semibold text-sm">{m.author}</span>
@@ -695,12 +706,13 @@ export function ChannelWorkspace({
                 onClick={() => void openMemberPreview(m)}
                 className="w-full flex items-center gap-2 p-1.5 rounded-lg hover:bg-[var(--e-hover)] cursor-pointer text-left"
               >
-                <span
-                  className="w-7 h-7 rounded-full text-white flex items-center justify-center font-semibold text-[11px]"
-                  style={{ background: m.color }}
-                >
-                  {m.avatar}
-                </span>
+                <MistoAvatar
+                  src={m.avatarUrl}
+                  fallback={m.avatar}
+                  bg={m.color}
+                  alt={m.name}
+                  className="w-7 h-7 rounded-full text-[11px]"
+                />
                 <div className="min-w-0 flex-1">
                   <div className="font-medium truncate text-[var(--e-ink)]">{m.name}</div>
                   <div className="text-[10px] text-[var(--e-muted)]">
@@ -781,12 +793,13 @@ export function ChannelWorkspace({
         {previewMember && (
           <div className="space-y-4">
             <div className="flex items-center gap-3.5">
-              <span
-                className="inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-full text-[16px] font-bold text-white shadow-sm"
-                style={{ background: previewMember.color }}
-              >
-                {previewMember.avatar}
-              </span>
+              <MistoAvatar
+                src={previewMember.avatarUrl}
+                fallback={previewMember.avatar}
+                bg={previewMember.color}
+                alt={previewMember.name}
+                className="h-12 w-12 rounded-full text-[16px] shadow-sm"
+              />
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-2">
                   <span className="truncate text-[15px] font-semibold text-[var(--e-ink)]">
