@@ -154,7 +154,66 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
   }, [peers, dmSearch, blockedNameSet]);
 
   const activePeer = activePeerId ? peers.find((p) => p.id === activePeerId) ?? null : null;
+  const activePeerConvId = activePeer?.conversationId ?? "";
   const activeMsgCount = activePeer?.msgs.length ?? 0;
+  const loadedDmKeyRef = useRef<string | null>(null);
+
+  // 无论从首页故事条、频道成员还是抽屉会话列表点开 1v1 私聊，统一拉取真实会话历史并清零未读
+  useEffect(() => {
+    if (drawer !== "messages" || !activePeerId) {
+      loadedDmKeyRef.current = null;
+      return;
+    }
+    const loadKey = `${activePeerId}:${activePeerConvId}`;
+    if (loadedDmKeyRef.current === loadKey) return;
+    loadedDmKeyRef.current = loadKey;
+
+    setPeers((prev) => prev.map((p) => (p.id === activePeerId ? { ...p, unread: 0 } : p)));
+    if (!client || !user || !activePeerConvId) return;
+
+    let cancelled = false;
+    void (async () => {
+      try {
+        const page = await client.openConversation(activePeerConvId, { limit: 30 });
+        if (cancelled) return;
+        let rawMsgs = page.messages ?? [];
+        let hasMore = Boolean(page.hasMore);
+        if (rawMsgs.length === 0 && page.convMaxSeq > 0) {
+          const fetched = await client
+            .loadOlder(activePeerConvId, page.convMaxSeq + 1, 30)
+            .catch(() => null);
+          if (cancelled) return;
+          if (fetched) {
+            rawMsgs = fetched.messages ?? [];
+            hasMore = Boolean(fetched.hasMore);
+          }
+        }
+        const mappedMsgs = rawMsgs.map((m) => ({
+          id: m.serverMsgId || m.messageId,
+          serverMsgId: m.serverMsgId,
+          seq: m.conversationSeq,
+          sentAtMs: m.sentTimeMs || undefined,
+          from: (m.senderUserId === user.userId ? "me" : "peer") as "me" | "peer",
+          text: m.recalled ? "消息已撤回" : extractPayloadText(m.payload, m.preview),
+          time: formatShortTime(m.sentTimeMs),
+          recalled: Boolean(m.recalled),
+        }));
+        setDmHasMore((prev) => ({ ...prev, [activePeerId]: hasMore }));
+        setPeers((prev) =>
+          prev.map((p) => (p.id === activePeerId ? { ...p, msgs: mappedMsgs, unread: 0 } : p)),
+        );
+        if (page.convMaxSeq > 0) {
+          void client.markRead(activePeerConvId, page.convMaxSeq).catch(() => {});
+        }
+      } catch {
+        /* 本地快照未就绪时保留当前消息列表 */
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [drawer, activePeerId, activePeerConvId, client, user, setPeers]);
 
   useEffect(() => {
     if (drawer !== "messages" || !activePeerId) return;
@@ -172,44 +231,10 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
 
   if (!drawer) return null;
 
-  async function openPeerChat(peerId: string) {
+  function openPeerChat(peerId: string) {
+    loadedDmKeyRef.current = null;
     setActivePeerId(peerId);
     setPeers((prev) => prev.map((p) => (p.id === peerId ? { ...p, unread: 0 } : p)));
-    const targetPeer = peers.find((p) => p.id === peerId);
-    if (!client || !user || !targetPeer?.conversationId) return;
-    try {
-      const page = await client.openConversation(targetPeer.conversationId, { limit: 30 });
-      let rawMsgs = page.messages ?? [];
-      let hasMore = Boolean(page.hasMore);
-      if (rawMsgs.length === 0 && page.convMaxSeq > 0) {
-        const fetched = await client
-          .loadOlder(targetPeer.conversationId, page.convMaxSeq + 1, 30)
-          .catch(() => null);
-        if (fetched) {
-          rawMsgs = fetched.messages ?? [];
-          hasMore = Boolean(fetched.hasMore);
-        }
-      }
-      const mappedMsgs = rawMsgs.map((m) => ({
-        id: m.serverMsgId || m.messageId,
-        serverMsgId: m.serverMsgId,
-        seq: m.conversationSeq,
-        sentAtMs: m.sentTimeMs || undefined,
-        from: (m.senderUserId === user.userId ? "me" : "peer") as "me" | "peer",
-        text: m.recalled ? "消息已撤回" : extractPayloadText(m.payload, m.preview),
-        time: formatShortTime(m.sentTimeMs),
-        recalled: Boolean(m.recalled),
-      }));
-      setDmHasMore((prev) => ({ ...prev, [peerId]: hasMore }));
-      setPeers((prev) =>
-        prev.map((p) => (p.id === peerId ? { ...p, msgs: mappedMsgs, unread: 0 } : p)),
-      );
-      if (page.convMaxSeq > 0) {
-        void client.markRead(targetPeer.conversationId, page.convMaxSeq).catch(() => {});
-      }
-    } catch {
-      /* 本地快照未就绪时保留当前消息列表 */
-    }
   }
 
   async function loadOlderDm() {

@@ -229,7 +229,10 @@ export function CosmosHubView({
           </div>
           <button
             type="button"
-            onClick={() => setDrawer("messages")}
+            onClick={() => {
+              setActiveDmPeerId(null);
+              setDrawer("messages");
+            }}
             className="cursor-pointer text-[12px] font-medium text-[var(--e-muted)] transition hover:text-[var(--e-accent)]"
           >
             {t("brief_open_dm")}
