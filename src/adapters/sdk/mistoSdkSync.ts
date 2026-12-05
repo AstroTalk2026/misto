@@ -173,7 +173,7 @@ export function mapCommunityToCosmos(
   joined: boolean,
   index: number,
 ): CosmosItem {
-  const name = raw.communityName || "未命名宇宙";
+  const name = raw.communityName || "未命名社群";
   const themeColor = raw.appearance?.themeColor?.trim() || undefined;
   return {
     key: raw.communityId,
@@ -191,7 +191,7 @@ export function mapCommunityToCosmos(
     members: raw.memberCount ?? 1,
     online: 0,
     joined,
-    desc: raw.description || "由 Misto 成员共建的轻兴趣宇宙",
+    desc: raw.description || "由成员共建的兴趣社群",
     sampleCh: "#综合交流 · #干货沉淀",
     headline: `欢迎回到「${name}」，实时消息与干货已同步。`,
     voiceTitle: `${name} · 主题语音房`,
@@ -846,7 +846,7 @@ export function useMistoSdkSync() {
                 numericRequestId: r.requestId,
                 name: r.nickname?.trim() || joinNameMap.get(r.userId) || r.userId,
                 cosmosName: currentCosmos?.name || activeCosmosKey,
-                note: r.requestMessage || "申请加入当前宇宙",
+                note: r.requestMessage || "申请加入当前社群",
                 time: formatShortTime(r.requestTime),
               })),
             );

@@ -75,7 +75,7 @@ const PERMISSION_LABELS: { code: PermissionCode; label: string; desc: string }[]
   { code: "manage_channels", label: "频道与分组管理", desc: "创建、重命名、删除频道及设置私有授权" },
   { code: "manage_posts", label: "干货区治理", desc: "置顶、加精、锁评与删帖" },
   { code: "manage_roles", label: "角色与权限分配", desc: "新增、重命名自定义角色并调整成员身份" },
-  { code: "approve_join", label: "入宇审批", desc: "审核私密宇宙的新成员加入申请" },
+  { code: "approve_join", label: "入群审批", desc: "审核私密社群的新成员加入申请" },
   { code: "post_in_readonly", label: "只读频道发言", desc: "在「仅管理员发言」频道发送公告消息" },
 ];
 
@@ -275,7 +275,7 @@ export function CosmosManageModal({ open, initialTab = "general", onClose }: Cos
     const trimmed = cosmosNameDraft.trim();
     const desc = cosmosDescDraft.trim();
     if (!trimmed) {
-      setToast("宇宙名称不能为空");
+      setToast("社群名称不能为空");
       return false;
     }
     setSavingGeneral(true);
@@ -300,7 +300,7 @@ export function CosmosManageModal({ open, initialTab = "general", onClose }: Cos
       setToast("名称与简介已保存");
       return true;
     } catch (err) {
-      setToast(err instanceof Error ? `保存失败：${err.message}` : "保存宇宙设置失败");
+      setToast(err instanceof Error ? `保存失败：${err.message}` : "保存社群设置失败");
       return false;
     } finally {
       setSavingGeneral(false);
@@ -331,7 +331,7 @@ export function CosmosManageModal({ open, initialTab = "general", onClose }: Cos
         try {
           await client.cmty.dissolve(currentCosmos.key);
         } catch (err) {
-          setToast(err instanceof Error ? `解散失败：${err.message}` : "解散宇宙失败");
+          setToast(err instanceof Error ? `解散失败：${err.message}` : "解散社群失败");
           return;
         }
       }
@@ -345,7 +345,7 @@ export function CosmosManageModal({ open, initialTab = "general", onClose }: Cos
       }
       setDangerAction(null);
       onClose();
-      setToast(`宇宙「${currentCosmos.name}」已解散`);
+      setToast(`社群「${currentCosmos.name}」已解散`);
     }
   }
 
@@ -968,7 +968,7 @@ export function CosmosManageModal({ open, initialTab = "general", onClose }: Cos
 
               <div className="block">
                 <div className="mb-1.5 flex items-center justify-between gap-2">
-                  <span className="text-[12px] font-medium text-[var(--e-text-2)]">宇宙简介</span>
+                  <span className="text-[12px] font-medium text-[var(--e-text-2)]">社群简介</span>
                   <span className="text-[11px] tabular-nums text-[var(--e-text-3)]">
                     {cosmosDescDraft.length} 字
                   </span>
@@ -978,7 +978,7 @@ export function CosmosManageModal({ open, initialTab = "general", onClose }: Cos
                     rows={descExpanded ? 10 : 4}
                     value={cosmosDescDraft}
                     onChange={(e) => setCosmosDescDraft(e.target.value)}
-                    placeholder="介绍一下这个宇宙的主题和氛围…"
+                    placeholder="介绍一下这个社群的主题和氛围…"
                     className={`w-full resize-y rounded-[10px] border border-[var(--e-border)] bg-[var(--e-surface-soft)] p-3 pr-10 pb-8 text-[13px] leading-relaxed text-[var(--e-text)] outline-none transition-[min-height] focus:border-[var(--e-accent)] ${
                       descExpanded ? "min-h-[240px]" : "min-h-[108px]"
                     }`}
@@ -1122,14 +1122,14 @@ export function CosmosManageModal({ open, initialTab = "general", onClose }: Cos
                 <div className="rounded-[12px] border border-[var(--e-border)] bg-[var(--e-danger-soft)] p-4">
                   <div className="text-[13px] font-semibold text-[var(--e-danger)]">社群主高危操作</div>
                   <p className="mt-1 text-[12px] text-[var(--e-text-2)]">
-                    仅社群主可见。转让社群主或解散宇宙均需要二次确认。
+                    仅社群主可见。转让社群主或解散社群均需要二次确认。
                   </p>
                   <div className="mt-3 flex flex-wrap gap-2">
                     <Button variant="ghost" size="sm" onClick={() => setDangerAction("transfer")}>
                       转让社群主
                     </Button>
                     <Button variant="danger" size="sm" onClick={() => setDangerAction("dissolve")}>
-                      解散当前宇宙
+                      解散当前社群
                     </Button>
                   </div>
                 </div>
@@ -2035,11 +2035,11 @@ export function CosmosManageModal({ open, initialTab = "general", onClose }: Cos
       <Dialog
         open={Boolean(dangerAction)}
         onClose={() => setDangerAction(null)}
-        title={dangerAction === "transfer" ? "转让社群主" : "确认解散宇宙"}
+        title={dangerAction === "transfer" ? "转让社群主" : "确认解散社群"}
         subtitle={
           dangerAction === "transfer"
             ? "转让后你将变更为普通管理员，对方将拥有最高治理权。"
-            : "解散后该宇宙将从列表移除，请谨慎操作。"
+            : "解散后该社群将从列表移除，请谨慎操作。"
         }
         size="sm"
         footer={

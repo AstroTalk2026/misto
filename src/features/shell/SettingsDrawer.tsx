@@ -465,7 +465,7 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
           await client.cmty.rejectJoin(activeCosmosKey, req.numericRequestId);
         }
       } catch (err) {
-        setToast(err instanceof Error ? `审批失败：${err.message}` : "入宇审批失败");
+        setToast(err instanceof Error ? `审批失败：${err.message}` : "入群审批失败");
         return;
       }
     }
@@ -481,7 +481,7 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
           roleCode: "member",
         },
       ]);
-      setToast(`已同意 ${req.name} 加入宇宙`);
+      setToast(`已同意 ${req.name} 加入社群`);
     } else if (req) {
       setToast(`已忽略 ${req.name} 的申请`);
     }
@@ -1461,7 +1461,7 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
         }
       >
         <p className="text-[12.5px] leading-relaxed text-[var(--e-ink2)]">
-          注销账号将解绑手机号、清空个人好友关系并退出所有已加入宇宙，请确认你已备份重要干货内容。
+          注销账号将解绑手机号、清空个人好友关系并退出所有已加入社群，请确认你已备份重要干货内容。
         </p>
       </Dialog>
 

@@ -80,19 +80,19 @@ export function CosmosSwitcher({
       try {
         await client.cmty.join({ communityId: key });
       } catch (err) {
-        notify(err instanceof Error ? `加入失败：${err.message}` : "加入宇宙失败");
+        notify(err instanceof Error ? `加入失败：${err.message}` : "加入社群失败");
         return;
       }
     }
     setCosmosList((prev) =>
       prev.map((c) => (c.key === key ? { ...c, joined: true, members: c.members + 1 } : c)),
     );
-    if (target) notify(`已加入「${target.name}」，已同步到我的宇宙`);
+    if (target) notify(`已加入「${target.name}」`);
   };
 
   const handleCreateCosmos = async () => {
     const clean = createPrompt.trim();
-    const name = clean ? clean.slice(0, 18) : "我的兴趣小宇宙";
+    const name = clean ? clean.slice(0, 18) : "我的兴趣社群";
     if (client) {
       try {
         const created = await client.cmty.create({
@@ -112,10 +112,10 @@ export function CosmosSwitcher({
         setColdStart(false);
         setCreatePrompt("");
         setCreateOpen(false);
-        notify(`已创建${createVis}宇宙「${mapped.name}」`);
+        notify(`已创建${createVis}社群「${mapped.name}」`);
         return;
       } catch (err) {
-        notify(err instanceof Error ? `创建失败：${err.message}` : "创建宇宙失败");
+        notify(err instanceof Error ? `创建失败：${err.message}` : "创建社群失败");
         return;
       }
     }
@@ -133,7 +133,7 @@ export function CosmosSwitcher({
         joined: true,
         desc: clean || "由 Misto 创建的专属兴趣空间",
         sampleCh: "#综合大厅",
-        headline: `欢迎来到「${name}」，今天宇宙还很安静。`,
+        headline: `欢迎来到「${name}」，开启今天的交流吧。`,
         voiceTitle: `${name} · 语音沙龙`,
       },
       ...prev,
@@ -142,7 +142,7 @@ export function CosmosSwitcher({
     setColdStart(false);
     setCreatePrompt("");
     setCreateOpen(false);
-    notify(`已生成${createVis}宇宙「${name}」`);
+    notify(`已创建${createVis}社群「${name}」`);
   };
 
   return (
@@ -163,7 +163,7 @@ export function CosmosSwitcher({
         ) : (
           <span className="w-2 h-2 ml-1.5 rounded-full bg-[var(--e-online)] shrink-0" />
         )}
-        <span className="truncate max-w-[140px] sm:max-w-[180px]">{current?.name ?? "我的宇宙"}</span>
+        <span className="truncate max-w-[140px] sm:max-w-[180px]">{current?.name ?? "我的社群"}</span>
         {current && (
           <span
             className={`hidden md:inline text-[10px] px-1.5 py-0.5 rounded-full font-medium shrink-0 ${
@@ -183,7 +183,7 @@ export function CosmosSwitcher({
           <div className="fixed inset-0 z-40" onClick={() => setMenuOpen(false)} />
           <div className="absolute left-0 top-11 w-80 z-50 rounded-[14px] bg-[var(--e-surface)] border border-[var(--e-border-strong)] shadow-[var(--e-dialog-shadow)] p-2 space-y-1">
             <div className="px-2.5 py-1 text-[11px] font-medium text-[var(--e-muted)] flex justify-between">
-              <span>我已加入的宇宙（取代群聊）</span>
+              <span>我的社群</span>
               <span className="tabular-nums">{joined.length} 个</span>
             </div>
 
@@ -248,7 +248,7 @@ export function CosmosSwitcher({
                   }}
                 >
                   <Sparkles size={12} />
-                  <span>AI 建宇宙</span>
+                  <span>AI 建社群</span>
                 </Button>
               )}
             </div>
@@ -263,7 +263,7 @@ export function CosmosSwitcher({
                   }}
                   className="w-full py-1.5 rounded-lg text-xs text-[var(--e-danger)] hover:bg-[rgba(239,68,68,0.08)] cursor-pointer"
                 >
-                  退出当前宇宙
+                  退出当前社群
                 </button>
               </div>
             )}
@@ -275,15 +275,15 @@ export function CosmosSwitcher({
       <Dialog
         open={discoverOpen}
         onClose={() => setDiscoverOpen(false)}
-        title="发现与搜索宇宙"
-        subtitle="搜索公开兴趣宇宙、公开频道，或输入邀请码加入"
+        title="发现与搜索社群"
+        subtitle="搜索公开兴趣社群、频道，或输入邀请码加入"
         size="lg"
       >
         <input
           type="text"
           value={discoverQuery}
           onChange={(e) => setDiscoverQuery(e.target.value)}
-          placeholder="搜索宇宙名、频道名（如：短剧 / 游戏 / 摄影）…"
+          placeholder="搜索社群名、频道名（如：游戏 / 摄影 / 设计）…"
           className="w-full h-[38px] px-3 rounded-[9px] bg-[var(--e-bg)] border border-[var(--e-border-strong)] outline-none text-sm text-[var(--e-ink)]"
         />
         {catOptions.length > 2 && (
@@ -349,7 +349,7 @@ export function CosmosSwitcher({
           ))}
           {filteredDiscover.length === 0 && (
             <div className="py-8 text-center text-[var(--e-muted)]">
-              未找到匹配的公开宇宙或频道
+              未找到匹配的公开社群或频道
             </div>
           )}
         </div>
@@ -359,7 +359,7 @@ export function CosmosSwitcher({
       <Dialog
         open={createOpen}
         onClose={() => setCreateOpen(false)}
-        title="一句话创建你的宇宙"
+        title="创建社群"
         subtitle="描述主题与用途，奇点 AI 将自动配置初始频道"
         size="md"
         footer={
@@ -367,8 +367,8 @@ export function CosmosSwitcher({
             <SegmentedControl<"私密" | "公开">
               value={createVis}
               options={[
-                { value: "私密", label: "私密宇宙" },
-                { value: "公开", label: "公开宇宙" },
+                { value: "私密", label: "私密社群" },
+                { value: "公开", label: "公开社群" },
               ]}
               onChange={setCreateVis}
             />
@@ -387,7 +387,7 @@ export function CosmosSwitcher({
           rows={3}
           value={createPrompt}
           onChange={(e) => setCreatePrompt(e.target.value)}
-          placeholder="例如：建一个 6 人私密宇宙，专门用来和朋友周末约露营、分享路线攻略…"
+          placeholder="例如：创建一个周末露营同好社群，用来约活动、分享路线攻略…"
           className="w-full p-3 rounded-[9px] bg-[var(--e-bg)] border border-[var(--e-border-strong)] outline-none resize-none text-sm text-[var(--e-ink)]"
         />
       </Dialog>
@@ -396,7 +396,7 @@ export function CosmosSwitcher({
       <Dialog
         open={leaveConfirmOpen}
         onClose={() => setLeaveConfirmOpen(false)}
-        title="退出当前宇宙"
+        title="退出当前社群"
         size="sm"
         footer={
           <>
@@ -410,7 +410,7 @@ export function CosmosSwitcher({
                   try {
                     await client.cmty.leave(current.key);
                   } catch (err) {
-                    notify(err instanceof Error ? `退出失败：${err.message}` : "退出宇宙失败");
+                    notify(err instanceof Error ? `退出失败：${err.message}` : "退出社群失败");
                     return;
                   }
                 }
@@ -426,7 +426,7 @@ export function CosmosSwitcher({
                 } else {
                   setColdStart(true);
                 }
-                notify("已退出当前宇宙");
+                notify("已退出当前社群");
               }}
             >
               确认退出
@@ -435,7 +435,7 @@ export function CosmosSwitcher({
         }
       >
         <p className="text-xs text-[var(--e-ink2)] leading-relaxed">
-          确认退出「{current?.name}」吗？退出后将不再接收该宇宙消息。
+          确认退出「{current?.name}」吗？退出后将不再接收该社群消息。
         </p>
       </Dialog>
     </div>

@@ -39,7 +39,7 @@ export function FloatingAiOrb() {
   function runAction(text: string, customReply?: string, gotoForum?: boolean) {
     setAnswer(
       customReply ??
-        `奇点 AI：针对「${text}」，已结合当前宇宙上下文整理出可执行建议（接入后端 LLM 后将返回实时流式回答）。`,
+        `奇点 AI：针对「${text}」，已结合当前社群上下文整理出可执行建议（接入后端 LLM 后将返回实时流式回答）。`,
     );
     if (gotoForum) {
       setSpaceTab("forum");

@@ -217,8 +217,8 @@ export function ManageSafetyPanel({
     );
     setToast(
       approve
-        ? `已通过 ${rec.nickname || rec.userId} 的入宇申请`
-        : `已拒绝 ${rec.nickname || rec.userId} 的入宇申请`,
+        ? `已通过 ${rec.nickname || rec.userId} 的入群申请`
+        : `已拒绝 ${rec.nickname || rec.userId} 的入群申请`,
     );
     void fetchJoins();
   }
@@ -260,8 +260,8 @@ export function ManageSafetyPanel({
             value: "joins" as const,
             label:
               joinStatus === "pending" && joinTotal > 0
-                ? `入宇审批 (${joinTotal})`
-                : "入宇审批",
+                ? `入群审批 (${joinTotal})`
+                : "入群审批",
           },
         ]
       : []),
@@ -380,7 +380,7 @@ export function ManageSafetyPanel({
             ) : joinRecords.length === 0 ? (
               <div className="p-8 text-center text-[12.5px] text-[var(--e-text-3)]">
                 <UserCheck className="mx-auto mb-2 h-5 w-5 text-[var(--e-text-3)] opacity-60" />
-                当前筛选下没有入宇申请记录
+                当前筛选下没有入群申请记录
               </div>
             ) : (
               joinRecords.map((rec) => {

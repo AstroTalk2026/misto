@@ -973,7 +973,7 @@ export function ChannelWorkspace({
             </div>
           ) : !activeChannel ? (
             <div className="rounded-lg py-2 text-center text-xs bg-[var(--e-subtle)] text-[var(--e-muted)]">
-              当前宇宙暂无可用频道，管理员可在顶栏「管理」中新建频道
+              当前社群暂无可用频道，管理员可在顶栏「管理」中新建频道
             </div>
           ) : (
             <div className="rounded-lg py-2 text-center text-xs bg-[var(--e-subtle)] text-[var(--e-muted)]">
