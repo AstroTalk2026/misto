@@ -17,7 +17,7 @@ import { MistoAvatar } from "@/shared/ui/MistoAvatar";
 import { useMistoT } from "@/shared/i18n/messages";
 import { useMistoSdk } from "@/adapters/sdk/MistoSdkProvider";
 import { pickAvatarColor, resolveUserProfiles } from "@/adapters/sdk/mistoSdkSync";
-import { hasPermission } from "@/features/cosmos/permissions";
+import { hasPermission, resolveCommunityRoleName } from "@/features/cosmos/permissions";
 import {
   activeChannelIdAtom,
   activeCosmosKeyAtom,
@@ -131,7 +131,7 @@ export function VoiceRoomView({ onReturnToVoice }: VoiceRoomViewProps) {
       return {
         id,
         name,
-        role: m?.roleName || "在房成员",
+        role: resolveCommunityRoleName(roles, m?.roleCode, m?.roleName),
         avatar: Array.from(name.trim())[0] || "M",
         avatarUrl: m?.avatarUrl || prof?.avatar,
         color: m?.color || pickAvatarColor(id),

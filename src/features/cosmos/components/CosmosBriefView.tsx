@@ -33,7 +33,11 @@ import {
   rolesAtom,
   toastAtom,
 } from "../model/mistoStore";
-import { canAccessChannel, hasPermission } from "../permissions";
+import {
+  canAccessChannel,
+  hasPermission,
+  resolveCommunityRoleName,
+} from "../permissions";
 import type { ManageTab } from "./CosmosManageModal";
 import { activeSpaceTabAtom } from "@/shared/state/appAtoms";
 import { useI18n } from "@/shared/i18n";
@@ -483,10 +487,7 @@ export function CosmosBriefView({ onOpenInvite, onOpenManage }: CosmosBriefViewP
                       {m.name}
                     </div>
                     <div className="truncate text-[10.5px] text-[var(--e-muted)]">
-                      {m.roleName ||
-                        roles.find((r) => r.code === m.roleCode || r.serverCode === m.roleCode)
-                          ?.name ||
-                        "成员"}
+                      {resolveCommunityRoleName(roles, m.roleCode, m.roleName)}
                     </div>
                   </div>
                 </div>

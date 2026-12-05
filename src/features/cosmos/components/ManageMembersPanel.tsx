@@ -18,7 +18,7 @@ import { Dialog } from "@/shared/ui/Dialog";
 import { MistoAvatar } from "@/shared/ui/MistoAvatar";
 import { SegmentedControl } from "@/shared/ui/SegmentedControl";
 import { useMistoSdk } from "@/adapters/sdk/MistoSdkProvider";
-import type { CosmosRole } from "@/features/cosmos/permissions";
+import { resolveCommunityRoleName, type CosmosRole } from "@/features/cosmos/permissions";
 import { cosmosMembersAtom, toastAtom } from "@/features/cosmos/model/mistoStore";
 
 type SdkClient = NonNullable<ReturnType<typeof useMistoSdk>["client"]>;
@@ -359,8 +359,7 @@ export function ManageMembersPanel({
             const displayName = m.nickname?.trim() || m.userId;
             const roleCode = resolveMemberRoleCode(m, roles);
             const matchedRole = roles.find((r) => r.code === roleCode || r.serverCode === roleCode);
-            const roleName =
-              roleCode === "owner" ? "社群主" : matchedRole?.name ?? "普通成员";
+            const roleName = resolveCommunityRoleName(roles, roleCode, matchedRole?.name);
             const joinedDate = formatDateShort(m.joinedAt);
             const muteUntilStr = formatDateShort(m.muteUntil);
 

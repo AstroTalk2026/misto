@@ -82,7 +82,7 @@ export function ForumWorkspace({ onOpenManagePosts, onReportPost }: ForumWorkspa
   const articleChannels = channels.filter((c) => c.articleEnabled);
   const textChannels = channels.filter((c) => c.channelType !== "voice");
   const [draftChannelId, setDraftChannelId] = useState<string>("");
-  const [draftTag, setDraftTag] = useState<string>("经验分享");
+  const [draftTag, setDraftTag] = useState<string>("");
   const [draftTitle, setDraftTitle] = useState("");
   const [draftBody, setDraftBody] = useState("");
   const [draftPreviewable, setDraftPreviewable] = useState(true);

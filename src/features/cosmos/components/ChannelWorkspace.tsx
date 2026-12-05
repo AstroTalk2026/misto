@@ -44,6 +44,7 @@ import {
   canAccessChannel,
   canSpeakInChannel,
   hasPermission,
+  resolveCommunityRoleName,
 } from "../permissions";
 import { activeSpaceTabAtom, drawerAtom, localeAtom } from "@/shared/state/appAtoms";
 import { useMistoT } from "@/shared/i18n/messages";
@@ -182,18 +183,8 @@ export function ChannelWorkspace({
     return map;
   }, [members]);
 
-  const resolveRoleLabel = (roleCode?: string, fallbackRoleName?: string): string => {
-    const matched = roleCode
-      ? roles.find((r) => r.code === roleCode || r.serverCode === roleCode)
-      : undefined;
-    if (matched?.name) return matched.name;
-    if (fallbackRoleName) return fallbackRoleName;
-    if (roleCode === "owner" || roleCode === "cmty_owner") return "社群主";
-    if (roleCode === "admin" || roleCode === "cmty_admin") return "社群管理员";
-    return (
-      roles.find((r) => r.code === "member" || r.serverCode === "cmty_member")?.name || "普通成员"
-    );
-  };
+  const resolveRoleLabel = (roleCode?: string, fallbackRoleName?: string): string =>
+    resolveCommunityRoleName(roles, roleCode, fallbackRoleName);
 
   const meMember = memberById.get(currentUserId);
   const myName = meMember?.name || user?.nickname || profile.name || currentUserId || "我";

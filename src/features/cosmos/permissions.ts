@@ -105,3 +105,21 @@ export function canSpeakInChannel(
   if (channel.speakMode === "all") return true;
   return hasPermission(roleCode, "post_in_readonly", roles);
 }
+
+/** 统一按当前社群的角色表实时解析展示名称，优先使用服务端下发/重命名后的角色名。 */
+export function resolveCommunityRoleName(
+  roles: readonly CosmosRole[],
+  roleCode?: string,
+  fallbackRoleName?: string,
+): string {
+  const matched = roleCode
+    ? roles.find((r) => r.code === roleCode || r.serverCode === roleCode)
+    : undefined;
+  if (matched?.name) return matched.name;
+  if (fallbackRoleName?.trim()) return fallbackRoleName.trim();
+  if (roleCode === "owner" || roleCode === "cmty_owner") return "社群主";
+  if (roleCode === "admin" || roleCode === "cmty_admin") return "社群管理员";
+  return (
+    roles.find((r) => r.code === "member" || r.serverCode === "cmty_member")?.name || "普通成员"
+  );
+}

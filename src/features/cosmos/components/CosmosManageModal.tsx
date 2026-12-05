@@ -211,12 +211,18 @@ export function CosmosManageModal({ open, initialTab = "general", onClose }: Cos
         const list = res.settings ?? [];
         const addFriend = list.find((s) => s.settingKey === "allow_add_friend");
         const privChat = list.find((s) => s.settingKey === "allow_private_chat");
-        if (addFriend) {
-          setAllowAddFriend(addFriend.settingValue.trim().toLowerCase() !== "false" && addFriend.settingValue.trim() !== "0");
-        }
-        if (privChat) {
-          setAllowPrivateChat(privChat.settingValue.trim().toLowerCase() !== "false" && privChat.settingValue.trim() !== "0");
-        }
+        setAllowAddFriend(
+          addFriend
+            ? addFriend.settingValue.trim().toLowerCase() !== "false" &&
+                addFriend.settingValue.trim() !== "0"
+            : true,
+        );
+        setAllowPrivateChat(
+          privChat
+            ? privChat.settingValue.trim().toLowerCase() !== "false" &&
+                privChat.settingValue.trim() !== "0"
+            : true,
+        );
       })
       .catch(() => {});
     return () => {
