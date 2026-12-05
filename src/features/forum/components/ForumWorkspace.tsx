@@ -482,14 +482,14 @@ export function ForumWorkspace({ onOpenManagePosts, onReportPost }: ForumWorkspa
       setDraftBody(
         "1. 第一帧直接抛出核心冲突结果，省去冗长铺垫；\n2. 12 秒左右安排第一次情绪反转，留住信息流滑动用户；\n3. 单集结尾留一句强悬念台词，提高下一集连看率。",
       );
-      setToast("雾语 AI 已生成干货草稿");
+      setToast("奇点 AI 已生成干货草稿");
       return;
     }
     setDraftBody(
       (prev) =>
         `${prev.trim()}\n\n【AI 结构化提炼】建议前置核心结论，并附上 1 个可复用的对比案例，方便社友快速收藏复盘。`,
     );
-    setToast("雾语 AI 已完成结构润色");
+    setToast("奇点 AI 已完成结构润色");
   }
 
   async function publishPost() {

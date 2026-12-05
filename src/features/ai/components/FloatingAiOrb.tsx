@@ -1,5 +1,5 @@
 "use client";
-/** 悬浮雾语 AI 光球与 ⌘K 指令面板（按 NEXT_PUBLIC_ENABLE_AI 开关控制）。 */
+/** 悬浮奇点 AI 光球与 ⌘K 指令面板（按 NEXT_PUBLIC_ENABLE_AI 开关控制）。 */
 import { useEffect, useState } from "react";
 import { useSetAtom } from "jotai";
 import { Command, Sparkles } from "lucide-react";
@@ -39,7 +39,7 @@ export function FloatingAiOrb() {
   function runAction(text: string, customReply?: string, gotoForum?: boolean) {
     setAnswer(
       customReply ??
-        `雾语 AI：针对「${text}」，已结合当前宇宙上下文整理出可执行建议（接入后端 LLM 后将返回实时流式回答）。`,
+        `奇点 AI：针对「${text}」，已结合当前宇宙上下文整理出可执行建议（接入后端 LLM 后将返回实时流式回答）。`,
     );
     if (gotoForum) {
       setSpaceTab("forum");
@@ -52,8 +52,8 @@ export function FloatingAiOrb() {
       <button
         type="button"
         onClick={() => setOpen(true)}
-        aria-label="唤起雾语 AI 指令面板（⌘K）"
-        title="雾语 AI（⌘K）"
+        aria-label="唤起奇点 AI 指令面板（⌘K）"
+        title="奇点 AI（⌘K）"
         className="misto-orb fixed right-6 bottom-6 z-30 flex h-12 w-12 cursor-pointer items-center justify-center rounded-full text-white shadow-lg transition hover:scale-105"
       >
         <Sparkles className="h-5 w-5" />
@@ -62,7 +62,7 @@ export function FloatingAiOrb() {
       <Dialog
         open={open}
         onClose={() => setOpen(false)}
-        title="雾语 AI 指令面板"
+        title="奇点 AI 指令面板"
         subtitle="随时总结频道、翻译对话或整理干货（快捷键 ⌘K）"
         size="md"
         footer={

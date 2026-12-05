@@ -6,7 +6,7 @@ function readFlag(value: string | undefined, fallback: boolean): boolean {
 }
 
 export const featureFlags = {
-  /** 是否开启 AI 助理（个人空间、悬浮光球、@雾语、一句话建宇宙） */
+  /** 是否开启 AI 助理（个人空间、悬浮光球、@奇点、一句话建宇宙） */
   enableAi: readFlag(process.env.NEXT_PUBLIC_ENABLE_AI, true),
   /** 是否开启公开多人语音房 */
   enablePublicVoice: readFlag(process.env.NEXT_PUBLIC_ENABLE_PUBLIC_VOICE, true),

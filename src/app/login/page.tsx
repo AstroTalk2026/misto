@@ -1,5 +1,5 @@
 "use client";
-/** Misto · 雾语社（晨雾语社）登录与注册页：登录/注册方式、验证码与邀请码完全由后台配置驱动。 */
+/** Misto · 奇点俱乐部登录与注册页：登录/注册方式、验证码与邀请码完全由后台配置驱动。 */
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { RefreshCw } from "lucide-react";
@@ -9,8 +9,8 @@ import { SegmentedControl } from "@/shared/ui/SegmentedControl";
 import { useMistoSdk } from "@/adapters/sdk/MistoSdkProvider";
 import type { AuthChannel } from "@/adapters/sdk/clientAuthConfig";
 
-const APP_FULL_NAME = process.env.NEXT_PUBLIC_APP_FULL_NAME || "晨雾语社";
-const APP_NAME = process.env.NEXT_PUBLIC_APP_NAME || "雾语社";
+const APP_FULL_NAME = process.env.NEXT_PUBLIC_APP_FULL_NAME || "奇点俱乐部";
+const APP_NAME = process.env.NEXT_PUBLIC_APP_NAME || "奇点俱乐部";
 
 type AuthMode = "login" | "register";
 
@@ -475,7 +475,7 @@ export default function LoginPage() {
       >
         <p className="text-xs leading-relaxed text-[var(--e-ink2)]">
           {legalDoc === "terms"
-            ? "欢迎使用晨雾语社（雾语社）。请文明交流，禁止发布违法违规、色情低俗或涉诈引流信息；平台提供全站举报、拉黑与 24 小时审核处置机制。"
+            ? "欢迎使用奇点俱乐部（Misto）。请文明交流，禁止发布违法违规、色情低俗或涉诈引流信息；平台提供全站举报、拉黑与 24 小时审核处置机制。"
             : "我们仅在提供即时通讯与兴趣社群服务所必需的最小范围内收集账号、设备与消息路由信息，您可随时在「设置」中管理隐私或永久注销账号。"}
         </p>
       </Dialog>

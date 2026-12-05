@@ -360,7 +360,7 @@ export function CosmosSwitcher({
         open={createOpen}
         onClose={() => setCreateOpen(false)}
         title="一句话创建你的宇宙"
-        subtitle="描述主题与用途，雾语 AI 将自动配置初始频道"
+        subtitle="描述主题与用途，奇点 AI 将自动配置初始频道"
         size="md"
         footer={
           <div className="w-full flex items-center justify-between gap-2">

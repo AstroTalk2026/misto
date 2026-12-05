@@ -264,7 +264,7 @@ export function ChannelWorkspace({
       await client.contact.addContact({
         targetValue: previewMember.id,
         channel: 10 as never, // AddChannel.CMTY_MEMBER
-        message: `来自雾语社的 ${myName} 请求添加你为好友`,
+        message: `来自奇点俱乐部的 ${myName} 请求添加你为好友`,
       });
       setMemberPolicy((p) => ({ ...p, addingFriend: false, friendRequested: true }));
       notify(`已向 ${previewMember.name} 发送好友申请`);
@@ -874,10 +874,10 @@ export function ChannelWorkspace({
                 <Button
                   size="sm"
                   variant="ai"
-                  onClick={() => setDraft((d) => `@雾语 ${d}`)}
+                  onClick={() => setDraft((d) => `@奇点 ${d}`)}
                 >
                   <Sparkles size={12} />
-                  <span>@雾语</span>
+                  <span>@奇点</span>
                 </Button>
               )}
               <input

@@ -1,5 +1,5 @@
 "use client";
-/** Misto · 雾语社（晨雾语社）纯顶部极简主壳体，串联全部宇宙工作区与右侧抽屉。 */
+/** Misto · 奇点俱乐部纯顶部极简主壳体，串联全部宇宙工作区与右侧抽屉。 */
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
@@ -397,7 +397,7 @@ function MistoShellInner() {
           <ChannelWorkspace
             onOpenReport={(t) => setReportTarget(t)}
             onOpenAi={(prefill) =>
-              setToast(prefill ? `已向雾语 AI 发送：${prefill}` : "可按 ⌘K 或点右下角光球唤起雾语 AI")
+              setToast(prefill ? `已向奇点 AI 发送：${prefill}` : "可按 ⌘K 或点右下角光球唤起奇点 AI")
             }
             onOpenManageChannels={() => openManage("channels")}
           />

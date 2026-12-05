@@ -1,5 +1,5 @@
 "use client";
-/** Misto · 雾语社核心领域状态（全量由 @astro/sdk 实时同步驱动，无内置测试假数据）。 */
+/** Misto · 奇点俱乐部核心领域状态（全量由 @astro/sdk 实时同步驱动，无内置测试假数据）。 */
 import { atom } from "jotai";
 import {
   DEFAULT_ROLES,

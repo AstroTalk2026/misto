@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "packageManager": "pnpm@9.12.2",
-  "description": "Misto · 雾语社（晨雾语社）— AI 原生轻兴趣社群 Web 客户端",
+  "description": "Misto · 奇点俱乐部 — AI 原生轻兴趣社群 Web 客户端",
   "scripts": {
     "dev": "next dev -p 3010",
     "build": "next build",
