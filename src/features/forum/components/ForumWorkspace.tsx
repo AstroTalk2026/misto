@@ -3,12 +3,14 @@
 import { useCallback, useEffect, useState } from "react";
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import {
+  Bookmark,
   CheckCircle2,
   ChevronLeft,
   Clock,
   FileText,
   Flag,
   Heart,
+  Image as ImageIcon,
   Lock,
   MessageSquare,
   Pin,
@@ -27,6 +29,7 @@ import { hasPermission } from "@/features/cosmos/permissions";
 import { useMistoSdk } from "@/adapters/sdk/MistoSdkProvider";
 import { createRequestId } from "@/adapters/sdk/mistoBridge";
 import { formatShortTime, resolveUserNames } from "@/adapters/sdk/mistoSdkSync";
+import { ArticleBodyRenderer } from "./ArticleBodyRenderer";
 import { activeSpaceTabAtom } from "@/shared/state/appAtoms";
 import {
   activeChannelIdAtom,
@@ -50,7 +53,7 @@ interface ForumWorkspaceProps {
 }
 
 export function ForumWorkspace({ onOpenManagePosts, onReportPost }: ForumWorkspaceProps) {
-  const { client } = useMistoSdk();
+  const { client, user } = useMistoSdk();
   const activeChannelId = useAtomValue(activeChannelIdAtom);
   const channels = useAtomValue(channelsAtom);
   const [selectedChannelId, setSelectedChannelId] = useAtom(activeForumChannelIdAtom);
@@ -65,9 +68,14 @@ export function ForumWorkspace({ onOpenManagePosts, onReportPost }: ForumWorkspa
 
   const [filter, setFilter] = useState<ForumFilter>("all");
   const [replyText, setReplyText] = useState("");
+  const [replying, setReplying] = useState(false);
+  const [detailLoading, setDetailLoading] = useState(false);
   const [likedIds, setLikedIds] = useState<Record<string, boolean>>({});
+  const [bookmarkedIds, setBookmarkedIds] = useState<Record<string, boolean>>({});
   const [publishOpen, setPublishOpen] = useState(false);
   const [deleteConfirmPost, setDeleteConfirmPost] = useState<ForumPost | null>(null);
+  const [imageUrlInput, setImageUrlInput] = useState("");
+  const [imageBarOpen, setImageBarOpen] = useState(false);
 
   const articleChannels = channels.filter((c) => c.articleEnabled);
   const textChannels = channels.filter((c) => c.channelType !== "voice");
@@ -117,46 +125,60 @@ export function ForumWorkspace({ onOpenManagePosts, onReportPost }: ForumWorkspa
       setActivePostId(post.id);
       const chId = post.channelId || activeChannelId;
       if (!client || !chId) return;
+      setDetailLoading(true);
       try {
-        const [detail, commentsPage] = await Promise.all([
+        const [detailRes, commentsRes] = await Promise.allSettled([
           client.cmch.getArticle(chId, post.id),
           client.cmch.listComments(chId, { articleId: post.id, limit: 50 }),
         ]);
-        const commentItems = commentsPage.items ?? [];
-        const nameMap = await resolveUserNames(client, [
-          detail.authorId,
-          ...commentItems.map((c) => c.authorId),
-        ]);
+
+        const detail = detailRes.status === "fulfilled" ? detailRes.value : null;
+        const commentItems =
+          commentsRes.status === "fulfilled" ? commentsRes.value.items ?? [] : null;
+
+        const userIds: string[] = [];
+        if (detail?.authorId) userIds.push(detail.authorId);
+        if (commentItems) {
+          for (const c of commentItems) {
+            if (c.authorId) userIds.push(c.authorId);
+          }
+        }
+        const nameMap =
+          userIds.length > 0 ? await resolveUserNames(client, userIds) : new Map<string, string>();
+
         setPosts((prev) =>
-          prev.map((p) =>
-            p.id === post.id
-              ? {
-                  ...p,
-                  author: nameMap.get(detail.authorId) || p.author,
-                  body: detail.body || p.body,
-                  version: detail.version,
-                  contentVersion: detail.contentVersion,
-                  pinned: Boolean(detail.pinned),
-                  essence: Boolean(detail.featured),
-                  locked: Boolean(detail.moderatorClosed || detail.authorClosed),
-                  previewable: Boolean(detail.previewable),
-                  previewApproved: Boolean(detail.previewApproved),
-                  likes: detail.reactionCount ?? p.likes,
-                  commentCount: detail.commentCount ?? commentItems.length,
-                  reactedByMe: Boolean(detail.reactedByMe),
-                  comments: commentItems.map((c) => ({
-                    id: c.commentId,
-                    author: nameMap.get(c.authorId) || c.authorId,
-                    authorId: c.authorId,
-                    time: formatShortTime(c.createdAt),
-                    text: c.body,
-                  })),
-                }
-              : p,
-          ),
+          prev.map((p) => {
+            if (p.id !== post.id) return p;
+            const nextComments = commentItems
+              ? commentItems.map((c) => ({
+                  id: c.commentId,
+                  author: nameMap.get(c.authorId) || c.authorId,
+                  authorId: c.authorId,
+                  time: formatShortTime(c.createdAt),
+                  text: c.body,
+                }))
+              : p.comments;
+            return {
+              ...p,
+              author: (detail?.authorId && nameMap.get(detail.authorId)) || p.author,
+              body: detail?.body ?? p.body,
+              version: detail?.version ?? p.version,
+              contentVersion: detail?.contentVersion ?? p.contentVersion,
+              pinned: detail ? Boolean(detail.pinned) : p.pinned,
+              essence: detail ? Boolean(detail.featured) : p.essence,
+              locked: detail ? Boolean(detail.moderatorClosed || detail.authorClosed) : p.locked,
+              previewable: detail ? Boolean(detail.previewable) : p.previewable,
+              previewApproved: detail ? Boolean(detail.previewApproved) : p.previewApproved,
+              likes: detail?.reactionCount ?? p.likes,
+              commentCount: Math.max(detail?.commentCount ?? p.commentCount ?? 0, nextComments.length),
+              reactedByMe: detail ? Boolean(detail.reactedByMe) : p.reactedByMe,
+              bookmarkedByMe: detail ? Boolean(detail.bookmarkedByMe) : p.bookmarkedByMe,
+              comments: nextComments,
+            };
+          }),
         );
-      } catch {
-        /* 详情拉取失败时保留当前卡片摘要 */
+      } finally {
+        setDetailLoading(false);
       }
     },
     [activeChannelId, client, setActivePostId, setPosts],
@@ -323,58 +345,116 @@ export function ForumWorkspace({ onOpenManagePosts, onReportPost }: ForumWorkspa
     setLikedIds((prev) => ({ ...prev, [postId]: nextSelected }));
     setPosts((prev) =>
       prev.map((p) =>
-        p.id === postId ? { ...p, likes: Math.max(0, p.likes + (alreadyLiked ? -1 : 1)) } : p,
+        p.id === postId
+          ? {
+              ...p,
+              reactedByMe: nextSelected,
+              likes: Math.max(0, p.likes + (alreadyLiked ? -1 : 1)),
+            }
+          : p,
       ),
     );
   }
 
+  async function toggleBookmark(postId: string) {
+    const target = posts.find((p) => p.id === postId);
+    if (!target) return;
+    const alreadySaved = Boolean(bookmarkedIds[postId] ?? target.bookmarkedByMe);
+    const nextSelected = !alreadySaved;
+    const chId = target.channelId || activeChannelId;
+
+    if (client && chId) {
+      try {
+        const res = await client.cmch.setBookmark(chId, {
+          articleId: postId,
+          requestId: createRequestId("bmk"),
+          selected: nextSelected,
+        });
+        setBookmarkedIds((prev) => ({ ...prev, [postId]: res.selected }));
+        setPosts((prev) =>
+          prev.map((p) => (p.id === postId ? { ...p, bookmarkedByMe: res.selected } : p)),
+        );
+        setToast(res.selected ? "已收藏该帖子" : "已取消收藏");
+        return;
+      } catch (err) {
+        setToast(err instanceof Error ? `收藏失败：${err.message}` : "收藏操作失败");
+        return;
+      }
+    }
+
+    setBookmarkedIds((prev) => ({ ...prev, [postId]: nextSelected }));
+    setPosts((prev) =>
+      prev.map((p) => (p.id === postId ? { ...p, bookmarkedByMe: nextSelected } : p)),
+    );
+    setToast(nextSelected ? "已收藏该帖子" : "已取消收藏");
+  }
+
   async function submitReply() {
-    if (!activePost || activePost.locked) return;
+    if (!activePost || activePost.locked || replying) return;
     const text = replyText.trim();
     if (!text) return;
     const chId = activePost.channelId || activeChannelId;
     let commentId = `c_${Date.now()}`;
-    if (client && chId) {
-      try {
+    setReplying(true);
+    try {
+      if (client && chId) {
         const created = await client.cmch.createComment(chId, {
           articleId: activePost.id,
           requestId: createRequestId("cmt"),
           body: text,
         });
         commentId = created.commentId;
-      } catch (err) {
-        setToast(err instanceof Error ? `评论失败：${err.message}` : "发布评论失败");
-        return;
       }
+      const myName = user?.nickname || profile.name || "我";
+      setPosts((prev) =>
+        prev.map((p) =>
+          p.id === activePost.id
+            ? {
+                ...p,
+                commentCount: Math.max(p.commentCount ?? 0, p.comments.length) + 1,
+                comments: [
+                  ...p.comments,
+                  {
+                    id: commentId,
+                    author: myName,
+                    authorId: user?.userId,
+                    time: "刚刚",
+                    text,
+                  },
+                ],
+              }
+            : p,
+        ),
+      );
+      setReplyText("");
+      setToast("评论已发布");
+    } catch (err) {
+      setToast(err instanceof Error ? `评论失败：${err.message}` : "发布评论失败");
+    } finally {
+      setReplying(false);
     }
-    setPosts((prev) =>
-      prev.map((p) =>
-        p.id === activePost.id
-          ? {
-              ...p,
-              comments: [
-                ...p.comments,
-                { id: commentId, author: profile.name, time: "刚刚", text },
-              ],
-            }
-          : p,
-      ),
-    );
-    setReplyText("");
-    setToast("评论已发布");
   }
 
-  async function deleteComment(postId: string, commentId: string) {
-    if (!canManagePosts) return;
+  async function deleteComment(postId: string, commentId: string, authorId?: string) {
+    const isMyComment = Boolean(user?.userId && authorId === user.userId);
+    if (!canManagePosts && !isMyComment) return;
     const target = posts.find((p) => p.id === postId);
     const chId = target?.channelId || activeChannelId;
     if (client && chId) {
       try {
-        await client.cmch.moderateDeleteComment(chId, {
-          articleId: postId,
-          commentId,
-          requestId: createRequestId("del_cmt"),
-        });
+        if (isMyComment && !canManagePosts) {
+          await client.cmch.deleteComment(chId, {
+            articleId: postId,
+            commentId,
+            requestId: createRequestId("del_cmt"),
+          });
+        } else {
+          await client.cmch.moderateDeleteComment(chId, {
+            articleId: postId,
+            commentId,
+            requestId: createRequestId("del_cmt"),
+          });
+        }
       } catch (err) {
         setToast(err instanceof Error ? `删评失败：${err.message}` : "删评失败");
         return;
@@ -383,7 +463,11 @@ export function ForumWorkspace({ onOpenManagePosts, onReportPost }: ForumWorkspa
     setPosts((prev) =>
       prev.map((p) =>
         p.id === postId
-          ? { ...p, comments: p.comments.filter((c) => c.id !== commentId) }
+          ? {
+              ...p,
+              commentCount: Math.max(0, (p.commentCount ?? p.comments.length) - 1),
+              comments: p.comments.filter((c) => c.id !== commentId),
+            }
           : p,
       ),
     );
@@ -586,55 +670,86 @@ export function ForumWorkspace({ onOpenManagePosts, onReportPost }: ForumWorkspa
             </div>
           )}
 
-          <div className="mt-5 whitespace-pre-wrap text-[14px] leading-7 text-[var(--e-text)]">
-            {activePost.body}
-          </div>
+          {detailLoading && !activePost.body ? (
+            <div className="mt-5 space-y-2.5">
+              <div className="h-4 w-full animate-pulse rounded bg-[var(--e-subtle)]" />
+              <div className="h-4 w-5/6 animate-pulse rounded bg-[var(--e-subtle)]" />
+              <div className="h-40 w-72 animate-pulse rounded-[12px] bg-[var(--e-subtle)]" />
+            </div>
+          ) : (
+            <ArticleBodyRenderer body={activePost.body} />
+          )}
 
-          <div className="mt-6 flex items-center gap-3 border-t border-[var(--e-border-subtle)] pt-4">
-            <Button
-              variant={likedIds[activePost.id] ? "soft" : "ghost"}
-              size="sm"
-              onClick={() => toggleLike(activePost.id)}
-            >
-              <Heart className="h-3.5 w-3.5" />
-              赞同 {activePost.likes}
-            </Button>
+          <div className="mt-6 flex flex-wrap items-center gap-2.5 border-t border-[var(--e-border-subtle)] pt-4">
+            {(() => {
+              const isLiked = Boolean(likedIds[activePost.id] ?? activePost.reactedByMe);
+              const isBookmarked = Boolean(bookmarkedIds[activePost.id] ?? activePost.bookmarkedByMe);
+              return (
+                <>
+                  <Button
+                    variant={isLiked ? "soft" : "ghost"}
+                    size="sm"
+                    onClick={() => void toggleLike(activePost.id)}
+                  >
+                    <Heart
+                      className={`h-3.5 w-3.5 ${isLiked ? "fill-current text-[var(--e-accent)]" : ""}`}
+                    />
+                    <span>{isLiked ? "已赞同" : "赞同"} {activePost.likes}</span>
+                  </Button>
+                  <Button
+                    variant={isBookmarked ? "soft" : "ghost"}
+                    size="sm"
+                    onClick={() => void toggleBookmark(activePost.id)}
+                  >
+                    <Bookmark
+                      className={`h-3.5 w-3.5 ${isBookmarked ? "fill-current text-[var(--e-accent)]" : ""}`}
+                    />
+                    <span>{isBookmarked ? "已收藏" : "收藏"}</span>
+                  </Button>
+                </>
+              );
+            })()}
             <span className="inline-flex items-center gap-1.5 text-[12.5px] text-[var(--e-text-3)]">
               <MessageSquare className="h-3.5 w-3.5" />
-              {activePost.comments.length} 条评论
+              {Math.max(activePost.commentCount ?? 0, activePost.comments.length)} 条评论
             </span>
           </div>
         </article>
 
         <section className="mt-4 rounded-[16px] border border-[var(--e-border)] bg-[var(--e-surface-solid)] p-5 shadow-[var(--e-shadow)]">
           <h2 className="mb-3 text-[13.5px] font-semibold text-[var(--e-text)]">
-            讨论与补充（{activePost.comments.length}）
+            讨论与补充（{Math.max(activePost.commentCount ?? 0, activePost.comments.length)}）
           </h2>
 
-          {activePost.comments.length === 0 ? (
+          {detailLoading && activePost.comments.length === 0 ? (
+            <div className="space-y-3 py-3">
+              <div className="h-12 w-full animate-pulse rounded-[10px] bg-[var(--e-subtle)]" />
+              <div className="h-12 w-4/5 animate-pulse rounded-[10px] bg-[var(--e-subtle)]" />
+            </div>
+          ) : activePost.comments.length === 0 ? (
             <p className="py-4 text-center text-[12.5px] text-[var(--e-text-3)]">
-              还没有评论，来补充你的实操经验吧。
+              还没有评论，来补充你的想法吧。
             </p>
           ) : (
             <div className="divide-y divide-[var(--e-border-subtle)]">
               {activePost.comments.map((comment) => (
                 <div key={comment.id} className="flex items-start justify-between gap-3 py-3">
-                  <div>
+                  <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2 text-[12px]">
                       <span className="font-semibold text-[var(--e-text)]">{comment.author}</span>
                       <span className="text-[var(--e-text-3)]">{comment.time}</span>
                     </div>
-                    <p className="mt-1 text-[13.5px] leading-relaxed text-[var(--e-text-2)]">
+                    <p className="mt-1 whitespace-pre-wrap text-[13.5px] leading-relaxed text-[var(--e-text-2)]">
                       {comment.text}
                     </p>
                   </div>
-                  {canManagePosts && (
+                  {(canManagePosts || (user?.userId && comment.authorId === user.userId)) && (
                     <Button
                       variant="ghost"
                       size="sm"
-                      onClick={() => deleteComment(activePost.id, comment.id)}
+                      onClick={() => void deleteComment(activePost.id, comment.id, comment.authorId)}
                     >
-                      删评
+                      删除
                     </Button>
                   )}
                 </div>
@@ -866,14 +981,29 @@ export function ForumWorkspace({ onOpenManagePosts, onReportPost }: ForumWorkspa
                     )}
                   </div>
 
-                  <div className="flex shrink-0 items-center gap-3.5 pt-1 text-[12px] text-[var(--e-text-3)]">
-                    <span className="inline-flex items-center gap-1">
-                      <Heart className="h-3.5 w-3.5" />
-                      {post.likes}
-                    </span>
+                  <div className="flex shrink-0 items-center gap-3 pt-1 text-[12px] text-[var(--e-text-3)]">
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        void toggleLike(post.id);
+                      }}
+                      className={`inline-flex cursor-pointer items-center gap-1 rounded-full px-2 py-0.5 transition hover:bg-[var(--e-hover)] ${
+                        (likedIds[post.id] ?? post.reactedByMe)
+                          ? "font-medium text-[var(--e-accent)]"
+                          : ""
+                      }`}
+                    >
+                      <Heart
+                        className={`h-3.5 w-3.5 ${
+                          (likedIds[post.id] ?? post.reactedByMe) ? "fill-current" : ""
+                        }`}
+                      />
+                      <span>{post.likes}</span>
+                    </button>
                     <span className="inline-flex items-center gap-1">
                       <MessageSquare className="h-3.5 w-3.5" />
-                      {post.comments.length}
+                      {Math.max(post.commentCount ?? 0, post.comments.length)}
                     </span>
                   </div>
                 </div>
@@ -952,18 +1082,53 @@ export function ForumWorkspace({ onOpenManagePosts, onReportPost }: ForumWorkspa
             />
           </label>
 
-          <label className="block">
-            <span className="mb-1.5 block text-[12px] font-medium text-[var(--e-text-2)]">
-              正文内容
-            </span>
+          <div className="block">
+            <div className="mb-1.5 flex items-center justify-between gap-2">
+              <span className="text-[12px] font-medium text-[var(--e-text-2)]">
+                正文内容（支持 Markdown 标题、加粗与图片）
+              </span>
+              <button
+                type="button"
+                onClick={() => setImageBarOpen((v) => !v)}
+                className="inline-flex cursor-pointer items-center gap-1 rounded-[7px] px-2 py-0.5 text-[11.5px] font-medium text-[var(--e-accent)] transition hover:bg-[var(--e-active)]"
+              >
+                <ImageIcon className="h-3.5 w-3.5" />
+                <span>插入图片</span>
+              </button>
+            </div>
+            {imageBarOpen && (
+              <div className="mb-2 flex items-center gap-2 rounded-[9px] border border-[var(--e-border)] bg-[var(--e-surface)] p-1.5 pl-2.5">
+                <input
+                  value={imageUrlInput}
+                  onChange={(e) => setImageUrlInput(e.target.value)}
+                  placeholder="粘贴图片链接（https://...）"
+                  className="min-w-0 flex-1 bg-transparent text-[12.5px] text-[var(--e-text)] outline-none"
+                />
+                <Button
+                  size="sm"
+                  variant="soft"
+                  onClick={() => {
+                    const url = imageUrlInput.trim();
+                    if (!url) return;
+                    setDraftBody((prev) =>
+                      prev.trim() ? `${prev.trim()}\n\n![图片](${url})\n` : `![图片](${url})\n`,
+                    );
+                    setImageUrlInput("");
+                    setImageBarOpen(false);
+                  }}
+                >
+                  插入
+                </Button>
+              </div>
+            )}
             <textarea
               value={draftBody}
               onChange={(e) => setDraftBody(e.target.value)}
               rows={6}
-              placeholder="写下你的核心方法、关键步骤或踩坑总结…"
+              placeholder="写下你的核心方法、关键步骤或粘贴图片链接…"
               className="w-full rounded-[9px] border border-[var(--e-border)] bg-[var(--e-surface-soft)] p-3 text-[13.5px] leading-relaxed text-[var(--e-text)] outline-none focus:border-[var(--e-accent)]"
             />
-          </label>
+          </div>
 
           <div className="flex items-center justify-between gap-3 rounded-[10px] border border-[var(--e-border)] bg-[var(--e-surface-soft)] px-3.5 py-2.5">
             <div>
