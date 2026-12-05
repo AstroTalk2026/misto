@@ -167,6 +167,8 @@ export const channelMessagesAtom = atom<ChannelMessage[]>([]);
 
 export const forumPostsAtom = atom<ForumPost[]>([]);
 export const activeForumChannelIdAtom = atom<string>("all");
+export const activeForumPostIdAtom = atom<string | null>(null);
+export const forumReturnTabAtom = atom<"channel" | null>(null);
 export const cosmosMembersAtom = atom<CosmosMember[]>([]);
 export const dmPeersAtom = atom<DmPeer[]>([]);
 export const activeDmPeerIdAtom = atom<string | null>(null);

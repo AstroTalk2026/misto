@@ -7,10 +7,12 @@ import {
   ChevronRight,
   FileText,
   Hash,
+  Heart,
   Image as ImageIcon,
   Lock,
   MessageSquare,
   Mic,
+  Pin,
   Search,
   Sparkles,
   UserPlus,
@@ -22,11 +24,14 @@ import {
   activeCosmosKeyAtom,
   activeDmPeerIdAtom,
   activeForumChannelIdAtom,
+  activeForumPostIdAtom,
   channelGroupsAtom,
   channelMessagesAtom,
   channelsAtom,
   cosmosMembersAtom,
   dmPeersAtom,
+  forumPostsAtom,
+  forumReturnTabAtom,
   personaAtom,
   profileInfoAtom,
   rolesAtom,
@@ -62,6 +67,7 @@ export function ChannelWorkspace({
   const [activeId, setActiveId] = useAtom(activeChannelIdAtom);
   const [activeCosmosKey] = useAtom(activeCosmosKeyAtom);
   const [messages, setMessages] = useAtom(channelMessagesAtom);
+  const [forumPosts] = useAtom(forumPostsAtom);
   const [members] = useAtom(cosmosMembersAtom);
   const [roles] = useAtom(rolesAtom);
   const [persona] = useAtom(personaAtom);
@@ -70,6 +76,8 @@ export function ChannelWorkspace({
   const setDrawer = useSetAtom(drawerAtom);
   const setSpaceTab = useSetAtom(activeSpaceTabAtom);
   const setActiveForumChannelId = useSetAtom(activeForumChannelIdAtom);
+  const setActiveForumPostId = useSetAtom(activeForumPostIdAtom);
+  const setForumReturnTab = useSetAtom(forumReturnTabAtom);
   const setDmPeers = useSetAtom(dmPeersAtom);
   const setActiveDmPeerId = useSetAtom(activeDmPeerIdAtom);
   const setToast = useSetAtom(toastAtom);
@@ -78,7 +86,8 @@ export function ChannelWorkspace({
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const [draft, setDraft] = useState("");
   const [replyTarget, setReplyTarget] = useState<string | null>(null);
-  const [memberRailOpen, setMemberRailOpen] = useState(true);
+  const [rightRail, setRightRail] = useState<"members" | "posts" | null>("members");
+  const [dismissedPostStrip, setDismissedPostStrip] = useState<Record<string, boolean>>({});
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [previewMember, setPreviewMember] = useState<CosmosMember | null>(null);
@@ -363,8 +372,6 @@ export function ChannelWorkspace({
                           <span className="opacity-70 shrink-0">
                             {ch.channelType === "voice" ? (
                               <Mic size={13} />
-                            ) : ch.articleEnabled ? (
-                              <FileText size={13} />
                             ) : ch.isPrivate ? (
                               <Lock size={13} />
                             ) : (
@@ -376,11 +383,6 @@ export function ChannelWorkspace({
                             <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[var(--e-success-soft)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--e-success)]">
                               <span className="h-1.5 w-1.5 rounded-full bg-[var(--e-online)]" />
                               通话中
-                            </span>
-                          )}
-                          {ch.articleEnabled && (
-                            <span className="shrink-0 rounded-full bg-[var(--e-active)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--e-accent)]">
-                              帖子{ch.articleCount ? ` ${ch.articleCount}` : ""}
                             </span>
                           )}
                           {ch.speakMode === "admin_only" && (
@@ -458,19 +460,6 @@ export function ChannelWorkspace({
             )}
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
-            {activeChannel?.articleEnabled && (
-              <Button
-                size="sm"
-                variant="soft"
-                onClick={() => {
-                  setActiveForumChannelId(activeChannel.id);
-                  setSpaceTab("forum");
-                }}
-              >
-                <FileText size={12} />
-                <span>频道帖 ({activeChannel.articleCount ?? 0})</span>
-              </Button>
-            )}
             <Button size="sm" variant="glass" onClick={() => setSearchOpen(true)}>
               <Search size={12} />
               <span>搜索</span>
@@ -491,16 +480,89 @@ export function ChannelWorkspace({
                 <span>{canModPosts ? "聊天转干货" : "AI 总结"}</span>
               </Button>
             )}
+            {(activeChannel?.articleEnabled ||
+              forumPosts.some((p) => p.channelId === activeChannel?.id)) && (
+              <Button
+                size="sm"
+                variant={rightRail === "posts" ? "soft" : "glass"}
+                onClick={() => setRightRail((v) => (v === "posts" ? null : "posts"))}
+              >
+                <FileText size={12} />
+                <span>
+                  帖子
+                  {(() => {
+                    const cnt = forumPosts.filter((p) => p.channelId === activeChannel?.id).length;
+                    return cnt > 0 ? ` ${cnt}` : "";
+                  })()}
+                </span>
+              </Button>
+            )}
             <Button
               size="sm"
-              variant="glass"
-              onClick={() => setMemberRailOpen((v) => !v)}
+              variant={rightRail === "members" ? "soft" : "glass"}
+              onClick={() => setRightRail((v) => (v === "members" ? null : "members"))}
             >
               <Users size={12} />
               <span>成员</span>
             </Button>
           </div>
         </div>
+
+        {/* 会话内一行可折叠「本频道帖子速览条」（Slack Canvas / 飞书置顶文档风格） */}
+        {(() => {
+          const chId = activeChannel?.id;
+          if (!chId || dismissedPostStrip[chId]) return null;
+          const chPosts = forumPosts
+            .filter((p) => p.channelId === chId)
+            .slice()
+            .sort((a, b) => Number(b.pinned) - Number(a.pinned));
+          if (chPosts.length === 0) return null;
+          const topPosts = chPosts.slice(0, 2);
+          return (
+            <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--e-border)] bg-[var(--e-surface-soft)]/75 px-5 py-2 text-[12px]">
+              <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden">
+                <FileText className="h-3.5 w-3.5 shrink-0 text-[var(--e-accent)]" />
+                <div className="flex min-w-0 items-center gap-1.5 overflow-hidden">
+                  {topPosts.map((post) => (
+                    <button
+                      key={post.id}
+                      type="button"
+                      onClick={() => {
+                        setActiveForumChannelId(chId);
+                        setActiveForumPostId(post.id);
+                        setForumReturnTab("channel");
+                        setSpaceTab("forum");
+                      }}
+                      className="inline-flex max-w-[260px] cursor-pointer items-center gap-1 truncate rounded-full border border-[var(--e-border)] bg-[var(--e-surface)] px-2.5 py-0.5 text-[11.5px] font-medium text-[var(--e-ink)] transition hover:border-[var(--e-accent)]/50 hover:text-[var(--e-accent)]"
+                    >
+                      {post.pinned && <Pin className="h-2.5 w-2.5 shrink-0 text-[var(--e-accent)]" />}
+                      <span className="truncate">{post.title}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="flex shrink-0 items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setRightRail("posts")}
+                  className="cursor-pointer text-[11.5px] font-medium text-[var(--e-accent)] hover:underline"
+                >
+                  全部 {chPosts.length} 篇
+                </button>
+                <button
+                  type="button"
+                  aria-label="收起本频道帖子提示条"
+                  onClick={() =>
+                    setDismissedPostStrip((prev) => ({ ...prev, [chId]: true }))
+                  }
+                  className="cursor-pointer text-[var(--e-muted)] hover:text-[var(--e-ink)]"
+                >
+                  <X size={13} />
+                </button>
+              </div>
+            </div>
+          );
+        })()}
 
         {/* 消息流 */}
         <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4">
@@ -716,14 +778,14 @@ export function ChannelWorkspace({
         </div>
       </div>
 
-      {/* 可折叠在线成员栏 */}
-      {memberRailOpen && (
+      {/* 可折叠右侧栏：在线成员 / 本频道帖子列表 */}
+      {rightRail === "members" && (
         <aside className="hidden xl:flex w-[208px] 2xl:w-[232px] shrink-0 rounded-[20px] bg-[var(--e-glass)] backdrop-blur-xl border border-[var(--e-border)] p-4 flex-col gap-3 overflow-y-auto text-xs">
           <div className="font-semibold flex items-center justify-between text-[var(--e-muted)]">
             <span>在线成员 · {members.length}</span>
             <button
               type="button"
-              onClick={() => setMemberRailOpen(false)}
+              onClick={() => setRightRail(null)}
               className="cursor-pointer hover:text-[var(--e-ink)]"
             >
               <X size={14} />
@@ -755,6 +817,125 @@ export function ChannelWorkspace({
               </button>
             ))}
           </div>
+        </aside>
+      )}
+
+      {rightRail === "posts" && activeChannel && (
+        <aside className="hidden md:flex w-[264px] 2xl:w-[296px] shrink-0 rounded-[20px] bg-[var(--e-glass)] backdrop-blur-xl border border-[var(--e-border)] p-4 flex-col gap-3 overflow-y-auto text-xs">
+          {(() => {
+            const chPosts = forumPosts
+              .filter((p) => p.channelId === activeChannel.id)
+              .slice()
+              .sort((a, b) => Number(b.pinned) - Number(a.pinned));
+            return (
+              <>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-[var(--e-ink)]">
+                    本频道帖子 · {chPosts.length}
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveForumChannelId(activeChannel.id);
+                        setActiveForumPostId(null);
+                        setForumReturnTab("channel");
+                        setSpaceTab("forum");
+                      }}
+                      className="cursor-pointer text-[11px] font-medium text-[var(--e-accent)] hover:underline"
+                    >
+                      去干货页
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setRightRail(null)}
+                      className="cursor-pointer text-[var(--e-muted)] hover:text-[var(--e-ink)]"
+                    >
+                      <X size={14} />
+                    </button>
+                  </div>
+                </div>
+
+                {chPosts.length === 0 ? (
+                  <div className="rounded-[12px] border border-dashed border-[var(--e-border)] bg-[var(--e-surface-soft)]/60 px-3 py-8 text-center">
+                    <p className="text-[12px] text-[var(--e-muted)]">本频道还没有发布帖子</p>
+                    <Button
+                      variant="soft"
+                      size="sm"
+                      className="mt-2.5"
+                      onClick={() => {
+                        setActiveForumChannelId(activeChannel.id);
+                        setActiveForumPostId(null);
+                        setForumReturnTab("channel");
+                        setSpaceTab("forum");
+                      }}
+                    >
+                      前往发布第一篇
+                    </Button>
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    {chPosts.map((post) => (
+                      <button
+                        key={post.id}
+                        type="button"
+                        onClick={() => {
+                          setActiveForumChannelId(activeChannel.id);
+                          setActiveForumPostId(post.id);
+                          setForumReturnTab("channel");
+                          setSpaceTab("forum");
+                        }}
+                        className="w-full cursor-pointer rounded-[12px] border border-[var(--e-border)] bg-[var(--e-surface)] p-3 text-left transition hover:border-[var(--e-accent)]/40 hover:shadow-sm"
+                      >
+                        <div className="mb-1 flex flex-wrap items-center gap-1 text-[10px] font-semibold">
+                          {post.pinned && (
+                            <span className="rounded bg-[var(--e-accent-soft)] px-1.5 py-0.5 text-[var(--e-accent)]">
+                              置顶
+                            </span>
+                          )}
+                          {post.essence && (
+                            <span className="rounded bg-[var(--e-ai-soft)] px-1.5 py-0.5 text-[var(--e-ai)]">
+                              精华
+                            </span>
+                          )}
+                          {post.previewApproved ? (
+                            <span className="rounded bg-[var(--e-success-soft)] px-1.5 py-0.5 text-[var(--e-success)]">
+                              已过审
+                            </span>
+                          ) : post.previewable ? (
+                            <span className="rounded bg-[rgba(217,119,6,0.12)] px-1.5 py-0.5 text-[#b45309]">
+                              待审核
+                            </span>
+                          ) : null}
+                        </div>
+                        <div className="line-clamp-2 text-[12.5px] font-semibold leading-snug text-[var(--e-ink)]">
+                          {post.title}
+                        </div>
+                        {post.aiSummary && (
+                          <p className="mt-1 line-clamp-2 text-[11px] leading-relaxed text-[var(--e-muted)]">
+                            {post.aiSummary}
+                          </p>
+                        )}
+                        <div className="mt-2 flex items-center justify-between text-[10.5px] text-[var(--e-muted)]">
+                          <span className="truncate">{post.author} · {post.time}</span>
+                          <span className="flex shrink-0 items-center gap-2 tabular-nums">
+                            <span className="inline-flex items-center gap-0.5">
+                              <Heart className="h-3 w-3" />
+                              {post.likes}
+                            </span>
+                            <span className="inline-flex items-center gap-0.5">
+                              <MessageSquare className="h-3 w-3" />
+                              {post.commentCount ?? post.comments.length}
+                            </span>
+                          </span>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </>
+            );
+          })()}
         </aside>
       )}
 

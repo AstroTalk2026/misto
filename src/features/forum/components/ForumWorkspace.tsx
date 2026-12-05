@@ -1,6 +1,6 @@
 "use client";
 /** 干货区工作台：高密度列表、帖子详情、发帖弹窗与管理员治理操作。 */
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import {
   CheckCircle2,
@@ -27,11 +27,14 @@ import { hasPermission } from "@/features/cosmos/permissions";
 import { useMistoSdk } from "@/adapters/sdk/MistoSdkProvider";
 import { createRequestId } from "@/adapters/sdk/mistoBridge";
 import { formatShortTime, resolveUserNames } from "@/adapters/sdk/mistoSdkSync";
+import { activeSpaceTabAtom } from "@/shared/state/appAtoms";
 import {
   activeChannelIdAtom,
   activeForumChannelIdAtom,
+  activeForumPostIdAtom,
   channelsAtom,
   forumPostsAtom,
+  forumReturnTabAtom,
   personaAtom,
   profileInfoAtom,
   rolesAtom,
@@ -51,6 +54,9 @@ export function ForumWorkspace({ onOpenManagePosts, onReportPost }: ForumWorkspa
   const activeChannelId = useAtomValue(activeChannelIdAtom);
   const channels = useAtomValue(channelsAtom);
   const [selectedChannelId, setSelectedChannelId] = useAtom(activeForumChannelIdAtom);
+  const [activePostId, setActivePostId] = useAtom(activeForumPostIdAtom);
+  const [forumReturnTab, setForumReturnTab] = useAtom(forumReturnTabAtom);
+  const setSpaceTab = useSetAtom(activeSpaceTabAtom);
   const [posts, setPosts] = useAtom(forumPostsAtom);
   const persona = useAtomValue(personaAtom);
   const roles = useAtomValue(rolesAtom);
@@ -58,7 +64,6 @@ export function ForumWorkspace({ onOpenManagePosts, onReportPost }: ForumWorkspa
   const setToast = useSetAtom(toastAtom);
 
   const [filter, setFilter] = useState<ForumFilter>("all");
-  const [activePostId, setActivePostId] = useState<string | null>(null);
   const [replyText, setReplyText] = useState("");
   const [likedIds, setLikedIds] = useState<Record<string, boolean>>({});
   const [publishOpen, setPublishOpen] = useState(false);
@@ -107,52 +112,65 @@ export function ForumWorkspace({ onOpenManagePosts, onReportPost }: ForumWorkspa
     .slice()
     .sort((a, b) => Number(b.pinned) - Number(a.pinned));
 
-  async function openPostDetail(post: ForumPost) {
-    setActivePostId(post.id);
-    const chId = post.channelId || activeChannelId;
-    if (!client || !chId) return;
-    try {
-      const [detail, commentsPage] = await Promise.all([
-        client.cmch.getArticle(chId, post.id),
-        client.cmch.listComments(chId, { articleId: post.id, limit: 50 }),
-      ]);
-      const commentItems = commentsPage.items ?? [];
-      const nameMap = await resolveUserNames(client, [
-        detail.authorId,
-        ...commentItems.map((c) => c.authorId),
-      ]);
-      setPosts((prev) =>
-        prev.map((p) =>
-          p.id === post.id
-            ? {
-                ...p,
-                author: nameMap.get(detail.authorId) || p.author,
-                body: detail.body || p.body,
-                version: detail.version,
-                contentVersion: detail.contentVersion,
-                pinned: Boolean(detail.pinned),
-                essence: Boolean(detail.featured),
-                locked: Boolean(detail.moderatorClosed || detail.authorClosed),
-                previewable: Boolean(detail.previewable),
-                previewApproved: Boolean(detail.previewApproved),
-                likes: detail.reactionCount ?? p.likes,
-                commentCount: detail.commentCount ?? commentItems.length,
-                reactedByMe: Boolean(detail.reactedByMe),
-                comments: commentItems.map((c) => ({
-                  id: c.commentId,
-                  author: nameMap.get(c.authorId) || c.authorId,
-                  authorId: c.authorId,
-                  time: formatShortTime(c.createdAt),
-                  text: c.body,
-                })),
-              }
-            : p,
-        ),
-      );
-    } catch {
-      /* 详情拉取失败时保留当前卡片摘要 */
+  const openPostDetail = useCallback(
+    async (post: ForumPost) => {
+      setActivePostId(post.id);
+      const chId = post.channelId || activeChannelId;
+      if (!client || !chId) return;
+      try {
+        const [detail, commentsPage] = await Promise.all([
+          client.cmch.getArticle(chId, post.id),
+          client.cmch.listComments(chId, { articleId: post.id, limit: 50 }),
+        ]);
+        const commentItems = commentsPage.items ?? [];
+        const nameMap = await resolveUserNames(client, [
+          detail.authorId,
+          ...commentItems.map((c) => c.authorId),
+        ]);
+        setPosts((prev) =>
+          prev.map((p) =>
+            p.id === post.id
+              ? {
+                  ...p,
+                  author: nameMap.get(detail.authorId) || p.author,
+                  body: detail.body || p.body,
+                  version: detail.version,
+                  contentVersion: detail.contentVersion,
+                  pinned: Boolean(detail.pinned),
+                  essence: Boolean(detail.featured),
+                  locked: Boolean(detail.moderatorClosed || detail.authorClosed),
+                  previewable: Boolean(detail.previewable),
+                  previewApproved: Boolean(detail.previewApproved),
+                  likes: detail.reactionCount ?? p.likes,
+                  commentCount: detail.commentCount ?? commentItems.length,
+                  reactedByMe: Boolean(detail.reactedByMe),
+                  comments: commentItems.map((c) => ({
+                    id: c.commentId,
+                    author: nameMap.get(c.authorId) || c.authorId,
+                    authorId: c.authorId,
+                    time: formatShortTime(c.createdAt),
+                    text: c.body,
+                  })),
+                }
+              : p,
+          ),
+        );
+      } catch {
+        /* 详情拉取失败时保留当前卡片摘要 */
+      }
+    },
+    [activeChannelId, client, setActivePostId, setPosts],
+  );
+
+  // 从频道会话直接点击帖子跳入时，自动拉取完整正文与评论
+  useEffect(() => {
+    if (!activePostId) return;
+    const matched = posts.find((p) => p.id === activePostId);
+    if (matched) {
+      void openPostDetail(matched);
     }
-  }
+    // 仅在切换到新的帖子 ID 时触发一次详情拉取
+  }, [activePostId]);
 
   async function togglePreviewApproval(post: ForumPost) {
     if (!canManagePosts) return;
@@ -455,9 +473,19 @@ export function ForumWorkspace({ onOpenManagePosts, onReportPost }: ForumWorkspa
     return (
       <section className="mx-auto w-full max-w-[960px] px-5 py-7">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-          <Button variant="ghost" size="sm" onClick={() => setActivePostId(null)}>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              setActivePostId(null);
+              if (forumReturnTab === "channel") {
+                setForumReturnTab(null);
+                setSpaceTab("channel");
+              }
+            }}
+          >
             <ChevronLeft className="h-4 w-4" />
-            返回干货列表
+            {forumReturnTab === "channel" ? "返回频道" : "返回干货列表"}
           </Button>
           <div className="flex flex-wrap items-center gap-1.5">
             {canManagePosts && (
