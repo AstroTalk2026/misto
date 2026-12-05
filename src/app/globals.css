@@ -153,13 +153,44 @@ select {
   }
 }
 
+@keyframes misto-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes misto-drift {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(14px, -10px, 0) scale(1.04);
+  }
+}
+
 .misto-orb {
   background: var(--e-ai-grad);
   animation: misto-breathe 3.8s ease-in-out infinite;
 }
 
+.misto-enter {
+  animation: misto-fade-up 0.42s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.misto-drift {
+  animation: misto-drift 18s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .misto-orb {
+  .misto-orb,
+  .misto-enter,
+  .misto-drift {
     animation: none;
   }
 }

@@ -20,14 +20,12 @@ import {
 import {
   activeChannelIdAtom,
   activeCosmosKeyAtom,
-  activeDmPeerIdAtom,
   activeForumChannelIdAtom,
   activeForumPostIdAtom,
   channelGroupsAtom,
   channelsAtom,
   cosmosListAtom,
   cosmosMembersAtom,
-  dmPeersAtom,
   forumPostsAtom,
   forumReturnTabAtom,
   joinRequestsAtom,
@@ -37,7 +35,7 @@ import {
 } from "../model/mistoStore";
 import { canAccessChannel, hasPermission } from "../permissions";
 import type { ManageTab } from "./CosmosManageModal";
-import { activeSpaceTabAtom, drawerAtom } from "@/shared/state/appAtoms";
+import { activeSpaceTabAtom } from "@/shared/state/appAtoms";
 import { useI18n } from "@/shared/i18n";
 import { Button } from "@/shared/ui/Button";
 import { MistoAvatar } from "@/shared/ui/MistoAvatar";
@@ -59,18 +57,15 @@ export function CosmosBriefView({ onOpenInvite, onOpenManage }: CosmosBriefViewP
   const channels = useAtomValue(channelsAtom);
   const posts = useAtomValue(forumPostsAtom);
   const members = useAtomValue(cosmosMembersAtom);
-  const peers = useAtomValue(dmPeersAtom);
   const joinRequests = useAtomValue(joinRequestsAtom);
   const persona = useAtomValue(personaAtom);
   const roles = useAtomValue(rolesAtom);
 
   const setTab = useSetAtom(activeSpaceTabAtom);
-  const setDrawer = useSetAtom(drawerAtom);
   const setActiveChannelId = useSetAtom(activeChannelIdAtom);
   const setActiveForumChannelId = useSetAtom(activeForumChannelIdAtom);
   const setActiveForumPostId = useSetAtom(activeForumPostIdAtom);
   const setForumReturnTab = useSetAtom(forumReturnTabAtom);
-  const setActiveDmPeerId = useSetAtom(activeDmPeerIdAtom);
   const setToast = useSetAtom(toastAtom);
   const { joinedRoom } = useVoiceRoom();
 
@@ -99,12 +94,6 @@ export function CosmosBriefView({ onOpenInvite, onOpenManage }: CosmosBriefViewP
   const pendingReviewPostsCount = posts.filter((p) => p.previewable && !p.previewApproved).length;
   const showAdminTodo =
     (canApproveJoin && joinRequests.length > 0) || (canManagePosts && pendingReviewPostsCount > 0);
-
-  const unreadDmCount = peers.reduce((sum, p) => sum + p.unread, 0);
-  const recentPeers = peers
-    .slice()
-    .sort((a, b) => b.unread - a.unread || Number(b.pinned) - Number(a.pinned))
-    .slice(0, 3);
 
   // 优先展示有自定义头衔或管理身份的活跃成员
   const highlightedMembers = members
@@ -163,7 +152,7 @@ export function CosmosBriefView({ onOpenInvite, onOpenManage }: CosmosBriefViewP
   return (
     <section className="mx-auto w-full max-w-[1180px] space-y-5 overflow-y-auto px-5 py-6 sm:px-8">
       {/* 1. 沉浸式社群 Hero 封面卡 */}
-      <div className="overflow-hidden rounded-[22px] border border-[var(--e-border)] bg-[var(--e-glass)] backdrop-blur-xl shadow-[var(--e-shadow)]">
+      <div className="misto-enter overflow-hidden rounded-[22px] border border-[var(--e-border)] bg-[var(--e-glass)] backdrop-blur-xl shadow-[var(--e-shadow)]">
         <div
           className="relative h-28 w-full sm:h-36"
           style={{ background: current.gradient }}
@@ -507,114 +496,50 @@ export function CosmosBriefView({ onOpenInvite, onOpenManage }: CosmosBriefViewP
         </div>
       </div>
 
-      {/* 4. 底部 Bento 行：频道快速导航 + 1v1 私聊快览 */}
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
-        <article className="rounded-[20px] border border-[var(--e-border)] bg-[var(--e-glass)] p-5 backdrop-blur-xl shadow-[var(--e-shadow)]">
-          <div className="mb-3.5 flex items-center justify-between">
-            <h2 className="text-[15px] font-bold text-[var(--e-ink)]">
-              {t("brief_channel_directory")}
-            </h2>
-            <span className="text-[11.5px] text-[var(--e-muted)]">
-              {t("brief_channels_count", { count: textChannels.length })}
-            </span>
-          </div>
+      {/* 4. 底部通栏：频道快速导航（1v1 私聊已迁移至网站首页） */}
+      <article
+        className="misto-enter rounded-[20px] border border-[var(--e-border)] bg-[var(--e-glass)] p-5 backdrop-blur-xl shadow-[var(--e-shadow)]"
+        style={{ animationDelay: "90ms" }}
+      >
+        <div className="mb-3.5 flex items-center justify-between">
+          <h2 className="text-[15px] font-bold text-[var(--e-ink)]">
+            {t("brief_channel_directory")}
+          </h2>
+          <span className="text-[11.5px] text-[var(--e-muted)]">
+            {t("brief_channels_count", { count: textChannels.length })}
+          </span>
+        </div>
 
-          <div className="space-y-3">
-            {groupedSections.map((sec) => (
-              <div key={sec.id}>
-                <div className="mb-1.5 text-[11px] font-medium text-[var(--e-muted)]">
-                  {sec.name}
-                </div>
-                <div className="flex flex-wrap gap-1.5">
-                  {sec.items.map((ch) => (
-                    <button
-                      key={ch.id}
-                      type="button"
-                      onClick={() => enterTextChannel(ch.id)}
-                      className="inline-flex cursor-pointer items-center gap-1 rounded-[9px] border border-[var(--e-border)] bg-[var(--e-surface)] px-2.5 py-1.5 text-[12px] font-medium text-[var(--e-ink2)] transition hover:border-[var(--e-accent)]/50 hover:text-[var(--e-accent)]"
-                    >
-                      {ch.isPrivate ? (
-                        <Lock className="h-3 w-3 opacity-70" />
-                      ) : (
-                        <Hash className="h-3 w-3 opacity-70" />
-                      )}
-                      <span>{ch.name}</span>
-                    </button>
-                  ))}
-                </div>
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
+          {groupedSections.map((sec) => (
+            <div
+              key={sec.id}
+              className="rounded-[14px] border border-[var(--e-border)] bg-[var(--e-surface-soft)]/55 p-3.5"
+            >
+              <div className="mb-2 text-[11.5px] font-semibold text-[var(--e-muted)]">
+                {sec.name}
               </div>
-            ))}
-          </div>
-        </article>
-
-        <article className="flex flex-col justify-between rounded-[20px] border border-[var(--e-border)] bg-[var(--e-glass)] p-5 backdrop-blur-xl shadow-[var(--e-shadow)]">
-          <div>
-            <div className="mb-3 flex items-center justify-between">
-              <h2 className="text-[15px] font-bold text-[var(--e-ink)]">
-                {t("brief_dm_title")}
-              </h2>
-              <span className="text-[11.5px] font-medium text-[var(--e-accent)]">
-                {unreadDmCount > 0
-                  ? t("brief_unread_count", { count: unreadDmCount })
-                  : t("brief_all_read")}
-              </span>
-            </div>
-
-            {recentPeers.length === 0 ? (
-              <p className="py-6 text-center text-[12px] text-[var(--e-muted)]">
-                {t("drawer_no_conversations")}
-              </p>
-            ) : (
-              <div className="space-y-2">
-                {recentPeers.map((peer) => (
+              <div className="flex flex-wrap gap-1.5">
+                {sec.items.map((ch) => (
                   <button
-                    key={peer.id}
+                    key={ch.id}
                     type="button"
-                    onClick={() => {
-                      setActiveDmPeerId(peer.id);
-                      setDrawer("messages");
-                    }}
-                    className="flex w-full cursor-pointer items-center gap-2.5 rounded-[12px] border border-[var(--e-border)] bg-[var(--e-surface)] px-3 py-2 text-left transition hover:border-[var(--e-accent)]/40"
+                    onClick={() => enterTextChannel(ch.id)}
+                    className="inline-flex cursor-pointer items-center gap-1 rounded-[9px] border border-[var(--e-border)] bg-[var(--e-surface)] px-2.5 py-1.5 text-[12px] font-medium text-[var(--e-ink2)] transition hover:-translate-y-0.5 hover:border-[var(--e-accent)]/50 hover:text-[var(--e-accent)]"
                   >
-                    <MistoAvatar
-                      src={peer.avatarUrl}
-                      fallback={peer.avatar}
-                      bg={peer.color}
-                      alt={peer.name}
-                      className="h-8 w-8 shrink-0 rounded-full text-[11px]"
-                    />
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="truncate text-[12.5px] font-semibold text-[var(--e-ink)]">
-                          {peer.name}
-                        </span>
-                        <span className="shrink-0 text-[10.5px] text-[var(--e-muted)]">
-                          {peer.time}
-                        </span>
-                      </div>
-                      <p className="truncate text-[11.5px] text-[var(--e-muted)]">{peer.preview}</p>
-                    </div>
-                    {peer.unread > 0 && (
-                      <span className="inline-flex h-4 min-w-[16px] shrink-0 items-center justify-center rounded-full bg-[var(--e-accent)] px-1 text-[10px] font-semibold text-white">
-                        {peer.unread}
-                      </span>
+                    {ch.isPrivate ? (
+                      <Lock className="h-3 w-3 opacity-70" />
+                    ) : (
+                      <Hash className="h-3 w-3 opacity-70" />
                     )}
+                    <span>{ch.name}</span>
                   </button>
                 ))}
               </div>
-            )}
-          </div>
-
-          <button
-            type="button"
-            onClick={() => setDrawer("messages")}
-            className="mt-3 inline-flex cursor-pointer items-center justify-end gap-0.5 border-t border-[var(--e-border)] pt-2.5 text-[12px] font-medium text-[var(--e-accent)] hover:underline"
-          >
-            <span>{t("brief_open_dm")}</span>
-            <ChevronRight className="h-3.5 w-3.5" />
-          </button>
-        </article>
-      </div>
+            </div>
+          ))}
+        </div>
+      </article>
     </section>
   );
 }

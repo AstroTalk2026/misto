@@ -1,145 +1,237 @@
 "use client";
-/** 冷启动 0 宇宙空间：新用户专属的个人 AI 对话空间 + 创建/发现宇宙入口。 */
+/** 冷启动 0 宇宙首页（晨雾启程空间）：呼吸光球 Hero + 3 张交错入场启程卡（邀请码直达 / 创建社群 / 1v1 好友私聊）+ 真实公开社群推荐。 */
 import { useState } from "react";
-import { Compass, Plus, Send, Sparkles } from "lucide-react";
-import { featureFlags } from "@/shared/config/features";
+import { useRouter } from "next/navigation";
+import { useAtom, useSetAtom } from "jotai";
+import {
+  ArrowRight,
+  Compass,
+  Link2,
+  MessageSquare,
+  Plus,
+  Sparkles,
+  Users,
+} from "lucide-react";
+import {
+  activeCosmosKeyAtom,
+  coldStartModeAtom,
+  cosmosListAtom,
+  toastAtom,
+} from "@/features/cosmos/model/mistoStore";
+import { activeSpaceTabAtom, drawerAtom } from "@/shared/state/appAtoms";
+import { useI18n } from "@/shared/i18n";
 import { Button } from "@/shared/ui/Button";
+import { MistoAvatar } from "@/shared/ui/MistoAvatar";
+import { useMistoSdk } from "@/adapters/sdk/MistoSdkProvider";
 
 interface ColdStartSpaceProps {
   onOpenCreate: () => void;
   onOpenDiscover: () => void;
 }
 
-const STARTER_PROMPTS = [
-  "帮我起草一个「短剧拉片小宇宙」的频道结构",
-  "把我和 5 个周末搭子的约饭群迁过来怎么建最清爽？",
-  "如何写一篇高收藏的出海短剧避坑指南？",
-];
-
 export function ColdStartSpace({ onOpenCreate, onOpenDiscover }: ColdStartSpaceProps) {
-  const [prompt, setPrompt] = useState("");
-  const [messages, setMessages] = useState<{ role: "ai" | "me"; text: string }[]>([
-    {
-      role: "ai",
-      text: "你好，我是雾语。你还没有加入任何宇宙，可以先在这里和我随时聊灵感、理提纲，或者直接创建一个只属于你和朋友的小宇宙。",
-    },
-  ]);
+  const router = useRouter();
+  const { t } = useI18n();
+  const { client } = useMistoSdk();
+  const [cosmosList, setCosmosList] = useAtom(cosmosListAtom);
+  const setActiveCosmosKey = useSetAtom(activeCosmosKeyAtom);
+  const setColdStart = useSetAtom(coldStartModeAtom);
+  const setSpaceTab = useSetAtom(activeSpaceTabAtom);
+  const setDrawer = useSetAtom(drawerAtom);
+  const setToast = useSetAtom(toastAtom);
 
-  function sendPrompt(raw?: string) {
-    const text = (raw ?? prompt).trim();
-    if (!text) return;
-    setMessages((prev) => [
-      ...prev,
-      { role: "me", text },
-      {
-        role: "ai",
-        text: `已收到「${text}」。建议先建 2 个核心频道（#交流大厅 与 #干货沉淀），再根据需要添加 1 个私有核心频道；需要的话点下方「创建我的宇宙」即可 10 秒落成。`,
-      },
-    ]);
-    if (!raw) setPrompt("");
-  }
+  const [inviteCode, setInviteCode] = useState("");
+  const [joiningKey, setJoiningKey] = useState<string | null>(null);
+
+  const recommended = cosmosList.filter((c) => !c.joined).slice(0, 6);
+
+  const handleInviteSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleaned = inviteCode.trim();
+    if (!cleaned) return;
+    router.push(`/invite/?code=${encodeURIComponent(cleaned)}`);
+  };
+
+  const handleQuickJoin = async (key: string) => {
+    const target = cosmosList.find((c) => c.key === key);
+    setJoiningKey(key);
+    try {
+      if (client) {
+        await client.cmty.join({ communityId: key });
+      }
+      setCosmosList((prev) =>
+        prev.map((c) => (c.key === key ? { ...c, joined: true, members: c.members + 1 } : c)),
+      );
+      setActiveCosmosKey(key);
+      setColdStart(false);
+      setSpaceTab("brief");
+      if (target) setToast(`已加入「${target.name}」`);
+    } catch (err) {
+      setToast(err instanceof Error ? `加入失败：${err.message}` : "加入社群失败");
+    } finally {
+      setJoiningKey(null);
+    }
+  };
 
   return (
-    <section className="mx-auto flex max-w-[780px] flex-col gap-5 px-5 py-8">
-      <div className="rounded-[16px] border border-[var(--e-border)] bg-[var(--e-surface)] p-6 shadow-[var(--e-shadow)]">
-        <div className="flex items-center gap-3">
-          <span className="misto-orb inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-white">
-            <Sparkles className="h-4 w-4" />
-          </span>
-          <div>
-            <h1 className="text-[18px] font-bold tracking-tight text-[var(--e-ink)]">
-              你的个人晨雾空间
-            </h1>
-            <p className="text-[12.5px] text-[var(--e-muted)]">
-              拒绝空荡荡的冷启动广场：从这里先聊起来，或随时进入同好宇宙。
-            </p>
-          </div>
+    <section className="mx-auto flex w-full max-w-[1040px] flex-col gap-7 px-5 py-10 sm:px-8">
+      {/* 居中呼吸星尘光球 Hero */}
+      <div className="misto-enter flex flex-col items-center text-center">
+        <div className="relative mb-4 flex h-16 w-16 items-center justify-center">
+          <span className="misto-orb absolute inset-0 rounded-full opacity-95" />
+          <Sparkles className="relative h-7 w-7 text-white" />
         </div>
-
-        {featureFlags.enableAi && (
-          <>
-            <div className="mt-5 max-h-[260px] space-y-3 overflow-y-auto rounded-[12px] border border-[var(--e-border)] bg-[var(--e-bg)] p-4">
-              {messages.map((m, i) => (
-                <div
-                  key={i}
-                  className={`flex ${m.role === "me" ? "justify-end" : "justify-start"}`}
-                >
-                  <div
-                    className={`max-w-[85%] rounded-[12px] px-3.5 py-2.5 text-[13px] leading-relaxed ${
-                      m.role === "me"
-                        ? "bg-[var(--e-accent)] text-[var(--e-accent-fg)]"
-                        : "border border-[var(--e-border)] bg-[var(--e-surface)] text-[var(--e-ink)]"
-                    }`}
-                  >
-                    {m.text}
-                  </div>
-                </div>
-              ))}
-            </div>
-
-            <div className="mt-3 flex flex-wrap gap-1.5">
-              {STARTER_PROMPTS.map((item) => (
-                <button
-                  key={item}
-                  type="button"
-                  onClick={() => sendPrompt(item)}
-                  className="cursor-pointer rounded-[8px] border border-[var(--e-border)] bg-[var(--e-subtle)] px-2.5 py-1 text-[12px] text-[var(--e-ink2)] transition hover:border-[var(--e-accent)] hover:text-[var(--e-ink)]"
-                >
-                  {item}
-                </button>
-              ))}
-            </div>
-
-            <div className="mt-3 flex items-center gap-2">
-              <input
-                value={prompt}
-                onChange={(e) => setPrompt(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") {
-                    e.preventDefault();
-                    sendPrompt();
-                  }
-                }}
-                placeholder="问雾语任何事…"
-                className="h-10 flex-1 rounded-[9px] border border-[var(--e-border)] bg-[var(--e-bg)] px-3.5 text-[13px] text-[var(--e-ink)] outline-none focus:border-[var(--e-accent)]"
-              />
-              <Button variant="primary" size="md" onClick={() => sendPrompt()}>
-                <Send className="h-3.5 w-3.5" />
-                发送
-              </Button>
-            </div>
-          </>
-        )}
+        <h1 className="text-[26px] font-bold tracking-tight text-[var(--e-ink)] sm:text-[30px]">
+          {t("cold_welcome_title")}
+        </h1>
+        <p className="mt-2 max-w-[540px] text-[13.5px] leading-relaxed text-[var(--e-muted)]">
+          {t("cold_welcome_subtitle")}
+        </p>
       </div>
 
-      <div className="grid gap-3.5 sm:grid-cols-2">
+      {/* 3 张交错入场启程卡片 */}
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+        {/* 卡片 1：凭邀请码直达 */}
+        <div
+          className="misto-enter flex flex-col justify-between rounded-[20px] border border-[var(--e-border)] bg-[var(--e-glass)] p-5 backdrop-blur-xl shadow-[var(--e-shadow)] transition hover:border-[var(--e-accent)]/40"
+          style={{ animationDelay: "50ms" }}
+        >
+          <div>
+            <span className="mb-3 inline-flex h-10 w-10 items-center justify-center rounded-[12px] bg-[var(--e-active)] text-[var(--e-accent)]">
+              <Link2 className="h-5 w-5" />
+            </span>
+            <h2 className="text-[15.5px] font-bold text-[var(--e-ink)]">
+              {t("cold_card_invite_title")}
+            </h2>
+            <p className="mt-1 text-[12.5px] leading-relaxed text-[var(--e-muted)]">
+              {t("cold_card_invite_desc")}
+            </p>
+          </div>
+          <form onSubmit={handleInviteSubmit} className="mt-4 flex items-center gap-1.5">
+            <input
+              value={inviteCode}
+              onChange={(e) => setInviteCode(e.target.value)}
+              placeholder={t("hub_invite_placeholder")}
+              className="h-9 min-w-0 flex-1 rounded-[10px] border border-[var(--e-border-strong)] bg-[var(--e-surface)] px-3 text-[12.5px] text-[var(--e-ink)] outline-none focus:border-[var(--e-accent)]"
+            />
+            <Button type="submit" variant="primary" size="sm" className="h-9">
+              <ArrowRight className="h-4 w-4" />
+            </Button>
+          </form>
+        </div>
+
+        {/* 卡片 2：创建我的社群 */}
         <button
           type="button"
           onClick={onOpenCreate}
-          className="flex cursor-pointer flex-col items-start gap-2 rounded-[15px] border border-[var(--e-border)] bg-[var(--e-surface)] p-5 text-left shadow-[var(--e-shadow)] transition hover:border-[var(--e-accent)]"
+          style={{ animationDelay: "100ms" }}
+          className="misto-enter group flex cursor-pointer flex-col justify-between rounded-[20px] border border-[var(--e-border)] bg-[var(--e-glass)] p-5 text-left backdrop-blur-xl shadow-[var(--e-shadow)] transition hover:-translate-y-1 hover:border-[var(--e-accent)]/45 hover:shadow-lg"
         >
-          <span className="inline-flex h-9 w-9 items-center justify-center rounded-[10px] bg-[var(--e-active)] text-[var(--e-accent)]">
-            <Plus className="h-4 w-4" />
-          </span>
-          <div className="text-[14.5px] font-semibold text-[var(--e-ink)]">创建我的宇宙</div>
-          <p className="text-[12.5px] leading-relaxed text-[var(--e-muted)]">
-            10 秒创建 6 人搭子私密空间或公开兴趣社群，彻底取代刷屏微信群。
-          </p>
+          <div>
+            <span className="mb-3 inline-flex h-10 w-10 items-center justify-center rounded-[12px] bg-[var(--e-success-soft)] text-[var(--e-success)]">
+              <Plus className="h-5 w-5" />
+            </span>
+            <h2 className="text-[15.5px] font-bold text-[var(--e-ink)] group-hover:text-[var(--e-accent)]">
+              {t("cold_card_create_title")}
+            </h2>
+            <p className="mt-1 text-[12.5px] leading-relaxed text-[var(--e-muted)]">
+              {t("cold_card_create_desc")}
+            </p>
+          </div>
+          <div className="mt-4 inline-flex items-center gap-1 text-[12.5px] font-semibold text-[var(--e-accent)]">
+            <span>{t("switcher_create")}</span>
+            <ArrowRight className="h-3.5 w-3.5 transition group-hover:translate-x-1" />
+          </div>
         </button>
 
+        {/* 卡片 3：1 对 1 好友私聊 */}
         <button
           type="button"
-          onClick={onOpenDiscover}
-          className="flex cursor-pointer flex-col items-start gap-2 rounded-[15px] border border-[var(--e-border)] bg-[var(--e-surface)] p-5 text-left shadow-[var(--e-shadow)] transition hover:border-[var(--e-accent)]"
+          onClick={() => setDrawer("messages")}
+          style={{ animationDelay: "150ms" }}
+          className="misto-enter group flex cursor-pointer flex-col justify-between rounded-[20px] border border-[var(--e-border)] bg-[var(--e-glass)] p-5 text-left backdrop-blur-xl shadow-[var(--e-shadow)] transition hover:-translate-y-1 hover:border-[var(--e-accent)]/45 hover:shadow-lg"
         >
-          <span className="inline-flex h-9 w-9 items-center justify-center rounded-[10px] bg-[var(--e-active)] text-[var(--e-accent)]">
-            <Compass className="h-4 w-4" />
-          </span>
-          <div className="text-[14.5px] font-semibold text-[var(--e-ink)]">发现种子宇宙</div>
-          <p className="text-[12.5px] leading-relaxed text-[var(--e-muted)]">
-            按短剧、游戏、搭子分类探索已运行的精品宇宙，一键加入交流。
-          </p>
+          <div>
+            <span className="mb-3 inline-flex h-10 w-10 items-center justify-center rounded-[12px] bg-[var(--e-subtle)] text-[var(--e-ink2)]">
+              <MessageSquare className="h-5 w-5" />
+            </span>
+            <h2 className="text-[15.5px] font-bold text-[var(--e-ink)] group-hover:text-[var(--e-accent)]">
+              {t("cold_card_dm_title")}
+            </h2>
+            <p className="mt-1 text-[12.5px] leading-relaxed text-[var(--e-muted)]">
+              {t("cold_card_dm_desc")}
+            </p>
+          </div>
+          <div className="mt-4 inline-flex items-center gap-1 text-[12.5px] font-semibold text-[var(--e-accent)]">
+            <span>{t("brief_open_dm")}</span>
+            <ArrowRight className="h-3.5 w-3.5 transition group-hover:translate-x-1" />
+          </div>
         </button>
+      </div>
+
+      {/* 底部真实公开社群推荐 */}
+      <div className="misto-enter space-y-3" style={{ animationDelay: "190ms" }}>
+        <div className="flex items-center justify-between px-1">
+          <div className="flex items-center gap-2">
+            <Compass className="h-4 w-4 text-[var(--e-accent)]" />
+            <h2 className="text-[15px] font-bold text-[var(--e-ink)]">
+              {t("cold_recommended_title")}
+            </h2>
+          </div>
+          <Button variant="ghost" size="sm" onClick={onOpenDiscover}>
+            {t("brief_view_all")}
+          </Button>
+        </div>
+
+        {recommended.length === 0 ? (
+          <div className="rounded-[18px] border border-dashed border-[var(--e-border)] bg-[var(--e-glass)] py-10 text-center text-[12.5px] text-[var(--e-muted)]">
+            <Button variant="glass" size="sm" onClick={onOpenDiscover}>
+              <Compass className="h-4 w-4" />
+              <span>{t("switcher_discover")}</span>
+            </Button>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
+            {recommended.map((c) => (
+              <div
+                key={c.key}
+                className="flex flex-col justify-between rounded-[18px] border border-[var(--e-border)] bg-[var(--e-glass)] p-4 backdrop-blur-xl shadow-[var(--e-shadow)] transition hover:-translate-y-0.5 hover:border-[var(--e-accent)]/40"
+              >
+                <div className="flex items-start gap-3">
+                  <MistoAvatar
+                    src={c.avatarUrl}
+                    fallback={c.avatar}
+                    bg={c.themeColor || c.gradient}
+                    alt={c.name}
+                    className="h-11 w-11 shrink-0 rounded-[13px] text-sm"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate text-[14px] font-bold text-[var(--e-ink)]">
+                      {c.name}
+                    </div>
+                    <p className="mt-0.5 line-clamp-2 text-[12px] leading-relaxed text-[var(--e-muted)]">
+                      {c.desc}
+                    </p>
+                  </div>
+                </div>
+                <div className="mt-3.5 flex items-center justify-between border-t border-[var(--e-border)] pt-2.5">
+                  <span className="inline-flex items-center gap-1 text-[11.5px] text-[var(--e-muted)]">
+                    <Users className="h-3.5 w-3.5" />
+                    {t("brief_members_count", { count: c.members })}
+                  </span>
+                  <Button
+                    variant="soft"
+                    size="sm"
+                    disabled={joiningKey === c.key}
+                    onClick={() => void handleQuickJoin(c.key)}
+                  >
+                    {joiningKey === c.key ? t("common_loading") : t("hub_join_now")}
+                  </Button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
     </section>
   );
