@@ -47,9 +47,13 @@ export async function bridgeSubmitReport(
 export async function bridgeUpdateNickname(
   client: IMClient | null,
   nickname: string,
+  signature?: string,
 ): Promise<void> {
   if (!client) return;
-  await client.user.updateUserInfo({ nickname });
+  await client.user.updateUserInfo({
+    nickname,
+    ...(signature !== undefined ? { signature } : {}),
+  });
 }
 
 export async function bridgeDeactivateAccount(

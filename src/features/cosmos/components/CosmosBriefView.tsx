@@ -15,7 +15,7 @@ import { Button } from "@/shared/ui/Button";
 import { MistoAvatar } from "@/shared/ui/MistoAvatar";
 import { featureFlags } from "@/shared/config/features";
 
-export function CosmosBriefView() {
+export function CosmosBriefView({ onOpenInvite }: { onOpenInvite?: () => void }) {
   const cosmosList = useAtomValue(cosmosListAtom);
   const activeKey = useAtomValue(activeCosmosKeyAtom);
   const channels = useAtomValue(channelsAtom);
@@ -59,12 +59,16 @@ export function CosmosBriefView() {
         <Button
           variant="glass"
           onClick={() => {
-            void navigator.clipboard?.writeText(`${window.location.origin}/?cosmos=${current.key}`);
-            notify(`已复制「${current.name}」邀请链接`);
+            if (onOpenInvite) {
+              onOpenInvite();
+            } else {
+              void navigator.clipboard?.writeText(`${window.location.origin}/?cosmos=${current.key}`);
+              notify(`已复制「${current.name}」邀请链接`);
+            }
           }}
         >
           <Link2 size={14} />
-          <span>复制邀请链接</span>
+          <span>邀请好友</span>
         </Button>
       </div>
 

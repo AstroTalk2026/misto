@@ -1057,20 +1057,16 @@ export function CosmosManageModal({ open, initialTab = "general", onClose }: Cos
                               ))}
                             </select>
                           )}
-                          <SegmentedControl
-                            value={ch.isPrivate ? "private" : "public"}
-                            onChange={(v) =>
-                              setChannels((prev) =>
-                                prev.map((item) =>
-                                  item.id === ch.id ? { ...item, isPrivate: v === "private" } : item,
-                                ),
-                              )
-                            }
-                            options={[
-                              { value: "public", label: "公开" },
-                              { value: "private", label: "私有" },
-                            ]}
-                          />
+                          <span
+                            title="频道可见性在创建时确定"
+                            className={`inline-flex h-7 w-[48px] items-center justify-center rounded-[7px] text-[11.5px] font-medium ${
+                              ch.isPrivate
+                                ? "bg-[var(--e-active)] text-[var(--e-accent)]"
+                                : "bg-[var(--e-surface-soft)] text-[var(--e-text-2)]"
+                            }`}
+                          >
+                            {ch.isPrivate ? "私有" : "公开"}
+                          </span>
                           <SegmentedControl
                             value={ch.speakMode}
                             onChange={(v) => {

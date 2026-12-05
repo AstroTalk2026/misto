@@ -91,6 +91,8 @@ export function ChannelWorkspace({
   const [replyTarget, setReplyTarget] = useState<string | null>(null);
   const [rightRail, setRightRail] = useState<"members" | "posts" | null>("members");
   const [dismissedPostStrip, setDismissedPostStrip] = useState<Record<string, boolean>>({});
+  const [uploadingImg, setUploadingImg] = useState(false);
+  const imageInputRef = useRef<HTMLInputElement | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [previewMember, setPreviewMember] = useState<CosmosMember | null>(null);
@@ -625,16 +627,31 @@ export function ChannelWorkspace({
                       {m.quote}
                     </div>
                   )}
-                  {m.isImage ? (
-                    <div
-                      className="w-56 h-32 rounded-xl flex items-center justify-center text-xs font-medium text-white shadow-sm"
-                      style={{ background: "linear-gradient(135deg,#818CF8,#38BDF8)" }}
-                    >
-                      分镜参考图_03.png
-                    </div>
-                  ) : (
-                    <p className="text-[14px] leading-relaxed text-[var(--e-ink)]">{m.text}</p>
-                  )}
+                  {(() => {
+                    const imgMatch = m.text.trim().match(/^!\[([^\]]*)\]\((https?:\/\/[^)\s]+|\/[^)\s]+)\)$/);
+                    if (imgMatch) {
+                      return (
+                        <a
+                          href={imgMatch[2]}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-block overflow-hidden rounded-xl border border-[var(--e-border)] bg-[var(--e-surface-soft)]"
+                        >
+                          <img
+                            src={imgMatch[2]}
+                            alt={imgMatch[1] || "图片消息"}
+                            loading="lazy"
+                            className="max-h-64 max-w-[300px] object-contain"
+                          />
+                        </a>
+                      );
+                    }
+                    return (
+                      <p className="whitespace-pre-wrap break-words text-[14px] leading-relaxed text-[var(--e-ink)]">
+                        {m.text}
+                      </p>
+                    );
+                  })()}
                   {m.translation && !m.hideTrans && (
                     <div className="mt-1 text-xs px-3 py-1.5 rounded-lg inline-block bg-[var(--e-subtle)] text-[var(--e-muted)]">
                       <span className="font-medium text-[var(--e-accent)] mr-1">译</span>
@@ -702,13 +719,31 @@ export function ChannelWorkspace({
                   {canModChannels && !isMine && (
                     <button
                       type="button"
-                      onClick={() => {
-                        setMessages((prev) => prev.filter((x) => x.id !== m.id));
-                        notify("管理员已删除该消息");
+                      onClick={async () => {
+                        if (client && m.serverMsgId && activeChannel?.id) {
+                          try {
+                            await client.message.recallMessage(
+                              m.serverMsgId,
+                              activeChannel.id,
+                              activeChannel.id,
+                            );
+                          } catch (err) {
+                            notify(
+                              err instanceof Error ? `撤回失败：${err.message}` : "撤回该消息失败",
+                            );
+                            return;
+                          }
+                        }
+                        setMessages((prev) =>
+                          prev.map((x) =>
+                            x.id === m.id ? { ...x, recalled: true, text: "管理员已撤回此消息" } : x,
+                          ),
+                        );
+                        notify("已撤回该消息");
                       }}
                       className="px-2 py-0.5 rounded-md hover:bg-[var(--e-hover)] text-[var(--e-danger)] cursor-pointer"
                     >
-                      删除
+                      撤回
                     </button>
                   )}
                 </div>
@@ -756,25 +791,58 @@ export function ChannelWorkspace({
                 placeholder={`发消息到 #${activeChannel?.name ?? "频道"}…`}
                 className="flex-1 bg-transparent outline-none text-sm py-1 text-[var(--e-ink)]"
               />
+              <input
+                ref={imageInputRef}
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={async (e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = "";
+                  if (!file || !client || !activeChannel?.id) return;
+                  setUploadingImg(true);
+                  try {
+                    const uploaded = await client.attachment.uploadFile(file, {
+                      scene: "message",
+                      fileName: file.name,
+                      mimeType: file.type,
+                    });
+                    const imageUrl =
+                      uploaded.url ||
+                      uploaded.previewUrl ||
+                      (await client.attachment.getPreviewUrl(uploaded.attachmentId));
+                    const content = `![${file.name}](${imageUrl})`;
+                    const res = await client.cmch.sendTextMessage(activeChannel.id, content);
+                    setMessages((prev) => [
+                      ...prev,
+                      {
+                        id: res.serverMsgId || res.clientMsgId || `img_${Date.now()}`,
+                        serverMsgId: res.serverMsgId,
+                        authorId: currentUserId || undefined,
+                        author: senderMeta.author,
+                        avatar: senderMeta.avatar,
+                        avatarUrl: senderMeta.avatarUrl,
+                        color: senderMeta.color,
+                        role: senderMeta.role,
+                        time: "刚刚",
+                        text: content,
+                        isImage: true,
+                      },
+                    ]);
+                    notify("图片已发送");
+                  } catch (err) {
+                    notify(err instanceof Error ? `图片发送失败：${err.message}` : "图片发送失败");
+                  } finally {
+                    setUploadingImg(false);
+                  }
+                }}
+              />
               <button
                 type="button"
-                aria-label="发送示例图片"
-                onClick={() => {
-                  setMessages((prev) => [
-                    ...prev,
-                    {
-                      id: `img_${Date.now()}`,
-                      author: senderMeta.author,
-                      avatar: senderMeta.avatar,
-                      color: senderMeta.color,
-                      role: senderMeta.role,
-                      time: "刚刚",
-                      text: "图片",
-                      isImage: true,
-                    },
-                  ]);
-                }}
-                className="w-8 h-8 rounded-lg inline-flex items-center justify-center text-[var(--e-muted)] hover:bg-[var(--e-hover)] cursor-pointer"
+                aria-label="上传并发送图片"
+                disabled={uploadingImg}
+                onClick={() => imageInputRef.current?.click()}
+                className="w-8 h-8 rounded-lg inline-flex items-center justify-center text-[var(--e-muted)] hover:bg-[var(--e-hover)] cursor-pointer disabled:opacity-50"
               >
                 <ImageIcon size={15} />
               </button>

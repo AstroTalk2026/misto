@@ -7,8 +7,6 @@ import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import {
   Bell,
   MessageSquare,
-  Phone,
-  PhoneOff,
   Settings2,
   UserPlus,
   Users,
@@ -27,7 +25,6 @@ import { bridgeSubmitReport } from "@/adapters/sdk/mistoBridge";
 import { useMistoSdkSync } from "@/adapters/sdk/mistoSdkSync";
 import { hasPermission } from "@/features/cosmos/permissions";
 import {
-  activeCallAtom,
   activeChannelIdAtom,
   activeCosmosKeyAtom,
   blockedUsersAtom,
@@ -51,6 +48,7 @@ import { CosmosManageModal, type ManageTab } from "@/features/cosmos/components/
 import { ForumWorkspace } from "@/features/forum/components/ForumWorkspace";
 import { VoiceRoomView } from "@/features/voice/components/VoiceRoomView";
 import { FloatingVoiceDock } from "@/features/voice/components/FloatingVoiceDock";
+import { ActiveCallOverlay } from "@/features/voice/components/ActiveCallOverlay";
 import { VoiceRoomProvider, useVoiceRoom } from "@/features/voice/model/VoiceRoomProvider";
 import { ColdStartSpace } from "@/features/ai/components/ColdStartSpace";
 import { FloatingAiOrb } from "@/features/ai/components/FloatingAiOrb";
@@ -92,7 +90,6 @@ function MistoShellInner() {
   const peers = useAtomValue(dmPeersAtom);
   const joinRequests = useAtomValue(joinRequestsAtom);
   const profile = useAtomValue(profileInfoAtom);
-  const [activeCall, setActiveCall] = useAtom(activeCallAtom);
   const setBlockedUsers = useSetAtom(blockedUsersAtom);
   const [toast, setToast] = useAtom(toastAtom);
 
@@ -376,62 +373,8 @@ function MistoShellInner() {
         </div>
       </header>
 
-      {/* 1v1 实时通话条 */}
-      {activeCall && (
-        <div className="relative z-20 flex shrink-0 items-center justify-between gap-3 border-b border-[var(--e-border)] bg-[var(--e-success-soft)] px-5 py-2 text-[12.5px]">
-          <span className="font-medium text-[var(--e-ink)]">
-            {activeCall.direction === "incoming" && activeCall.status === "ringing"
-              ? `收到来自 ${activeCall.peerName} 的 1 对 1 ${activeCall.kind}通话邀请…`
-              : `正在与 ${activeCall.peerName} 进行 1 对 1 ${activeCall.kind}通话…`}
-          </span>
-          <div className="flex items-center gap-2">
-            {activeCall.direction === "incoming" && activeCall.status === "ringing" && (
-              <Button
-                variant="primary"
-                size="sm"
-                onClick={async () => {
-                  if (client && activeCall.callId) {
-                    try {
-                      await client.rtc.accept(activeCall.callId);
-                    } catch (err) {
-                      setToast(err instanceof Error ? `接听失败：${err.message}` : "接听失败");
-                      return;
-                    }
-                  }
-                  setActiveCall((prev) => (prev ? { ...prev, status: "connected" } : null));
-                }}
-              >
-                <Phone className="h-3.5 w-3.5" />
-                接听
-              </Button>
-            )}
-            <Button
-              variant="danger"
-              size="sm"
-              onClick={async () => {
-                if (client && activeCall.callId) {
-                  try {
-                    if (activeCall.direction === "incoming" && activeCall.status === "ringing") {
-                      await client.rtc.reject(activeCall.callId);
-                    } else if (activeCall.direction === "outgoing" && activeCall.status === "ringing") {
-                      await client.rtc.cancel(activeCall.callId);
-                    } else {
-                      await client.rtc.hangup(activeCall.callId);
-                    }
-                  } catch {
-                    /* 对端已挂断时静默清理本地通话条 */
-                  }
-                }
-                setActiveCall(null);
-                setToast("通话已结束");
-              }}
-            >
-              <PhoneOff className="h-3.5 w-3.5" />
-              {activeCall.direction === "incoming" && activeCall.status === "ringing" ? "拒绝" : "挂断"}
-            </Button>
-          </div>
-        </div>
-      )}
+      {/* 1v1 实时音视频通话（TRTC） */}
+      <ActiveCallOverlay />
 
       {/* 主工作区 */}
       <main className="relative z-10 flex min-h-0 flex-1 flex-col overflow-y-auto">
@@ -452,7 +395,7 @@ function MistoShellInner() {
             onOpenDiscover={() => openDiscoverRef.current()}
           />
         ) : spaceTab === "brief" ? (
-          <CosmosBriefView />
+          <CosmosBriefView onOpenInvite={() => setInviteOpen(true)} />
         ) : spaceTab === "channel" ? (
           <ChannelWorkspace
             onOpenReport={(t) => setReportTarget(t)}

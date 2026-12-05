@@ -14,7 +14,9 @@ import {
   LogOut,
   Maximize2,
   Minimize2,
+  Pencil,
   Phone,
+  Pin,
   Search,
   Send,
   ShieldAlert,
@@ -442,6 +444,36 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
                 <>
                   <button
                     type="button"
+                    onClick={async () => {
+                      const nextPin = !activePeer.pinned;
+                      if (client && activePeer.conversationId) {
+                        try {
+                          await client.conversation.pinConversation(
+                            activePeer.conversationId,
+                            nextPin,
+                          );
+                        } catch (err) {
+                          setToast(err instanceof Error ? `置顶失败：${err.message}` : "置顶失败");
+                          return;
+                        }
+                      }
+                      setPeers((prev) =>
+                        prev.map((p) => (p.id === activePeer.id ? { ...p, pinned: nextPin } : p)),
+                      );
+                      setToast(nextPin ? "已置顶该私聊会话" : "已取消置顶");
+                    }}
+                    title={activePeer.pinned ? "取消置顶会话" : "置顶会话"}
+                    aria-label={activePeer.pinned ? "取消置顶" : "置顶会话"}
+                    className={`inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-[9px] transition hover:bg-[var(--e-hover)] ${
+                      activePeer.pinned
+                        ? "text-[var(--e-accent)]"
+                        : "text-[var(--e-ink2)] hover:text-[var(--e-accent)]"
+                    }`}
+                  >
+                    <Pin className="h-4 w-4" />
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => void startCall("语音")}
                     title="发起语音通话"
                     aria-label="语音通话"
@@ -796,16 +828,69 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
                             </div>
                           </div>
                         </div>
-                        <Button
-                          variant="soft"
-                          size="sm"
-                          onClick={() => {
-                            setDrawer("messages");
-                            openPeerChat(p.id);
-                          }}
-                        >
-                          私聊
-                        </Button>
+                        <div className="flex items-center gap-1">
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            title="修改好友备注"
+                            onClick={async () => {
+                              const nextRemark = window.prompt(`修改 ${p.name} 的备注`, p.name);
+                              if (nextRemark === null) return;
+                              const trimmed = nextRemark.trim();
+                              if (client) {
+                                try {
+                                  await client.contact.updateRemark(p.id, trimmed);
+                                } catch (err) {
+                                  setToast(
+                                    err instanceof Error ? `改备注失败：${err.message}` : "改备注失败",
+                                  );
+                                  return;
+                                }
+                              }
+                              setPeers((prev) =>
+                                prev.map((item) =>
+                                  item.id === p.id ? { ...item, name: trimmed || item.id } : item,
+                                ),
+                              );
+                              setToast("好友备注已更新");
+                            }}
+                          >
+                            <Pencil className="h-3 w-3" />
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            title="删除好友"
+                            onClick={async () => {
+                              if (!window.confirm(`确认删除好友「${p.name}」吗？`)) return;
+                              if (client) {
+                                try {
+                                  await client.contact.removeContact(p.id);
+                                } catch (err) {
+                                  setToast(
+                                    err instanceof Error ? `删除失败：${err.message}` : "删除好友失败",
+                                  );
+                                  return;
+                                }
+                              }
+                              setPeers((prev) => prev.filter((item) => item.id !== p.id));
+                              if (activePeerId === p.id) setActivePeerId(null);
+                              setToast(`已删除好友 ${p.name}`);
+                            }}
+                          >
+                            <Trash2 className="h-3 w-3 text-[var(--e-danger)]" />
+                          </Button>
+                          <Button
+                            variant="soft"
+                            size="sm"
+                            onClick={() => {
+                              setDrawer("messages");
+                              openPeerChat(p.id);
+                            }}
+                          >
+                            私聊
+                          </Button>
+                        </div>
                       </div>
                     ))}
                 </div>
@@ -950,7 +1035,17 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
                     <span>@提及与私聊提醒</span>
                     <Switch
                       checked={notif.mentionPush}
-                      onChange={(v) => setNotif((p) => ({ ...p, mentionPush: v }))}
+                      onChange={(v) => {
+                        setNotif((p) => ({ ...p, mentionPush: v }));
+                        if (client && activeCosmosKey) {
+                          void client.cmty
+                            .updateNotificationSettings({
+                              communityId: activeCosmosKey,
+                              mobilePush: v,
+                            })
+                            .catch(() => {});
+                        }
+                      }}
                       label="提及提醒"
                     />
                   </div>
@@ -966,7 +1061,17 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
                     <span>免打扰模式</span>
                     <Switch
                       checked={notif.dnd}
-                      onChange={(v) => setNotif((p) => ({ ...p, dnd: v }))}
+                      onChange={(v) => {
+                        setNotif((p) => ({ ...p, dnd: v }));
+                        if (client && activeCosmosKey) {
+                          void client.cmty
+                            .updateNotificationSettings({
+                              communityId: activeCosmosKey,
+                              muteAll: v,
+                            })
+                            .catch(() => {});
+                        }
+                      }}
                       label="免打扰"
                     />
                   </div>
@@ -1099,7 +1204,7 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
                 if (trimmed) {
                   if (client) {
                     try {
-                      await bridgeUpdateNickname(client, trimmed);
+                      await bridgeUpdateNickname(client, trimmed, profileBioDraft.trim());
                     } catch (err) {
                       setToast(err instanceof Error ? `资料保存失败：${err.message}` : "资料保存失败");
                       return;
