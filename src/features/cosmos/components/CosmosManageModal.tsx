@@ -7,6 +7,7 @@ import {
   Check,
   Link2,
   Lock,
+  Mic,
   PauseCircle,
   Pencil,
   Plus,
@@ -987,8 +988,11 @@ export function CosmosManageModal({ open, initialTab = "general", onClose }: Cos
                       className="rounded-[12px] border border-[var(--e-border)] bg-[var(--e-surface-solid)] p-3.5"
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex items-center gap-1.5 text-[13px] font-semibold text-[var(--e-text)]">
-                          {ch.isPrivate && <Lock className="h-3.5 w-3.5 text-[var(--e-accent)]" />}
+                        <div className="flex min-w-0 flex-1 items-center gap-1.5 text-[13px] font-semibold text-[var(--e-text)]">
+                          {ch.isPrivate && <Lock className="h-3.5 w-3.5 shrink-0 text-[var(--e-accent)]" />}
+                          {ch.channelType === "voice" && (
+                            <Mic className="h-3.5 w-3.5 shrink-0 text-[var(--e-success)]" />
+                          )}
                           {isEditingCh ? (
                             <div className="flex items-center gap-1">
                               <input
@@ -1020,7 +1024,9 @@ export function CosmosManageModal({ open, initialTab = "general", onClose }: Cos
                             </div>
                           ) : (
                             <>
-                              <span>#{ch.name}</span>
+                              <span className="truncate">
+                                {ch.channelType === "voice" ? ch.name : `#${ch.name}`}
+                              </span>
                               <button
                                 type="button"
                                 onClick={() => {
@@ -1028,7 +1034,7 @@ export function CosmosManageModal({ open, initialTab = "general", onClose }: Cos
                                   setEditingChannelName(ch.name);
                                 }}
                                 aria-label={`重命名频道 ${ch.name}`}
-                                className="cursor-pointer text-[var(--e-text-3)] hover:text-[var(--e-accent)]"
+                                className="shrink-0 cursor-pointer text-[var(--e-text-3)] hover:text-[var(--e-accent)]"
                               >
                                 <Pencil className="h-3 w-3" />
                               </button>
@@ -1036,13 +1042,13 @@ export function CosmosManageModal({ open, initialTab = "general", onClose }: Cos
                           )}
                         </div>
 
-                        <div className="flex flex-wrap items-center gap-2">
+                        <div className="flex shrink-0 flex-wrap items-center gap-2">
                           {groups.length > 1 && (
                             <select
                               aria-label="调整频道所属分组"
                               value={ch.groupId}
                               onChange={(e) => void moveChannelGroup(ch.id, e.target.value)}
-                              className="h-7 rounded-[7px] border border-[var(--e-border)] bg-[var(--e-surface-soft)] px-2 text-[11.5px] text-[var(--e-text-2)]"
+                              className="h-7 w-[132px] truncate rounded-[7px] border border-[var(--e-border)] bg-[var(--e-surface-soft)] px-2.5 text-[11.5px] text-[var(--e-text-2)] outline-none focus:border-[var(--e-accent)]"
                             >
                               {groups.map((g) => (
                                 <option key={g.id} value={g.id}>
@@ -1088,10 +1094,16 @@ export function CosmosManageModal({ open, initialTab = "general", onClose }: Cos
                               { value: "admin_only", label: "仅管理员" },
                             ]}
                           />
-                          {ch.channelType !== "voice" && (
+                          {ch.channelType === "voice" ? (
+                            <span className="inline-flex h-7 w-[74px] items-center justify-center gap-1 rounded-[8px] bg-[var(--e-success-soft)] text-[11.5px] font-medium text-[var(--e-success)]">
+                              <Mic className="h-3 w-3" />
+                              语音房
+                            </span>
+                          ) : (
                             <Button
                               variant={ch.articleEnabled ? "soft" : "ghost"}
                               size="sm"
+                              className="w-[74px] justify-center"
                               onClick={async () => {
                                 const nextEnabled = !ch.articleEnabled;
                                 if (client) {
