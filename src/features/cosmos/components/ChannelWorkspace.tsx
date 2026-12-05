@@ -1,6 +1,6 @@
 "use client";
 /** 频道 IM 工作区：支持频道搜索与折叠分组、私有频道严格隐藏、引用回复、翻译、撤回、举报、历史搜索与在线成员栏。 */
-import { Fragment, useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { useAtom, useSetAtom } from "jotai";
 import {
   ChevronDown,
@@ -174,18 +174,48 @@ export function ChannelWorkspace({
   };
 
   const currentUserId = user?.userId ?? "";
-  const meMember = members.find((m) => m.id === currentUserId);
+  const memberById = useMemo(() => {
+    const map = new Map<string, CosmosMember>();
+    for (const item of members) {
+      map.set(item.id, item);
+    }
+    return map;
+  }, [members]);
+
+  const resolveRoleLabel = (roleCode?: string, fallbackRoleName?: string): string => {
+    const matched = roleCode
+      ? roles.find((r) => r.code === roleCode || r.serverCode === roleCode)
+      : undefined;
+    if (matched?.name) return matched.name;
+    if (fallbackRoleName) return fallbackRoleName;
+    if (roleCode === "owner" || roleCode === "cmty_owner") return "社群主";
+    if (roleCode === "admin" || roleCode === "cmty_admin") return "社群管理员";
+    return (
+      roles.find((r) => r.code === "member" || r.serverCode === "cmty_member")?.name || "普通成员"
+    );
+  };
+
+  const meMember = memberById.get(currentUserId);
   const myName = meMember?.name || user?.nickname || profile.name || currentUserId || "我";
-  const myRoleLabel =
-    meMember?.roleName ||
-    roles.find((r) => r.code === persona || r.serverCode === persona)?.name ||
-    (persona === "owner" ? "社群主" : persona === "admin" ? "社群管理员" : "社群成员");
+  const myRoleLabel = resolveRoleLabel(meMember?.roleCode ?? persona, meMember?.roleName);
   const senderMeta = {
     author: myName,
     avatar: Array.from(myName.trim())[0] || "我",
     avatarUrl: meMember?.avatarUrl || user?.avatar,
     color: meMember?.color || pickAvatarColor(currentUserId || myName),
     role: myRoleLabel,
+  };
+
+  const resolveMessageRoleLabel = (authorId?: string, storedRole?: string): string => {
+    if (authorId) {
+      const m = memberById.get(authorId);
+      if (m) return resolveRoleLabel(m.roleCode, m.roleName);
+      if (authorId === currentUserId) return myRoleLabel;
+    }
+    if (storedRole && storedRole !== "我" && storedRole !== "成员") {
+      return storedRole;
+    }
+    return resolveRoleLabel("member");
   };
 
   // 点击成员打开名片预览，并按社群设置校验是否允许加好友与私聊
@@ -716,7 +746,7 @@ export function ChannelWorkspace({
                   <div className="flex items-baseline gap-2">
                     <span className="font-semibold text-sm">{m.author}</span>
                     <span className="text-[10px] px-1.5 py-0.5 rounded bg-[var(--e-subtle)] text-[var(--e-muted)]">
-                      {m.role}
+                      {resolveMessageRoleLabel(m.authorId, m.role)}
                     </span>
                     <span className="text-[11px] text-[var(--e-muted)]">{m.time}</span>
                   </div>
@@ -993,9 +1023,7 @@ export function ChannelWorkspace({
                 <div className="min-w-0 flex-1">
                   <div className="font-medium truncate text-[var(--e-ink)]">{m.name}</div>
                   <div className="text-[10px] text-[var(--e-muted)]">
-                    {m.roleName ||
-                      roles.find((r) => r.code === m.roleCode || r.serverCode === m.roleCode)?.name ||
-                      "社群成员"}
+                    {resolveRoleLabel(m.roleCode, m.roleName)}
                   </div>
                 </div>
               </button>
@@ -1217,11 +1245,7 @@ export function ChannelWorkspace({
                 </div>
                 <div className="mt-1.5">
                   <span className="inline-flex rounded-[6px] bg-[var(--e-active)] px-2 py-0.5 text-[11px] font-medium text-[var(--e-accent)]">
-                    {previewMember.roleName ||
-                      roles.find(
-                        (r) => r.code === previewMember.roleCode || r.serverCode === previewMember.roleCode,
-                      )?.name ||
-                      "社群成员"}
+                    {resolveRoleLabel(previewMember.roleCode, previewMember.roleName)}
                   </span>
                 </div>
               </div>
