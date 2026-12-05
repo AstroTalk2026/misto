@@ -503,7 +503,7 @@ export function ChannelWorkspace({
                 <div className="min-w-0 flex-1">
                   <div className="font-medium truncate text-[var(--e-ink)]">{m.name}</div>
                   <div className="text-[10px] text-[var(--e-muted)]">
-                    {roles.find((r) => r.code === m.roleCode)?.name ?? "成员"}
+                    {roles.find((r) => r.code === m.roleCode || r.serverCode === m.roleCode)?.name ?? "普通成员"}
                   </div>
                 </div>
               </button>

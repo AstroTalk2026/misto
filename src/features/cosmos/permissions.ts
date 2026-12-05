@@ -9,9 +9,12 @@ export type PermissionCode =
 
 export interface CosmosRole {
   code: string;
+  /** 后端真实 roleCode（例如 cmty_owner / cmty_admin / cmty_member 或自定义角色码） */
+  serverCode?: string;
   name: string;
   priority: number;
   locked: boolean;
+  isSystem?: boolean;
   permissions: readonly PermissionCode[];
 }
 

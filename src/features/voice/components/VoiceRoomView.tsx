@@ -5,7 +5,7 @@ import { useAtomValue, useSetAtom } from "jotai";
 import { Mic, MicOff, Radio } from "lucide-react";
 import { Button } from "@/shared/ui/Button";
 import { useMistoSdk } from "@/adapters/sdk/MistoSdkProvider";
-import { pickAvatarColor } from "@/adapters/sdk/mistoSdkSync";
+import { pickAvatarColor, resolveUserNames } from "@/adapters/sdk/mistoSdkSync";
 import {
   activeChannelIdAtom,
   activeCosmosKeyAtom,
@@ -25,6 +25,7 @@ export function VoiceRoomView() {
   const setToast = useSetAtom(toastAtom);
 
   const [onlineUserIds, setOnlineUserIds] = useState<string[]>([]);
+  const [resolvedNames, setResolvedNames] = useState<Record<string, string>>({});
   const [onStage, setOnStage] = useState(false);
   const [muted, setMuted] = useState(false);
 
@@ -38,8 +39,12 @@ export function VoiceRoomView() {
     let cancelled = false;
     void client.cmch
       .getOnlineUsers(activeChannelId)
-      .then((res) => {
-        if (!cancelled) setOnlineUserIds(res.userIds ?? []);
+      .then(async (res) => {
+        const ids = res.userIds ?? [];
+        if (cancelled) return;
+        setOnlineUserIds(ids);
+        const map = await resolveUserNames(client, ids);
+        if (!cancelled) setResolvedNames(Object.fromEntries(map.entries()));
       })
       .catch(() => {
         if (!cancelled) setOnlineUserIds([]);
@@ -53,7 +58,7 @@ export function VoiceRoomView() {
     .filter((id) => id !== user?.userId)
     .map((id) => {
       const m = members.find((item) => item.id === id);
-      const name = m?.name || id;
+      const name = m?.name || resolvedNames[id] || id;
       return {
         id,
         name,

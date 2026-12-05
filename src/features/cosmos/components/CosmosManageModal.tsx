@@ -1,8 +1,8 @@
 "use client";
-/** 宇宙管理弹窗：宇宙设置、频道分组与私有授权、角色权限矩阵、帖子治理与成员审批。 */
+/** 宇宙管理二级/三级弹窗：宇宙设置、频道分组与频道改名/移动/授权、角色改名/删除/权限、帖子治理与成员审批。 */
 import { useEffect, useMemo, useState } from "react";
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
-import { Lock, Plus, Shield, Trash2, Users, X } from "lucide-react";
+import { Check, Lock, Pencil, Plus, Shield, Trash2, Users, X } from "lucide-react";
 import { Button } from "@/shared/ui/Button";
 import { Dialog } from "@/shared/ui/Dialog";
 import { SegmentedControl } from "@/shared/ui/SegmentedControl";
@@ -37,9 +37,9 @@ interface CosmosManageModalProps {
 }
 
 const PERMISSION_LABELS: { code: PermissionCode; label: string; desc: string }[] = [
-  { code: "manage_channels", label: "频道与分组管理", desc: "创建、编辑、删除频道及设置私有授权" },
-  { code: "manage_posts", label: "干货区治理", desc: "置顶、加精、锁评、删帖与同步语音纪要" },
-  { code: "manage_roles", label: "角色与权限分配", desc: "新增自定义角色并调整成员身份" },
+  { code: "manage_channels", label: "频道与分组管理", desc: "创建、重命名、删除频道及设置私有授权" },
+  { code: "manage_posts", label: "干货区治理", desc: "置顶、加精、锁评与删帖" },
+  { code: "manage_roles", label: "角色与权限分配", desc: "新增、重命名自定义角色并调整成员身份" },
   { code: "approve_join", label: "入宇审批", desc: "审核私密宇宙的新成员加入申请" },
   { code: "post_in_readonly", label: "只读频道发言", desc: "在「仅管理员发言」频道发送公告消息" },
 ];
@@ -68,10 +68,10 @@ export function CosmosManageModal({ open, initialTab = "general", onClose }: Cos
   const availableTabs = useMemo(() => {
     const tabs: { value: ManageTab; label: string }[] = [];
     if (canManageChannels || isOwner) tabs.push({ value: "general", label: "宇宙设置" });
-    if (canManageChannels) tabs.push({ value: "channels", label: "频道与授权" });
+    if (canManageChannels) tabs.push({ value: "channels", label: "频道与分组" });
     if (canManageRoles) tabs.push({ value: "roles", label: "角色权限" });
     if (canManagePosts) tabs.push({ value: "posts", label: "帖子管理" });
-    if (canApproveJoin || canManageRoles) tabs.push({ value: "members", label: "成员审批" });
+    if (canApproveJoin || canManageRoles) tabs.push({ value: "members", label: "成员与审批" });
     return tabs;
   }, [canApproveJoin, canManageChannels, canManagePosts, canManageRoles, isOwner]);
 
@@ -88,25 +88,39 @@ export function CosmosManageModal({ open, initialTab = "general", onClose }: Cos
 
   const currentCosmos = cosmosList.find((c) => c.key === activeKey) ?? cosmosList[0];
 
-  // General tab state
+  // 宇宙基础设置
   const [cosmosNameDraft, setCosmosNameDraft] = useState(currentCosmos?.name ?? "");
+  const [cosmosDescDraft, setCosmosDescDraft] = useState(currentCosmos?.desc ?? "");
   const [cosmosVisDraft, setCosmosVisDraft] = useState<"公开" | "私密">(currentCosmos?.vis ?? "公开");
   const [dangerAction, setDangerAction] = useState<"transfer" | "dissolve" | null>(null);
-  const [transferTargetId, setTransferTargetId] = useState<string>("u_su");
+  const [transferTargetId, setTransferTargetId] = useState<string>("");
 
   useEffect(() => {
     if (currentCosmos) {
       setCosmosNameDraft(currentCosmos.name);
+      setCosmosDescDraft(currentCosmos.desc);
       setCosmosVisDraft(currentCosmos.vis);
     }
   }, [currentCosmos]);
 
-  // Channels tab state
+  useEffect(() => {
+    const firstNonOwner = members.find((m) => m.roleCode !== "owner");
+    if (firstNonOwner && !transferTargetId) {
+      setTransferTargetId(firstNonOwner.id);
+    }
+  }, [members, transferTargetId]);
+
+  // 频道与分组状态（含重命名）
   const [newGroupName, setNewGroupName] = useState("");
+  const [editingGroupId, setEditingGroupId] = useState<string | null>(null);
+  const [editingGroupName, setEditingGroupName] = useState("");
+
   const [newChName, setNewChName] = useState("");
   const [newChGroupId, setNewChGroupId] = useState(groups[0]?.id ?? "");
   const [newChPrivate, setNewChPrivate] = useState(false);
   const [newChSpeakMode, setNewChSpeakMode] = useState<"all" | "admin_only">("all");
+  const [editingChannelId, setEditingChannelId] = useState<string | null>(null);
+  const [editingChannelName, setEditingChannelName] = useState("");
   const [grantModeByCh, setGrantModeByCh] = useState<Record<string, "role" | "user">>({});
   const [grantTargetByCh, setGrantTargetByCh] = useState<Record<string, string>>({});
 
@@ -116,9 +130,11 @@ export function CosmosManageModal({ open, initialTab = "general", onClose }: Cos
     }
   }, [groups, newChGroupId]);
 
-  // Roles tab state
+  // 角色状态（含重命名与删除）
   const [newRoleName, setNewRoleName] = useState("");
   const [selectedRoleCode, setSelectedRoleCode] = useState<string>("admin");
+  const [editingRoleName, setEditingRoleName] = useState("");
+  const [isRenamingRole, setIsRenamingRole] = useState(false);
 
   const selectedRole = roles.find((r) => r.code === selectedRoleCode) ?? roles[0];
 
@@ -126,20 +142,25 @@ export function CosmosManageModal({ open, initialTab = "general", onClose }: Cos
 
   async function saveGeneral() {
     const trimmed = cosmosNameDraft.trim();
+    const desc = cosmosDescDraft.trim();
     if (!trimmed) {
       setToast("宇宙名称不能为空");
       return;
     }
     if (client) {
       try {
-        await client.cmty.update(currentCosmos.key, { name: trimmed });
+        await client.cmty.update(currentCosmos.key, { name: trimmed, description: desc });
       } catch (err) {
         setToast(err instanceof Error ? `保存失败：${err.message}` : "保存宇宙设置失败");
         return;
       }
     }
     setCosmosList((prev) =>
-      prev.map((c) => (c.key === currentCosmos.key ? { ...c, name: trimmed, vis: cosmosVisDraft } : c)),
+      prev.map((c) =>
+        c.key === currentCosmos.key
+          ? { ...c, name: trimmed, desc: desc || c.desc, vis: cosmosVisDraft }
+          : c,
+      ),
     );
     setToast("宇宙设置已保存");
   }
@@ -147,7 +168,11 @@ export function CosmosManageModal({ open, initialTab = "general", onClose }: Cos
   async function confirmDanger() {
     if (dangerAction === "transfer") {
       const target = members.find((m) => m.id === transferTargetId);
-      if (client && target) {
+      if (!target) {
+        setToast("请选择接任成员");
+        return;
+      }
+      if (client) {
         try {
           await client.cmty.transfer(currentCosmos.key, target.id);
         } catch (err) {
@@ -155,7 +180,7 @@ export function CosmosManageModal({ open, initialTab = "general", onClose }: Cos
           return;
         }
       }
-      setToast(`已向 ${target?.name ?? "目标成员"} 完成社群主转让`);
+      setToast(`已向 ${target.name} 完成社群主转让`);
       setDangerAction(null);
       return;
     }
@@ -201,13 +226,33 @@ export function CosmosManageModal({ open, initialTab = "general", onClose }: Cos
     setToast(`已新建分组「${name}」`);
   }
 
+  async function saveGroupRename(groupId: string) {
+    const name = editingGroupName.trim();
+    if (!name) {
+      setToast("分组名称不能为空");
+      return;
+    }
+    if (client && groupId !== "default") {
+      try {
+        await client.cmch.updateGroup(currentCosmos.key, groupId, name);
+      } catch (err) {
+        setToast(err instanceof Error ? `重命名分组失败：${err.message}` : "重命名分组失败");
+        return;
+      }
+    }
+    setGroups((prev) => prev.map((g) => (g.id === groupId ? { ...g, name } : g)));
+    setEditingGroupId(null);
+    setEditingGroupName("");
+    setToast(`分组已改名为「${name}」`);
+  }
+
   async function deleteGroup(groupId: string) {
     const count = channels.filter((c) => c.groupId === groupId).length;
     if (count > 0) {
       setToast(`该分组下仍有 ${count} 个频道，请先移走或删除频道后再删分组`);
       return;
     }
-    if (client) {
+    if (client && groupId !== "default") {
       try {
         await client.cmch.deleteGroup(currentCosmos.key, groupId);
       } catch (err) {
@@ -226,7 +271,6 @@ export function CosmosManageModal({ open, initialTab = "general", onClose }: Cos
     let id = `ch_${Date.now()}`;
     if (client) {
       try {
-        // 若当前仅有本地占位分组，先在后端创建真实分组
         if (!groupId || groupId === "default") {
           const createdGroup = await client.cmch.createGroup(currentCosmos.key, "交流频道");
           groupId = createdGroup.groupId;
@@ -268,14 +312,58 @@ export function CosmosManageModal({ open, initialTab = "general", onClose }: Cos
     setToast(`已创建频道 #${name}`);
   }
 
+  async function saveChannelRename(channelId: string) {
+    const name = editingChannelName.trim();
+    if (!name) {
+      setToast("频道名称不能为空");
+      return;
+    }
+    if (client) {
+      try {
+        await client.cmch.updateChannel(channelId, { channelName: name });
+      } catch (err) {
+        setToast(err instanceof Error ? `重命名频道失败：${err.message}` : "重命名频道失败");
+        return;
+      }
+    }
+    setChannels((prev) => prev.map((c) => (c.id === channelId ? { ...c, name } : c)));
+    setEditingChannelId(null);
+    setEditingChannelName("");
+    setToast(`频道已改名为 #${name}`);
+  }
+
+  async function moveChannelGroup(channelId: string, nextGroupId: string) {
+    if (!nextGroupId || nextGroupId === "default") return;
+    if (client) {
+      try {
+        await client.cmch.moveToGroup(currentCosmos.key, channelId, nextGroupId);
+      } catch (err) {
+        setToast(err instanceof Error ? `移动分组失败：${err.message}` : "移动频道分组失败");
+        return;
+      }
+    }
+    setChannels((prev) =>
+      prev.map((c) => (c.id === channelId ? { ...c, groupId: nextGroupId } : c)),
+    );
+    setToast("已调整频道所属分组");
+  }
+
   async function addChannelGrant(channelId: string) {
     const mode = grantModeByCh[channelId] ?? "role";
-    const defaultTarget = mode === "role" ? "creator" : members[0]?.id ?? "u_zhe";
+    const defaultRole = roles.find((r) => r.code !== "owner")?.code ?? "admin";
+    const defaultTarget = mode === "role" ? defaultRole : members[0]?.id ?? "";
     const targetId = grantTargetByCh[channelId] ?? defaultTarget;
+    if (!targetId) return;
+
+    const serverSubjectId =
+      mode === "role"
+        ? roles.find((r) => r.code === targetId)?.serverCode || targetId
+        : targetId;
+
     if (client) {
       try {
         await client.cmch.grantAccess(channelId, [
-          { subjectType: (mode === "role" ? 1 : 0) as never, subjectId: targetId },
+          { subjectType: (mode === "role" ? 1 : 0) as never, subjectId: serverSubjectId },
         ]);
       } catch (err) {
         setToast(err instanceof Error ? `授权失败：${err.message}` : "添加授权失败");
@@ -293,10 +381,12 @@ export function CosmosManageModal({ open, initialTab = "general", onClose }: Cos
   }
 
   async function removeChannelGrant(channelId: string, type: "role" | "user", id: string) {
+    const serverSubjectId =
+      type === "role" ? roles.find((r) => r.code === id)?.serverCode || id : id;
     if (client) {
       try {
         await client.cmch.revokeAccess(channelId, [
-          { subjectType: (type === "role" ? 1 : 0) as never, subjectId: id },
+          { subjectType: (type === "role" ? 1 : 0) as never, subjectId: serverSubjectId },
         ]);
       } catch (err) {
         setToast(err instanceof Error ? `撤销授权失败：${err.message}` : "撤销授权失败");
@@ -317,13 +407,15 @@ export function CosmosManageModal({ open, initialTab = "general", onClose }: Cos
     const name = newRoleName.trim();
     if (!name) return;
     let code = `role_${Date.now()}`;
+    let serverCode = code;
     if (client) {
       try {
         const created = await client.cmty.createRole(currentCosmos.key, {
           roleName: name,
-          roleCode: code,
-        } as never);
+          priority: 40,
+        });
         code = created.roleCode || code;
+        serverCode = created.roleCode || code;
       } catch (err) {
         setToast(err instanceof Error ? `新建角色失败：${err.message}` : "新建角色失败");
         return;
@@ -331,9 +423,11 @@ export function CosmosManageModal({ open, initialTab = "general", onClose }: Cos
     }
     const nextRole: CosmosRole = {
       code,
+      serverCode,
       name,
       priority: 40,
       locked: false,
+      isSystem: false,
       permissions: [],
     };
     setRoles((prev) => [...prev, nextRole]);
@@ -342,18 +436,69 @@ export function CosmosManageModal({ open, initialTab = "general", onClose }: Cos
     setToast(`已新建角色「${name}」`);
   }
 
-  function toggleRolePermission(roleCode: string, perm: PermissionCode) {
+  async function saveRoleRename(role: CosmosRole) {
+    const name = editingRoleName.trim();
+    if (!name) {
+      setToast("角色名称不能为空");
+      return;
+    }
+    if (client) {
+      try {
+        await client.cmty.updateRole(currentCosmos.key, {
+          roleCode: role.serverCode || role.code,
+          roleName: name,
+        });
+      } catch (err) {
+        setToast(err instanceof Error ? `重命名角色失败：${err.message}` : "重命名角色失败");
+        return;
+      }
+    }
+    setRoles((prev) => prev.map((r) => (r.code === role.code ? { ...r, name } : r)));
+    setIsRenamingRole(false);
+    setEditingRoleName("");
+    setToast(`角色已改名为「${name}」`);
+  }
+
+  async function deleteCustomRole(role: CosmosRole) {
+    if (role.locked || role.isSystem) return;
+    if (client) {
+      try {
+        await client.cmty.deleteRole(currentCosmos.key, role.serverCode || role.code);
+      } catch (err) {
+        setToast(err instanceof Error ? `删除角色失败：${err.message}` : "删除角色失败");
+        return;
+      }
+    }
+    setRoles((prev) => prev.filter((r) => r.code !== role.code));
+    setSelectedRoleCode("admin");
+    setToast(`已删除角色「${role.name}」`);
+  }
+
+  async function toggleRolePermission(role: CosmosRole, perm: PermissionCode) {
+    if (role.locked) return;
+    const exists = role.permissions.includes(perm);
+    const nextPermissions = exists
+      ? role.permissions.filter((p) => p !== perm)
+      : [...role.permissions, perm];
+
+    if (client) {
+      try {
+        await client.cmty.configurePermissions(currentCosmos.key, [
+          {
+            roleCode: role.serverCode || role.code,
+            permissions: nextPermissions.map((key) => ({
+              permissionKey: key,
+              defaultEnabled: true,
+            })),
+          },
+        ]);
+      } catch (err) {
+        setToast(err instanceof Error ? `权限保存失败：${err.message}` : "权限保存失败");
+        return;
+      }
+    }
     setRoles((prev) =>
-      prev.map((r) => {
-        if (r.code !== roleCode || r.locked) return r;
-        const exists = r.permissions.includes(perm);
-        return {
-          ...r,
-          permissions: exists
-            ? r.permissions.filter((p) => p !== perm)
-            : [...r.permissions, perm],
-        };
-      }),
+      prev.map((r) => (r.code === role.code ? { ...r, permissions: nextPermissions } : r)),
     );
   }
 
@@ -395,7 +540,7 @@ export function CosmosManageModal({ open, initialTab = "general", onClose }: Cos
         open={open}
         onClose={onClose}
         title={`管理 · ${currentCosmos.name}`}
-        subtitle="基于当前角色权限展示可治理项，变更即时生效"
+        subtitle="支持编辑宇宙信息、频道分组与角色权限，变更实时同步"
         size="lg"
         footer={
           <Button variant="primary" onClick={onClose}>
@@ -408,8 +553,9 @@ export function CosmosManageModal({ open, initialTab = "general", onClose }: Cos
             <SegmentedControl value={tab} onChange={setTab} options={availableTabs} />
           </div>
 
+          {/* 宇宙基础设置 */}
           {tab === "general" && (
-            <div className="space-y-5">
+            <div className="space-y-4">
               <div className="grid gap-4 sm:grid-cols-2">
                 <label className="block">
                   <span className="mb-1.5 block text-[12px] font-medium text-[var(--e-text-2)]">
@@ -437,8 +583,21 @@ export function CosmosManageModal({ open, initialTab = "general", onClose }: Cos
                 </div>
               </div>
 
+              <label className="block">
+                <span className="mb-1.5 block text-[12px] font-medium text-[var(--e-text-2)]">
+                  宇宙简介
+                </span>
+                <textarea
+                  rows={2}
+                  value={cosmosDescDraft}
+                  onChange={(e) => setCosmosDescDraft(e.target.value)}
+                  placeholder="介绍一下这个宇宙的主题和氛围…"
+                  className="w-full rounded-[9px] border border-[var(--e-border)] bg-[var(--e-surface-soft)] p-2.5 text-[13px] text-[var(--e-text)] outline-none focus:border-[var(--e-accent)] resize-none"
+                />
+              </label>
+
               <div>
-                <Button variant="primary" size="md" onClick={saveGeneral}>
+                <Button variant="primary" size="md" onClick={() => void saveGeneral()}>
                   保存基础设置
                 </Button>
               </div>
@@ -462,28 +621,76 @@ export function CosmosManageModal({ open, initialTab = "general", onClose }: Cos
             </div>
           )}
 
+          {/* 频道与分组 */}
           {tab === "channels" && canManageChannels && (
-            <div className="space-y-5">
-              <div className="rounded-[12px] border border-[var(--e-border)] bg-[var(--e-surface-soft)] p-3.5">
-                <div className="mb-2 text-[12.5px] font-semibold text-[var(--e-text)]">频道分组</div>
+            <div className="space-y-4">
+              <div className="rounded-[14px] border border-[var(--e-border)] bg-[var(--e-surface-soft)] p-3.5">
+                <div className="mb-2.5 text-[12.5px] font-semibold text-[var(--e-text)]">
+                  频道分组（点击铅笔可重命名）
+                </div>
                 <div className="flex flex-wrap gap-2">
                   {groups.map((g) => {
                     const chCount = channels.filter((c) => c.groupId === g.id).length;
+                    const isEditing = editingGroupId === g.id;
                     return (
                       <div
                         key={g.id}
-                        className="inline-flex items-center gap-2 rounded-[8px] border border-[var(--e-border)] bg-[var(--e-surface-solid)] px-2.5 py-1 text-[12px]"
+                        className="inline-flex items-center gap-1.5 rounded-[9px] border border-[var(--e-border)] bg-[var(--e-surface-solid)] px-2.5 py-1.5 text-[12px]"
                       >
-                        <span className="font-medium text-[var(--e-text)]">{g.name}</span>
-                        <span className="text-[11px] text-[var(--e-text-3)]">{chCount} 频道</span>
-                        <button
-                          type="button"
-                          onClick={() => deleteGroup(g.id)}
-                          aria-label={`删除分组 ${g.name}`}
-                          className="text-[var(--e-text-3)] hover:text-[var(--e-danger)]"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
+                        {isEditing ? (
+                          <>
+                            <input
+                              value={editingGroupName}
+                              onChange={(e) => setEditingGroupName(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === "Enter") void saveGroupRename(g.id);
+                                if (e.key === "Escape") setEditingGroupId(null);
+                              }}
+                              autoFocus
+                              className="h-6 w-28 rounded-[6px] border border-[var(--e-accent)] bg-[var(--e-surface-soft)] px-2 text-[12px] text-[var(--e-text)] outline-none"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => void saveGroupRename(g.id)}
+                              aria-label="保存分组名"
+                              className="cursor-pointer text-[var(--e-accent)]"
+                            >
+                              <Check className="h-3.5 w-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setEditingGroupId(null)}
+                              aria-label="取消重命名"
+                              className="cursor-pointer text-[var(--e-text-3)]"
+                            >
+                              <X className="h-3.5 w-3.5" />
+                            </button>
+                          </>
+                        ) : (
+                          <>
+                            <span className="font-medium text-[var(--e-text)]">{g.name}</span>
+                            <span className="text-[11px] text-[var(--e-text-3)]">{chCount} 频道</span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingGroupId(g.id);
+                                setEditingGroupName(g.name);
+                              }}
+                              aria-label={`重命名分组 ${g.name}`}
+                              className="cursor-pointer text-[var(--e-text-3)] hover:text-[var(--e-accent)]"
+                            >
+                              <Pencil className="h-3 w-3" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void deleteGroup(g.id)}
+                              aria-label={`删除分组 ${g.name}`}
+                              className="cursor-pointer text-[var(--e-text-3)] hover:text-[var(--e-danger)]"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </>
+                        )}
                       </div>
                     );
                   })}
@@ -492,17 +699,20 @@ export function CosmosManageModal({ open, initialTab = "general", onClose }: Cos
                   <input
                     value={newGroupName}
                     onChange={(e) => setNewGroupName(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") void addGroup();
+                    }}
                     placeholder="输入新分组名称…"
                     className="h-8 flex-1 rounded-[8px] border border-[var(--e-border)] bg-[var(--e-surface-solid)] px-2.5 text-[12.5px] text-[var(--e-text)] outline-none focus:border-[var(--e-accent)]"
                   />
-                  <Button variant="soft" size="sm" onClick={addGroup}>
+                  <Button variant="soft" size="sm" onClick={() => void addGroup()}>
                     <Plus className="h-3.5 w-3.5" />
                     新建分组
                   </Button>
                 </div>
               </div>
 
-              <div className="rounded-[12px] border border-[var(--e-border)] bg-[var(--e-surface-soft)] p-3.5">
+              <div className="rounded-[14px] border border-[var(--e-border)] bg-[var(--e-surface-soft)] p-3.5">
                 <div className="mb-2.5 text-[12.5px] font-semibold text-[var(--e-text)]">新建频道</div>
                 <div className="grid gap-2.5 sm:grid-cols-2">
                   <input
@@ -542,7 +752,7 @@ export function CosmosManageModal({ open, initialTab = "general", onClose }: Cos
                       ]}
                     />
                   </div>
-                  <Button variant="primary" size="sm" onClick={addChannel}>
+                  <Button variant="primary" size="sm" onClick={() => void addChannel()}>
                     <Plus className="h-3.5 w-3.5" />
                     创建频道
                   </Button>
@@ -552,8 +762,11 @@ export function CosmosManageModal({ open, initialTab = "general", onClose }: Cos
               <div className="space-y-2.5">
                 {channels.map((ch) => {
                   const grantMode = grantModeByCh[ch.id] ?? "role";
-                  const defaultTarget = grantMode === "role" ? "creator" : members[0]?.id ?? "u_zhe";
+                  const defaultRole = roles.find((r) => r.code !== "owner")?.code ?? "admin";
+                  const defaultTarget = grantMode === "role" ? defaultRole : members[0]?.id ?? "";
                   const grantTarget = grantTargetByCh[ch.id] ?? defaultTarget;
+                  const isEditingCh = editingChannelId === ch.id;
+
                   return (
                     <div
                       key={ch.id}
@@ -562,9 +775,68 @@ export function CosmosManageModal({ open, initialTab = "general", onClose }: Cos
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex items-center gap-1.5 text-[13px] font-semibold text-[var(--e-text)]">
                           {ch.isPrivate && <Lock className="h-3.5 w-3.5 text-[var(--e-accent)]" />}
-                          <span>#{ch.name}</span>
+                          {isEditingCh ? (
+                            <div className="flex items-center gap-1">
+                              <input
+                                value={editingChannelName}
+                                onChange={(e) => setEditingChannelName(e.target.value)}
+                                onKeyDown={(e) => {
+                                  if (e.key === "Enter") void saveChannelRename(ch.id);
+                                  if (e.key === "Escape") setEditingChannelId(null);
+                                }}
+                                autoFocus
+                                className="h-7 w-36 rounded-[6px] border border-[var(--e-accent)] bg-[var(--e-surface-soft)] px-2 text-[12.5px] font-normal text-[var(--e-text)] outline-none"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => void saveChannelRename(ch.id)}
+                                aria-label="保存频道名"
+                                className="cursor-pointer text-[var(--e-accent)]"
+                              >
+                                <Check className="h-3.5 w-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setEditingChannelId(null)}
+                                aria-label="取消"
+                                className="cursor-pointer text-[var(--e-text-3)]"
+                              >
+                                <X className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                          ) : (
+                            <>
+                              <span>#{ch.name}</span>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditingChannelId(ch.id);
+                                  setEditingChannelName(ch.name);
+                                }}
+                                aria-label={`重命名频道 ${ch.name}`}
+                                className="cursor-pointer text-[var(--e-text-3)] hover:text-[var(--e-accent)]"
+                              >
+                                <Pencil className="h-3 w-3" />
+                              </button>
+                            </>
+                          )}
                         </div>
+
                         <div className="flex flex-wrap items-center gap-2">
+                          {groups.length > 1 && (
+                            <select
+                              aria-label="调整频道所属分组"
+                              value={ch.groupId}
+                              onChange={(e) => void moveChannelGroup(ch.id, e.target.value)}
+                              className="h-7 rounded-[7px] border border-[var(--e-border)] bg-[var(--e-surface-soft)] px-2 text-[11.5px] text-[var(--e-text-2)]"
+                            >
+                              {groups.map((g) => (
+                                <option key={g.id} value={g.id}>
+                                  {g.name}
+                                </option>
+                              ))}
+                            </select>
+                          )}
                           <SegmentedControl
                             value={ch.isPrivate ? "private" : "public"}
                             onChange={(v) =>
@@ -641,7 +913,7 @@ export function CosmosManageModal({ open, initialTab = "general", onClose }: Cos
                               ch.access.map((grant) => {
                                 const label =
                                   grant.type === "role"
-                                    ? `角色：${roles.find((r) => r.code === grant.id)?.name ?? grant.id}`
+                                    ? `角色：${roles.find((r) => r.code === grant.id || r.serverCode === grant.id)?.name ?? grant.id}`
                                     : `成员：${members.find((m) => m.id === grant.id)?.name ?? grant.id}`;
                                 return (
                                   <span
@@ -651,8 +923,9 @@ export function CosmosManageModal({ open, initialTab = "general", onClose }: Cos
                                     {label}
                                     <button
                                       type="button"
-                                      onClick={() => removeChannelGrant(ch.id, grant.type, grant.id)}
+                                      onClick={() => void removeChannelGrant(ch.id, grant.type, grant.id)}
                                       aria-label={`撤销 ${label}`}
+                                      className="cursor-pointer"
                                     >
                                       <X className="h-3 w-3" />
                                     </button>
@@ -668,7 +941,7 @@ export function CosmosManageModal({ open, initialTab = "general", onClose }: Cos
                                 setGrantModeByCh((prev) => ({ ...prev, [ch.id]: v }));
                                 setGrantTargetByCh((prev) => ({
                                   ...prev,
-                                  [ch.id]: v === "role" ? "creator" : members[0]?.id ?? "u_zhe",
+                                  [ch.id]: v === "role" ? defaultRole : members[0]?.id ?? "",
                                 }));
                               }}
                               options={[
@@ -697,7 +970,7 @@ export function CosmosManageModal({ open, initialTab = "general", onClose }: Cos
                                     </option>
                                   ))}
                             </select>
-                            <Button variant="soft" size="sm" onClick={() => addChannelGrant(ch.id)}>
+                            <Button variant="soft" size="sm" onClick={() => void addChannelGrant(ch.id)}>
                               <Plus className="h-3.5 w-3.5" />
                               授权
                             </Button>
@@ -711,49 +984,110 @@ export function CosmosManageModal({ open, initialTab = "general", onClose }: Cos
             </div>
           )}
 
+          {/* 角色与权限（支持重命名与删除自定义角色） */}
           {tab === "roles" && canManageRoles && selectedRole && (
-            <div className="grid gap-4 sm:grid-cols-[200px_1fr]">
+            <div className="grid gap-4 sm:grid-cols-[210px_1fr]">
               <div className="space-y-2">
                 {roles.map((r) => (
                   <button
                     key={r.code}
                     type="button"
-                    onClick={() => setSelectedRoleCode(r.code)}
-                    className={`flex w-full items-center justify-between rounded-[9px] px-3 py-2 text-left text-[12.5px] font-medium transition-colors ${
+                    onClick={() => {
+                      setSelectedRoleCode(r.code);
+                      setIsRenamingRole(false);
+                    }}
+                    className={`flex w-full cursor-pointer items-center justify-between rounded-[9px] px-3 py-2 text-left text-[12.5px] font-medium transition-colors ${
                       selectedRole.code === r.code
                         ? "bg-[var(--e-accent-soft)] text-[var(--e-accent)]"
                         : "bg-[var(--e-surface-soft)] text-[var(--e-text-2)] hover:text-[var(--e-text)]"
                     }`}
                   >
-                    <span className="inline-flex items-center gap-1.5">
-                      <Shield className="h-3.5 w-3.5" />
-                      {r.name}
+                    <span className="inline-flex min-w-0 items-center gap-1.5 truncate">
+                      <Shield className="h-3.5 w-3.5 shrink-0" />
+                      <span className="truncate">{r.name}</span>
                     </span>
-                    {r.locked && <Lock className="h-3 w-3 opacity-60" />}
+                    {r.locked && <Lock className="h-3 w-3 shrink-0 opacity-60" />}
                   </button>
                 ))}
                 <div className="flex gap-1.5 pt-2">
                   <input
                     value={newRoleName}
                     onChange={(e) => setNewRoleName(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") void addRole();
+                    }}
                     placeholder="新角色名…"
-                    className="h-8 min-w-0 flex-1 rounded-[8px] border border-[var(--e-border)] bg-[var(--e-surface-soft)] px-2 text-[12px] text-[var(--e-text)] outline-none"
+                    className="h-8 min-w-0 flex-1 rounded-[8px] border border-[var(--e-border)] bg-[var(--e-surface-soft)] px-2 text-[12px] text-[var(--e-text)] outline-none focus:border-[var(--e-accent)]"
                   />
-                  <Button variant="soft" size="sm" onClick={addRole}>
+                  <Button variant="soft" size="sm" onClick={() => void addRole()}>
                     +
                   </Button>
                 </div>
               </div>
 
-              <div className="rounded-[12px] border border-[var(--e-border)] bg-[var(--e-surface-soft)] p-4">
-                <div className="mb-3 flex items-center justify-between">
-                  <span className="text-[13.5px] font-semibold text-[var(--e-text)]">
-                    {selectedRole.name} · 权限配置
-                  </span>
-                  {selectedRole.locked && (
+              <div className="rounded-[14px] border border-[var(--e-border)] bg-[var(--e-surface-soft)] p-4">
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                  {isRenamingRole && !selectedRole.locked ? (
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        value={editingRoleName}
+                        onChange={(e) => setEditingRoleName(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") void saveRoleRename(selectedRole);
+                          if (e.key === "Escape") setIsRenamingRole(false);
+                        }}
+                        autoFocus
+                        className="h-7 w-40 rounded-[7px] border border-[var(--e-accent)] bg-[var(--e-surface-solid)] px-2 text-[13px] text-[var(--e-text)] outline-none"
+                      />
+                      <Button
+                        variant="primary"
+                        size="sm"
+                        onClick={() => void saveRoleRename(selectedRole)}
+                      >
+                        保存
+                      </Button>
+                      <Button variant="ghost" size="sm" onClick={() => setIsRenamingRole(false)}>
+                        取消
+                      </Button>
+                    </div>
+                  ) : (
+                    <div className="flex items-center gap-2">
+                      <span className="text-[13.5px] font-semibold text-[var(--e-text)]">
+                        {selectedRole.name} · 权限配置
+                      </span>
+                      {!selectedRole.locked && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingRoleName(selectedRole.name);
+                            setIsRenamingRole(true);
+                          }}
+                          aria-label="重命名角色"
+                          className="inline-flex cursor-pointer items-center gap-1 rounded-[6px] px-1.5 py-0.5 text-[11.5px] text-[var(--e-text-3)] hover:bg-[var(--e-hover)] hover:text-[var(--e-accent)]"
+                        >
+                          <Pencil className="h-3 w-3" />
+                          改名
+                        </button>
+                      )}
+                    </div>
+                  )}
+
+                  {selectedRole.locked ? (
                     <span className="text-[11.5px] text-[var(--e-text-3)]">社群主权限已锁定</span>
+                  ) : (
+                    !selectedRole.isSystem && (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => void deleteCustomRole(selectedRole)}
+                      >
+                        <Trash2 className="h-3.5 w-3.5 text-[var(--e-danger)]" />
+                        删除角色
+                      </Button>
+                    )
                   )}
                 </div>
+
                 <div className="divide-y divide-[var(--e-border-subtle)]">
                   {PERMISSION_LABELS.map((item) => (
                     <div key={item.code} className="flex items-center justify-between gap-3 py-2.5">
@@ -766,7 +1100,7 @@ export function CosmosManageModal({ open, initialTab = "general", onClose }: Cos
                       <Switch
                         checked={selectedRole.permissions.includes(item.code)}
                         disabled={selectedRole.locked}
-                        onChange={() => toggleRolePermission(selectedRole.code, item.code)}
+                        onChange={() => void toggleRolePermission(selectedRole, item.code)}
                         label={item.label}
                       />
                     </div>
@@ -776,6 +1110,7 @@ export function CosmosManageModal({ open, initialTab = "general", onClose }: Cos
             </div>
           )}
 
+          {/* 帖子管理 */}
           {tab === "posts" && canManagePosts && (
             <div className="divide-y divide-[var(--e-border-subtle)] rounded-[12px] border border-[var(--e-border)] bg-[var(--e-surface-solid)]">
               {posts.length === 0 ? (
@@ -848,6 +1183,7 @@ export function CosmosManageModal({ open, initialTab = "general", onClose }: Cos
             </div>
           )}
 
+          {/* 成员与入宇审批 */}
           {tab === "members" && (canApproveJoin || canManageRoles) && (
             <div className="space-y-4">
               {canApproveJoin && (
@@ -867,15 +1203,26 @@ export function CosmosManageModal({ open, initialTab = "general", onClose }: Cos
                         >
                           <div>
                             <div className="text-[13px] font-semibold text-[var(--e-text)]">
-                              {req.name} · <span className="font-normal text-[var(--e-text-3)]">{req.cosmosName}</span>
+                              {req.name} ·{" "}
+                              <span className="font-normal text-[var(--e-text-3)]">
+                                {req.cosmosName}
+                              </span>
                             </div>
                             <div className="text-[12px] text-[var(--e-text-2)]">{req.note}</div>
                           </div>
                           <div className="flex gap-1.5">
-                            <Button variant="ghost" size="sm" onClick={() => handleJoinRequest(req.id, false)}>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => void handleJoinRequest(req.id, false)}
+                            >
                               忽略
                             </Button>
-                            <Button variant="primary" size="sm" onClick={() => handleJoinRequest(req.id, true)}>
+                            <Button
+                              variant="primary"
+                              size="sm"
+                              onClick={() => void handleJoinRequest(req.id, true)}
+                            >
                               通过
                             </Button>
                           </div>
@@ -887,60 +1234,86 @@ export function CosmosManageModal({ open, initialTab = "general", onClose }: Cos
               )}
 
               <div className="divide-y divide-[var(--e-border-subtle)] rounded-[12px] border border-[var(--e-border)] bg-[var(--e-surface-solid)]">
-                {members.map((m) => {
-                  const roleName = roles.find((r) => r.code === m.roleCode)?.name ?? "普通成员";
-                  return (
-                    <div key={m.id} className="flex items-center justify-between gap-3 px-3.5 py-2.5">
-                      <div className="flex items-center gap-2.5">
-                        <span
-                          className="inline-flex h-8 w-8 items-center justify-center rounded-full text-[12px] font-semibold text-white"
-                          style={{ background: m.color }}
-                        >
-                          {m.avatar}
-                        </span>
-                        <span className="text-[13px] font-medium text-[var(--e-text)]">{m.name}</span>
-                      </div>
+                {members.length === 0 ? (
+                  <div className="p-6 text-center text-[12.5px] text-[var(--e-text-3)]">
+                    暂无成员数据
+                  </div>
+                ) : (
+                  members.map((m) => {
+                    const matchedRole = roles.find(
+                      (r) => r.code === m.roleCode || r.serverCode === m.roleCode,
+                    );
+                    const roleName = matchedRole?.name ?? "普通成员";
+                    return (
+                      <div key={m.id} className="flex items-center justify-between gap-3 px-3.5 py-2.5">
+                        <div className="flex min-w-0 items-center gap-2.5">
+                          <span
+                            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[12px] font-semibold text-white"
+                            style={{ background: m.color }}
+                          >
+                            {m.avatar}
+                          </span>
+                          <div className="min-w-0">
+                            <div className="truncate text-[13px] font-medium text-[var(--e-text)]">
+                              {m.name}
+                            </div>
+                            {m.name !== m.id && (
+                              <div className="truncate text-[11px] text-[var(--e-text-3)]">
+                                ID: {m.id}
+                              </div>
+                            )}
+                          </div>
+                        </div>
 
-                      {canManageRoles && m.roleCode !== "owner" ? (
-                        <select
-                          value={m.roleCode}
-                          onChange={async (e) => {
-                            const nextRole = e.target.value;
-                            if (client) {
-                              try {
-                                await client.cmty.assignRole(currentCosmos.key, m.id, nextRole);
-                              } catch (err) {
-                                setToast(
-                                  err instanceof Error ? `分配角色失败：${err.message}` : "分配角色失败",
-                                );
-                                return;
+                        {canManageRoles && m.roleCode !== "owner" ? (
+                          <select
+                            value={matchedRole?.code ?? m.roleCode}
+                            onChange={async (e) => {
+                              const nextCode = e.target.value;
+                              const nextRoleObj = roles.find((r) => r.code === nextCode);
+                              const serverRoleCode = nextRoleObj?.serverCode || nextCode;
+                              if (client) {
+                                try {
+                                  await client.cmty.assignRole(
+                                    currentCosmos.key,
+                                    m.id,
+                                    serverRoleCode,
+                                  );
+                                } catch (err) {
+                                  setToast(
+                                    err instanceof Error
+                                      ? `分配角色失败：${err.message}`
+                                      : "分配角色失败",
+                                  );
+                                  return;
+                                }
                               }
-                            }
-                            setMembers((prev) =>
-                              prev.map((item) =>
-                                item.id === m.id ? { ...item, roleCode: nextRole } : item,
-                              ),
-                            );
-                            setToast(`已更新 ${m.name} 的角色`);
-                          }}
-                          className="h-8 rounded-[8px] border border-[var(--e-border)] bg-[var(--e-surface-soft)] px-2 text-[12px] text-[var(--e-text)]"
-                        >
-                          {roles
-                            .filter((r) => r.code !== "owner")
-                            .map((r) => (
-                              <option key={r.code} value={r.code}>
-                                {r.name}
-                              </option>
-                            ))}
-                        </select>
-                      ) : (
-                        <span className="rounded-[7px] bg-[var(--e-surface-soft)] px-2 py-0.5 text-[11.5px] font-medium text-[var(--e-text-2)]">
-                          {roleName}
-                        </span>
-                      )}
-                    </div>
-                  );
-                })}
+                              setMembers((prev) =>
+                                prev.map((item) =>
+                                  item.id === m.id ? { ...item, roleCode: nextCode } : item,
+                                ),
+                              );
+                              setToast(`已将 ${m.name} 设为「${nextRoleObj?.name ?? nextCode}」`);
+                            }}
+                            className="h-8 rounded-[8px] border border-[var(--e-border)] bg-[var(--e-surface-soft)] px-2 text-[12px] text-[var(--e-text)]"
+                          >
+                            {roles
+                              .filter((r) => r.code !== "owner")
+                              .map((r) => (
+                                <option key={r.code} value={r.code}>
+                                  {r.name}
+                                </option>
+                              ))}
+                          </select>
+                        ) : (
+                          <span className="rounded-[7px] bg-[var(--e-surface-soft)] px-2 py-0.5 text-[11.5px] font-medium text-[var(--e-text-2)]">
+                            {roleName}
+                          </span>
+                        )}
+                      </div>
+                    );
+                  })
+                )}
               </div>
             </div>
           )}
@@ -962,7 +1335,7 @@ export function CosmosManageModal({ open, initialTab = "general", onClose }: Cos
             <Button variant="ghost" onClick={() => setDangerAction(null)}>
               取消
             </Button>
-            <Button variant="danger" onClick={confirmDanger}>
+            <Button variant="danger" onClick={() => void confirmDanger()}>
               {dangerAction === "transfer" ? "确认转让" : "确认解散"}
             </Button>
           </>

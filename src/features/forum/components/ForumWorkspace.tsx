@@ -21,7 +21,7 @@ import { SegmentedControl } from "@/shared/ui/SegmentedControl";
 import { hasPermission } from "@/features/cosmos/permissions";
 import { useMistoSdk } from "@/adapters/sdk/MistoSdkProvider";
 import { createRequestId } from "@/adapters/sdk/mistoBridge";
-import { formatShortTime } from "@/adapters/sdk/mistoSdkSync";
+import { formatShortTime, resolveUserNames } from "@/adapters/sdk/mistoSdkSync";
 import {
   activeChannelIdAtom,
   forumPostsAtom,
@@ -80,11 +80,17 @@ export function ForumWorkspace({ onOpenManagePosts, onReportPost }: ForumWorkspa
         client.cmch.getArticle(chId, post.id),
         client.cmch.listComments(chId, { articleId: post.id, limit: 50 }),
       ]);
+      const commentItems = commentsPage.items ?? [];
+      const nameMap = await resolveUserNames(client, [
+        detail.authorId,
+        ...commentItems.map((c) => c.authorId),
+      ]);
       setPosts((prev) =>
         prev.map((p) =>
           p.id === post.id
             ? {
                 ...p,
+                author: nameMap.get(detail.authorId) || p.author,
                 body: detail.body || p.body,
                 version: detail.version,
                 pinned: Boolean(detail.pinned),
@@ -92,9 +98,9 @@ export function ForumWorkspace({ onOpenManagePosts, onReportPost }: ForumWorkspa
                 locked: Boolean(detail.moderatorClosed || detail.authorClosed),
                 likes: detail.reactionCount ?? p.likes,
                 reactedByMe: Boolean(detail.reactedByMe),
-                comments: (commentsPage.items ?? []).map((c) => ({
+                comments: commentItems.map((c) => ({
                   id: c.commentId,
-                  author: c.authorId,
+                  author: nameMap.get(c.authorId) || c.authorId,
                   authorId: c.authorId,
                   time: formatShortTime(c.createdAt),
                   text: c.body,

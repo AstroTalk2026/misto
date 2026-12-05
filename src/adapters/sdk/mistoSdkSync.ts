@@ -70,6 +70,49 @@ export function extractPayloadText(payload?: Record<string, unknown>, fallback =
   return fallback || "[消息]";
 }
 
+/** 批量解析 userId -> 真实用户昵称，优先用缓存，缺失再批量请求 batchPublicInfo。 */
+export async function resolveUserNames(
+  client: IMClient | null,
+  userIds: readonly string[],
+): Promise<Map<string, string>> {
+  const result = new Map<string, string>();
+  if (!client) return result;
+
+  const unique = Array.from(new Set(userIds.map((id) => id?.trim()).filter(Boolean) as string[]));
+  const missing: string[] = [];
+
+  for (const id of unique) {
+    const cached = client.user.getCachedProfile(id);
+    if (cached?.nickname?.trim()) {
+      result.set(id, cached.nickname.trim());
+    } else {
+      missing.push(id);
+    }
+  }
+
+  for (let i = 0; i < missing.length; i += 50) {
+    const batch = missing.slice(i, i + 50);
+    try {
+      const profiles = await client.user.batchPublicInfo(batch);
+      for (const p of profiles ?? []) {
+        if (p?.userId && p.nickname?.trim()) {
+          result.set(p.userId, p.nickname.trim());
+        }
+      }
+    } catch {
+      /* 批量资料查询失败时回退到 resolveDisplayName */
+    }
+  }
+
+  for (const id of unique) {
+    if (!result.has(id)) {
+      result.set(id, client.user.resolveDisplayName(id));
+    }
+  }
+
+  return result;
+}
+
 export function mapCommunityToCosmos(
   raw: {
     communityId: string;
@@ -216,11 +259,18 @@ export async function syncChannelHistory(
   await client.cmch.enterChannel(channelId).catch(() => {});
   const history = await client.cmch.getHistory(channelId, { size: 40 });
   const list = history?.messages ?? [];
+  const nameMap = await resolveUserNames(
+    client,
+    list.map((m) => m.from).filter(Boolean),
+  );
   return list
     .slice()
     .sort((a, b) => (a.sendTime || 0) - (b.sendTime || 0))
     .map((m) => {
-      const authorName = m.nick || (m.from === currentUserId ? "我" : m.from);
+      const authorName =
+        m.nick?.trim() ||
+        nameMap.get(m.from) ||
+        (m.from === currentUserId ? "我" : m.from);
       return {
         id: m.serverMsgId || m.clientMsgId || `cm_${m.conversationSeq}`,
         serverMsgId: m.serverMsgId,
@@ -241,16 +291,22 @@ export async function syncForumArticles(
   channelId: string,
 ): Promise<ForumPost[]> {
   const page = await client.cmch.listArticles(channelId, { limit: 30 });
-  return (page?.items ?? []).map((item) => {
+  const items = page?.items ?? [];
+  const nameMap = await resolveUserNames(
+    client,
+    items.map((i) => i.authorId).filter(Boolean),
+  );
+  return items.map((item) => {
     const firstTag = item.tags?.[0];
     const tag: ForumPost["tag"] =
       firstTag === "工具实操" || firstTag === "避坑指南" ? firstTag : "拉片拆解";
+    const authorName = nameMap.get(item.authorId) || item.authorId;
     return {
       id: item.articleId,
       channelId: item.channelId,
       version: item.version,
       tag,
-      author: item.authorId,
+      author: authorName,
       authorId: item.authorId,
       time: formatShortTime(item.createdAt),
       pinned: Boolean(item.pinned),
@@ -382,7 +438,9 @@ export function useMistoSdkSync() {
 
         const mappedGroups =
           groupsRes.status === "fulfilled" && groupsRes.value.length > 0
-            ? groupsRes.value.map((g) => ({ id: g.groupId, name: g.groupName }))
+            ? [...groupsRes.value]
+                .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0))
+                .map((g) => ({ id: g.groupId, name: g.groupName }))
             : [{ id: "default", name: "交流频道" }];
 
         let rawChannels: Array<{
@@ -466,36 +524,52 @@ export function useMistoSdkSync() {
         setActiveChannelId(firstChId);
 
         if (membersRes.status === "fulfilled") {
-          setMembers(
-            (membersRes.value.members ?? []).map((m) => {
-              const name = m.nickname || m.userId;
-              return {
-                id: m.userId,
-                name,
-                avatar: Array.from(name.trim())[0] || "M",
-                color: pickAvatarColor(m.userId),
-                roleCode: mapRoleCode(m.roleCodes?.[0]),
-              };
-            }),
+          const rawMembers = membersRes.value.members ?? [];
+          const nameMap = await resolveUserNames(
+            client,
+            rawMembers.filter((m) => !m.nickname?.trim()).map((m) => m.userId),
           );
+          if (!cancelled) {
+            setMembers(
+              rawMembers.map((m) => {
+                const name = m.nickname?.trim() || nameMap.get(m.userId) || m.userId;
+                const rawRole = m.roleCodes?.[0];
+                const isBuiltIn =
+                  rawRole === "cmty_owner" ||
+                  rawRole === "cmty_admin" ||
+                  rawRole === "cmty_member";
+                return {
+                  id: m.userId,
+                  name,
+                  avatar: Array.from(name.trim())[0] || "M",
+                  color: pickAvatarColor(m.userId),
+                  roleCode: isBuiltIn ? mapRoleCode(rawRole) : rawRole || "member",
+                };
+              }),
+            );
+          }
         }
 
         if (rolesRes.status === "fulfilled" && rolesRes.value.length > 0) {
-          const mappedRoles: CosmosRole[] = rolesRes.value.map((r) => {
-            const normalized = mapRoleCode(r.roleCode);
-            const template = DEFAULT_ROLES.find((d) => d.code === normalized);
-            const isBuiltIn =
-              r.roleCode === "cmty_owner" ||
-              r.roleCode === "cmty_admin" ||
-              r.roleCode === "cmty_member";
-            return {
-              code: isBuiltIn ? normalized : r.roleCode,
-              name: r.roleName || template?.name || r.roleCode,
-              priority: template?.priority ?? 10,
-              locked: normalized === "owner",
-              permissions: template?.permissions ?? [],
-            };
-          });
+          const mappedRoles: CosmosRole[] = [...rolesRes.value]
+            .sort((a, b) => (b.priority ?? 0) - (a.priority ?? 0))
+            .map((r) => {
+              const normalized = mapRoleCode(r.roleCode);
+              const template = DEFAULT_ROLES.find((d) => d.code === normalized);
+              const isBuiltIn =
+                r.roleCode === "cmty_owner" ||
+                r.roleCode === "cmty_admin" ||
+                r.roleCode === "cmty_member";
+              return {
+                code: isBuiltIn ? normalized : r.roleCode,
+                serverCode: r.roleCode,
+                name: r.roleName || template?.name || r.roleCode,
+                priority: r.priority ?? template?.priority ?? 10,
+                locked: normalized === "owner",
+                isSystem: Boolean(r.isSystem || isBuiltIn),
+                permissions: template?.permissions ?? [],
+              };
+            });
           setRoles(mappedRoles);
         }
 
@@ -512,17 +586,23 @@ export function useMistoSdkSync() {
         }
 
         if (joinsRes.status === "fulfilled") {
-          const rawJoins = (joinsRes.value as { requests?: Array<Record<string, unknown>> }).requests ?? [];
-          setJoinRequests(
-            rawJoins.map((r, idx) => ({
-              id: String(r.requestId ?? idx),
-              numericRequestId: Number(r.requestId ?? 0),
-              name: String(r.nickname || r.userId || "新成员"),
-              cosmosName: activeCosmosKey,
-              note: String(r.requestMessage || "申请加入当前宇宙"),
-              time: formatShortTime(Number(r.createdAt ?? Date.now())),
-            })),
+          const rawJoins = joinsRes.value.records ?? [];
+          const joinNameMap = await resolveUserNames(
+            client,
+            rawJoins.filter((r) => !r.nickname?.trim()).map((r) => r.userId),
           );
+          if (!cancelled) {
+            setJoinRequests(
+              rawJoins.map((r) => ({
+                id: String(r.requestId),
+                numericRequestId: r.requestId,
+                name: r.nickname?.trim() || joinNameMap.get(r.userId) || r.userId,
+                cosmosName: currentCosmos?.name || activeCosmosKey,
+                note: r.requestMessage || "申请加入当前宇宙",
+                time: formatShortTime(r.requestTime),
+              })),
+            );
+          }
         } else {
           setJoinRequests([]);
         }
