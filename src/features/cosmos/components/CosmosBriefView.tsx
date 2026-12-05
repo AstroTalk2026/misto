@@ -1,178 +1,618 @@
 "use client";
-/** 今日宇宙简报：完全基于当前宇宙的真实频道、干货与私聊数据动态汇总。 */
+/** 今日宇宙简报（Bento 仪表盘）：全量基于 @astro/sdk 真实封面、在线人数、置顶/精华帖、语音大厅、成员头衔、频道导航与私聊动态。 */
 import { useAtomValue, useSetAtom } from "jotai";
-import { ChevronRight, Link2, Mic } from "lucide-react";
 import {
+  ArrowRight,
+  ChevronRight,
+  FileText,
+  Hash,
+  Heart,
+  Link2,
+  Lock,
+  MessageSquare,
+  Mic,
+  Pin,
+  Radio,
+  ShieldAlert,
+  Sparkles,
+  Users,
+} from "lucide-react";
+import {
+  activeChannelIdAtom,
   activeCosmosKeyAtom,
+  activeDmPeerIdAtom,
+  activeForumChannelIdAtom,
+  activeForumPostIdAtom,
+  channelGroupsAtom,
   channelsAtom,
   cosmosListAtom,
+  cosmosMembersAtom,
   dmPeersAtom,
   forumPostsAtom,
+  forumReturnTabAtom,
+  joinRequestsAtom,
+  personaAtom,
+  rolesAtom,
   toastAtom,
 } from "../model/mistoStore";
+import { canAccessChannel, hasPermission } from "../permissions";
+import type { ManageTab } from "./CosmosManageModal";
 import { activeSpaceTabAtom, drawerAtom } from "@/shared/state/appAtoms";
-import { useMistoT } from "@/shared/i18n/messages";
+import { useI18n } from "@/shared/i18n";
 import { Button } from "@/shared/ui/Button";
 import { MistoAvatar } from "@/shared/ui/MistoAvatar";
 import { featureFlags } from "@/shared/config/features";
+import { useMistoSdk } from "@/adapters/sdk/MistoSdkProvider";
+import { useVoiceRoom } from "@/features/voice/model/VoiceRoomProvider";
 
-export function CosmosBriefView({ onOpenInvite }: { onOpenInvite?: () => void }) {
-  const t = useMistoT();
+interface CosmosBriefViewProps {
+  onOpenInvite?: () => void;
+  onOpenManage?: (tab: ManageTab) => void;
+}
+
+export function CosmosBriefView({ onOpenInvite, onOpenManage }: CosmosBriefViewProps) {
+  const { t } = useI18n();
+  const { user } = useMistoSdk();
   const cosmosList = useAtomValue(cosmosListAtom);
   const activeKey = useAtomValue(activeCosmosKeyAtom);
+  const groups = useAtomValue(channelGroupsAtom);
   const channels = useAtomValue(channelsAtom);
   const posts = useAtomValue(forumPostsAtom);
+  const members = useAtomValue(cosmosMembersAtom);
   const peers = useAtomValue(dmPeersAtom);
+  const joinRequests = useAtomValue(joinRequestsAtom);
+  const persona = useAtomValue(personaAtom);
+  const roles = useAtomValue(rolesAtom);
+
   const setTab = useSetAtom(activeSpaceTabAtom);
   const setDrawer = useSetAtom(drawerAtom);
+  const setActiveChannelId = useSetAtom(activeChannelIdAtom);
+  const setActiveForumChannelId = useSetAtom(activeForumChannelIdAtom);
+  const setActiveForumPostId = useSetAtom(activeForumPostIdAtom);
+  const setForumReturnTab = useSetAtom(forumReturnTabAtom);
+  const setActiveDmPeerId = useSetAtom(activeDmPeerIdAtom);
   const setToast = useSetAtom(toastAtom);
+  const { joinedRoom } = useVoiceRoom();
 
   const current = cosmosList.find((c) => c.key === activeKey) ?? cosmosList[0];
   if (!current) return null;
 
-  const latestPost = posts[0] ?? null;
-  const unreadDmCount = peers.reduce((sum, p) => sum + p.unread, 0);
-  const latestPeer = peers.find((p) => p.unread > 0) ?? peers[0] ?? null;
+  const visibleChannels = channels.filter((c) =>
+    canAccessChannel(c, user?.userId ?? "", persona),
+  );
+  const textChannels = visibleChannels.filter((c) => c.channelType !== "voice");
+  const voiceChannels = visibleChannels.filter((c) => c.channelType === "voice");
 
-  const notify = (msg: string) => {
-    setToast(msg);
+  const featuredPosts = posts
+    .slice()
+    .sort((a, b) => {
+      const pinDiff = Number(b.pinned) - Number(a.pinned);
+      if (pinDiff !== 0) return pinDiff;
+      return Number(b.essence) - Number(a.essence);
+    })
+    .slice(0, 5);
+
+  const canApproveJoin =
+    persona === "owner" || persona === "admin" || hasPermission(persona, "approve_join", roles);
+  const canManagePosts =
+    persona === "owner" || persona === "admin" || hasPermission(persona, "manage_posts", roles);
+  const pendingReviewPostsCount = posts.filter((p) => p.previewable && !p.previewApproved).length;
+  const showAdminTodo =
+    (canApproveJoin && joinRequests.length > 0) || (canManagePosts && pendingReviewPostsCount > 0);
+
+  const unreadDmCount = peers.reduce((sum, p) => sum + p.unread, 0);
+  const recentPeers = peers
+    .slice()
+    .sort((a, b) => b.unread - a.unread || Number(b.pinned) - Number(a.pinned))
+    .slice(0, 3);
+
+  // 优先展示有自定义头衔或管理身份的活跃成员
+  const highlightedMembers = members
+    .slice()
+    .sort((a, b) => {
+      const rank = (code: string, name?: string) =>
+        code === "owner" ? 4 : code === "admin" ? 3 : name && name !== "社群成员" ? 2 : 1;
+      return rank(b.roleCode, b.roleName) - rank(a.roleCode, a.roleName);
+    })
+    .slice(0, 8);
+
+  const openPostDetail = (postId: string, channelId?: string) => {
+    setActiveForumChannelId(channelId || "all");
+    setActiveForumPostId(postId);
+    setForumReturnTab(null);
+    setTab("forum");
   };
 
+  const enterTextChannel = (channelId?: string) => {
+    if (channelId) setActiveChannelId(channelId);
+    setTab("channel");
+  };
+
+  const enterVoiceChannel = (channelId?: string) => {
+    if (channelId) setActiveChannelId(channelId);
+    setTab("voice");
+  };
+
+  const groupIds = new Set(groups.map((g) => g.id));
+  const groupedSections = [
+    ...groups
+      .map((g) => ({
+        id: g.id,
+        name: g.name,
+        items: textChannels.filter((c) => c.groupId === g.id),
+      }))
+      .filter((s) => s.items.length > 0),
+    ...(textChannels.some((c) => !groupIds.has(c.groupId))
+      ? [
+          {
+            id: "__ungrouped__",
+            name: t("brief_channels_title"),
+            items: textChannels.filter((c) => !groupIds.has(c.groupId)),
+          },
+        ]
+      : []),
+  ];
+
+  const accessBadge =
+    current.accessRule === "invite"
+      ? t("manage_access_invite")
+      : current.accessRule === "apply"
+        ? t("manage_access_apply")
+        : t("manage_access_open");
+
   return (
-    <section className="mx-auto w-full max-w-[1120px] space-y-6 overflow-y-auto px-5 py-7 sm:px-8">
-      <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
-        <div className="flex items-start gap-4">
-          <MistoAvatar
-            src={current.avatarUrl}
-            fallback={current.avatar}
-            bg={current.gradient}
-            alt={current.name}
-            className="h-14 w-14 rounded-[16px] text-lg shadow-sm"
-          />
-          <div className="space-y-1.5">
-            <div className="inline-flex items-center gap-2 rounded-full border border-[var(--e-ai-border)] [background:var(--e-ai-soft)] px-3 py-0.5 text-xs font-medium">
-              <span className="misto-orb h-2 w-2 rounded-full" />
-              <span>{current.cat || "宇宙动态概览"}</span>
-            </div>
-            <h1 className="text-2xl font-semibold tracking-tight">{current.name}</h1>
-            <p className="text-[13px] text-[var(--e-muted)]">{current.desc}</p>
+    <section className="mx-auto w-full max-w-[1180px] space-y-5 overflow-y-auto px-5 py-6 sm:px-8">
+      {/* 1. 沉浸式社群 Hero 封面卡 */}
+      <div className="overflow-hidden rounded-[22px] border border-[var(--e-border)] bg-[var(--e-glass)] backdrop-blur-xl shadow-[var(--e-shadow)]">
+        <div
+          className="relative h-28 w-full sm:h-36"
+          style={{ background: current.gradient }}
+        >
+          {current.bannerUrl && (
+            <img
+              src={current.bannerUrl}
+              alt={current.name}
+              className="h-full w-full object-cover"
+            />
+          )}
+          <div className="absolute inset-0 bg-gradient-to-t from-black/45 via-black/10 to-transparent" />
+          <div className="absolute top-3.5 right-4 flex items-center gap-1.5">
+            {current.cat && (
+              <span className="rounded-full bg-black/35 px-2.5 py-0.5 text-[11px] font-medium text-white backdrop-blur-md">
+                {current.cat}
+              </span>
+            )}
+            <span className="rounded-full bg-black/35 px-2.5 py-0.5 text-[11px] font-medium text-white backdrop-blur-md">
+              {current.vis === "私密" ? t("common_private") : t("common_public")} · {accessBadge}
+            </span>
           </div>
         </div>
-        <Button
-          variant="glass"
-          onClick={() => {
-            if (onOpenInvite) {
-              onOpenInvite();
-            } else {
-              void navigator.clipboard?.writeText(`${window.location.origin}/?cosmos=${current.key}`);
-              notify(`已复制「${current.name}」邀请链接`);
-            }
-          }}
-        >
-          <Link2 size={14} />
-          <span>{t.brief.inviteFriends}</span>
-        </Button>
-      </div>
 
-      {featureFlags.enablePublicVoice && (
-        <div
-          onClick={() => setTab("voice")}
-          className="flex cursor-pointer flex-col justify-between gap-4 rounded-[20px] border border-[var(--e-border)] bg-[var(--e-glass)] p-5 backdrop-blur-xl shadow-[var(--e-shadow)] transition hover:-translate-y-0.5 sm:flex-row sm:items-center"
-        >
-          <div className="flex min-w-0 items-center gap-4">
-            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[var(--e-success-soft)] text-[var(--e-online)]">
-              <Mic size={20} />
-            </div>
-            <div className="min-w-0">
-              <div className="text-xs font-medium text-[var(--e-online)]">{t.brief.voiceChannel}</div>
-              <div className="mt-0.5 truncate text-base font-semibold">{current.voiceTitle}</div>
-              <div className="mt-1 truncate text-xs text-[var(--e-muted)]">
-                {t.brief.voiceHint}
+        <div className="px-6 pb-5 pt-0">
+          <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
+            <div className="flex min-w-0 items-end gap-4">
+              <div className="-mt-8 shrink-0">
+                <MistoAvatar
+                  src={current.avatarUrl}
+                  fallback={current.avatar}
+                  bg={current.themeColor || current.gradient}
+                  alt={current.name}
+                  className="h-16 w-16 rounded-[18px] text-xl ring-4 ring-[var(--e-surface)] shadow-md"
+                />
+              </div>
+              <div className="min-w-0 pt-2">
+                <h1 className="truncate text-[22px] font-bold tracking-tight text-[var(--e-ink)]">
+                  {current.name}
+                </h1>
+                <p className="mt-1 line-clamp-2 text-[13px] leading-relaxed text-[var(--e-muted)]">
+                  {current.desc}
+                </p>
               </div>
             </div>
+
+            <div className="flex shrink-0 flex-wrap items-center gap-2">
+              <Button
+                variant="glass"
+                size="md"
+                onClick={() => {
+                  if (onOpenInvite) {
+                    onOpenInvite();
+                  } else {
+                    void navigator.clipboard?.writeText(
+                      `${window.location.origin}/?cosmos=${current.key}`,
+                    );
+                    setToast(`已复制「${current.name}」邀请链接`);
+                  }
+                }}
+              >
+                <Link2 size={14} />
+                <span>{t("brief_invite_friends")}</span>
+              </Button>
+              <Button
+                variant="primary"
+                size="md"
+                onClick={() => enterTextChannel(textChannels[0]?.id)}
+              >
+                <span>{t("brief_enter_lobby")}</span>
+                <ArrowRight size={14} />
+              </Button>
+            </div>
           </div>
-          <span className="inline-flex h-8 shrink-0 items-center justify-center rounded-[9px] bg-[var(--e-online)] px-4 text-xs font-semibold text-white">
-            {t.brief.enterVoice}
-          </span>
+
+          {/* 实时核心指标胶囊 */}
+          <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-[var(--e-border)] pt-3.5 text-[12px]">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--e-success-soft)] px-3 py-1 font-medium text-[var(--e-success)]">
+              <span className="h-2 w-2 rounded-full bg-[var(--e-online)]" />
+              {t("brief_online_count", { count: current.online || members.length })}
+            </span>
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--e-subtle)] px-3 py-1 font-medium text-[var(--e-ink2)]">
+              <Users className="h-3.5 w-3.5 text-[var(--e-muted)]" />
+              {t("brief_members_count", { count: current.members || members.length })}
+            </span>
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--e-subtle)] px-3 py-1 font-medium text-[var(--e-ink2)]">
+              <Hash className="h-3.5 w-3.5 text-[var(--e-muted)]" />
+              {t("brief_channels_count", { count: visibleChannels.length })}
+            </span>
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--e-subtle)] px-3 py-1 font-medium text-[var(--e-ink2)]">
+              <FileText className="h-3.5 w-3.5 text-[var(--e-muted)]" />
+              {t("brief_posts_count", { count: posts.length })}
+            </span>
+          </div>
+        </div>
+      </div>
+
+      {/* 2. 管理员待办提醒条（有待审批申请或待审帖子时显示） */}
+      {showAdminTodo && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-[16px] border border-[rgba(217,119,6,0.25)] bg-[rgba(217,119,6,0.08)] px-4 py-3 text-[12.5px]">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <span className="inline-flex items-center gap-1.5 font-semibold text-[#b45309]">
+              <ShieldAlert className="h-4 w-4" />
+              {t("brief_admin_todo")}
+            </span>
+            {canApproveJoin && joinRequests.length > 0 && (
+              <span className="rounded-full bg-[var(--e-surface)] px-2.5 py-0.5 font-medium text-[var(--e-ink)]">
+                {t("brief_pending_joins", { count: joinRequests.length })}
+              </span>
+            )}
+            {canManagePosts && pendingReviewPostsCount > 0 && (
+              <span className="rounded-full bg-[var(--e-surface)] px-2.5 py-0.5 font-medium text-[var(--e-ink)]">
+                {t("brief_pending_posts", { count: pendingReviewPostsCount })}
+              </span>
+            )}
+          </div>
+          <div className="flex items-center gap-2">
+            {canApproveJoin && joinRequests.length > 0 && onOpenManage && (
+              <Button variant="glass" size="sm" onClick={() => onOpenManage("members")}>
+                {t("brief_review_now")}
+              </Button>
+            )}
+            {canManagePosts && pendingReviewPostsCount > 0 && onOpenManage && (
+              <Button variant="soft" size="sm" onClick={() => onOpenManage("posts")}>
+                {t("forum_manage_posts")}
+              </Button>
+            )}
+          </div>
         </div>
       )}
 
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-        <article
-          onClick={() => setTab("forum")}
-          className="flex cursor-pointer flex-col justify-between gap-3 rounded-[20px] border border-[var(--e-border)] bg-[var(--e-glass)] p-5 backdrop-blur-xl shadow-[var(--e-shadow)] transition hover:-translate-y-0.5"
-        >
-          <div className="space-y-2">
-            <div className="flex justify-between text-xs text-[var(--e-muted)]">
-              <span className="font-medium text-[var(--e-accent)]">{t.brief.forumTitle}</span>
-              <span>{t.brief.postsCount(posts.length)}</span>
+      {/* 3. 主 Bento 网格：左 2/3 置顶与精选帖子 + 右 1/3 语音大厅与成员墙 */}
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
+        {/* 左侧：置顶与精选帖子 */}
+        <article className="flex flex-col rounded-[20px] border border-[var(--e-border)] bg-[var(--e-glass)] p-5 backdrop-blur-xl shadow-[var(--e-shadow)]">
+          <div className="mb-3.5 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span className="flex h-8 w-8 items-center justify-center rounded-[10px] bg-[var(--e-active)] text-[var(--e-accent)]">
+                <Sparkles className="h-4 w-4" />
+              </span>
+              <h2 className="text-[15px] font-bold text-[var(--e-ink)]">
+                {t("brief_featured_posts")}
+              </h2>
             </div>
-            <h3 className="text-[15px] font-semibold leading-snug">
-              {latestPost ? latestPost.title : t.brief.noPosts}
-            </h3>
-            <p className="line-clamp-2 text-xs leading-relaxed text-[var(--e-ink2)]">
-              {latestPost ? latestPost.aiSummary : t.brief.noPostsHint}
-            </p>
+            <button
+              type="button"
+              onClick={() => {
+                setActiveForumPostId(null);
+                setTab("forum");
+              }}
+              className="inline-flex cursor-pointer items-center gap-0.5 text-[12px] font-medium text-[var(--e-accent)] hover:underline"
+            >
+              <span>{t("brief_view_all")}</span>
+              <ChevronRight className="h-3.5 w-3.5" />
+            </button>
           </div>
-          <div className="flex justify-between border-t border-[var(--e-border)] pt-2 text-xs text-[var(--e-muted)]">
-            <span>{latestPost ? latestPost.time : "—"}</span>
-            <span className="inline-flex items-center gap-0.5 text-[var(--e-accent)]">
-              <span>{t.brief.enterForum}</span>
-              <ChevronRight size={13} />
+
+          {featuredPosts.length === 0 ? (
+            <div className="flex flex-1 flex-col items-center justify-center rounded-[14px] border border-dashed border-[var(--e-border)] bg-[var(--e-surface-soft)]/50 py-12 text-center">
+              <p className="text-[13.5px] font-medium text-[var(--e-ink2)]">
+                {t("brief_no_posts")}
+              </p>
+              <p className="mt-1 text-[12px] text-[var(--e-muted)]">{t("brief_no_posts_hint")}</p>
+              <Button
+                variant="soft"
+                size="sm"
+                className="mt-3"
+                onClick={() => {
+                  setActiveForumPostId(null);
+                  setTab("forum");
+                }}
+              >
+                {t("brief_enter_forum")}
+              </Button>
+            </div>
+          ) : (
+            <div className="divide-y divide-[var(--e-border)]">
+              {featuredPosts.map((post) => (
+                <button
+                  key={post.id}
+                  type="button"
+                  onClick={() => openPostDetail(post.id, post.channelId)}
+                  className="group flex w-full cursor-pointer items-start justify-between gap-3 py-3 text-left transition first:pt-1 last:pb-1 hover:opacity-90"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="mb-1 flex flex-wrap items-center gap-1.5 text-[10.5px] font-semibold">
+                      {post.pinned && (
+                        <span className="inline-flex items-center gap-0.5 rounded bg-[var(--e-accent-soft)] px-1.5 py-0.5 text-[var(--e-accent)]">
+                          <Pin className="h-2.5 w-2.5" />
+                          {t("forum_pinned_badge")}
+                        </span>
+                      )}
+                      {post.essence && (
+                        <span className="rounded bg-[var(--e-ai-soft)] px-1.5 py-0.5 text-[var(--e-ai)]">
+                          {t("forum_essence_badge")}
+                        </span>
+                      )}
+                      {post.channelName && (
+                        <span className="rounded bg-[var(--e-subtle)] px-1.5 py-0.5 font-medium text-[var(--e-muted)]">
+                          #{post.channelName}
+                        </span>
+                      )}
+                      <span className="font-normal text-[var(--e-muted)]">
+                        {post.author} · {post.time}
+                      </span>
+                    </div>
+                    <div className="truncate text-[14px] font-semibold text-[var(--e-ink)] transition group-hover:text-[var(--e-accent)]">
+                      {post.title}
+                    </div>
+                    {post.aiSummary && (
+                      <p className="mt-0.5 line-clamp-1 text-[12px] text-[var(--e-muted)]">
+                        {post.aiSummary}
+                      </p>
+                    )}
+                  </div>
+                  <div className="flex shrink-0 items-center gap-2.5 pt-1 text-[11.5px] tabular-nums text-[var(--e-muted)]">
+                    <span className="inline-flex items-center gap-1">
+                      <Heart className="h-3 w-3" />
+                      {post.likes}
+                    </span>
+                    <span className="inline-flex items-center gap-1">
+                      <MessageSquare className="h-3 w-3" />
+                      {Math.max(post.commentCount ?? 0, post.comments.length)}
+                    </span>
+                  </div>
+                </button>
+              ))}
+            </div>
+          )}
+        </article>
+
+        {/* 右侧：实时语音大厅 + 活跃成员墙 */}
+        <div className="flex flex-col gap-5">
+          {featureFlags.enablePublicVoice && (
+            <article className="rounded-[20px] border border-[var(--e-border)] bg-[var(--e-glass)] p-5 backdrop-blur-xl shadow-[var(--e-shadow)]">
+              <div className="mb-3 flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <span className="flex h-8 w-8 items-center justify-center rounded-[10px] bg-[var(--e-success-soft)] text-[var(--e-online)]">
+                    <Radio className="h-4 w-4" />
+                  </span>
+                  <h2 className="text-[15px] font-bold text-[var(--e-ink)]">
+                    {t("brief_voice_lobby")}
+                  </h2>
+                </div>
+                <span className="text-[11.5px] tabular-nums text-[var(--e-muted)]">
+                  {voiceChannels.length}
+                </span>
+              </div>
+
+              {voiceChannels.length === 0 ? (
+                <p className="py-4 text-center text-[12px] text-[var(--e-muted)]">
+                  {t("brief_no_voice_rooms")}
+                </p>
+              ) : (
+                <div className="space-y-2">
+                  {voiceChannels.slice(0, 4).map((vc) => {
+                    const isLiveHere = joinedRoom?.channelId === vc.id;
+                    return (
+                      <button
+                        key={vc.id}
+                        type="button"
+                        onClick={() => enterVoiceChannel(vc.id)}
+                        className={`flex w-full cursor-pointer items-center justify-between gap-2 rounded-[12px] border px-3 py-2.5 text-left transition ${
+                          isLiveHere
+                            ? "border-[var(--e-online)]/40 bg-[var(--e-success-soft)]"
+                            : "border-[var(--e-border)] bg-[var(--e-surface)] hover:border-[var(--e-accent)]/40"
+                        }`}
+                      >
+                        <div className="flex min-w-0 items-center gap-2">
+                          <Mic
+                            className={`h-3.5 w-3.5 shrink-0 ${
+                              isLiveHere ? "text-[var(--e-success)]" : "text-[var(--e-muted)]"
+                            }`}
+                          />
+                          <span className="truncate text-[13px] font-medium text-[var(--e-ink)]">
+                            {vc.name}
+                          </span>
+                        </div>
+                        {isLiveHere ? (
+                          <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[var(--e-surface)] px-2 py-0.5 text-[10.5px] font-semibold text-[var(--e-success)]">
+                            <span className="h-1.5 w-1.5 rounded-full bg-[var(--e-online)]" />
+                            {t("channel_in_call")}
+                          </span>
+                        ) : (
+                          <span className="shrink-0 text-[11px] font-medium text-[var(--e-accent)]">
+                            {t("brief_enter_voice")}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </article>
+          )}
+
+          {/* 社群成员墙 */}
+          <article className="rounded-[20px] border border-[var(--e-border)] bg-[var(--e-glass)] p-5 backdrop-blur-xl shadow-[var(--e-shadow)]">
+            <div className="mb-3 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <span className="flex h-8 w-8 items-center justify-center rounded-[10px] bg-[var(--e-subtle)] text-[var(--e-ink2)]">
+                  <Users className="h-4 w-4" />
+                </span>
+                <h2 className="text-[15px] font-bold text-[var(--e-ink)]">
+                  {t("brief_active_members")}
+                </h2>
+              </div>
+              <span className="text-[11.5px] tabular-nums text-[var(--e-muted)]">
+                {current.members || members.length}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              {highlightedMembers.map((m) => (
+                <div
+                  key={m.id}
+                  className="flex items-center gap-2 rounded-[11px] border border-[var(--e-border)] bg-[var(--e-surface)] px-2.5 py-2"
+                >
+                  <MistoAvatar
+                    src={m.avatarUrl}
+                    fallback={m.avatar}
+                    bg={m.color}
+                    alt={m.name}
+                    className="h-7 w-7 shrink-0 rounded-full text-[11px]"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate text-[12px] font-semibold text-[var(--e-ink)]">
+                      {m.name}
+                    </div>
+                    <div className="truncate text-[10.5px] text-[var(--e-muted)]">
+                      {m.roleName ||
+                        roles.find((r) => r.code === m.roleCode || r.serverCode === m.roleCode)
+                          ?.name ||
+                        "成员"}
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </article>
+        </div>
+      </div>
+
+      {/* 4. 底部 Bento 行：频道快速导航 + 1v1 私聊快览 */}
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
+        <article className="rounded-[20px] border border-[var(--e-border)] bg-[var(--e-glass)] p-5 backdrop-blur-xl shadow-[var(--e-shadow)]">
+          <div className="mb-3.5 flex items-center justify-between">
+            <h2 className="text-[15px] font-bold text-[var(--e-ink)]">
+              {t("brief_channel_directory")}
+            </h2>
+            <span className="text-[11.5px] text-[var(--e-muted)]">
+              {t("brief_channels_count", { count: textChannels.length })}
             </span>
+          </div>
+
+          <div className="space-y-3">
+            {groupedSections.map((sec) => (
+              <div key={sec.id}>
+                <div className="mb-1.5 text-[11px] font-medium text-[var(--e-muted)]">
+                  {sec.name}
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {sec.items.map((ch) => (
+                    <button
+                      key={ch.id}
+                      type="button"
+                      onClick={() => enterTextChannel(ch.id)}
+                      className="inline-flex cursor-pointer items-center gap-1 rounded-[9px] border border-[var(--e-border)] bg-[var(--e-surface)] px-2.5 py-1.5 text-[12px] font-medium text-[var(--e-ink2)] transition hover:border-[var(--e-accent)]/50 hover:text-[var(--e-accent)]"
+                    >
+                      {ch.isPrivate ? (
+                        <Lock className="h-3 w-3 opacity-70" />
+                      ) : (
+                        <Hash className="h-3 w-3 opacity-70" />
+                      )}
+                      <span>{ch.name}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ))}
           </div>
         </article>
 
-        <article
-          onClick={() => setTab("channel")}
-          className="flex cursor-pointer flex-col justify-between gap-3 rounded-[20px] border border-[var(--e-border)] bg-[var(--e-glass)] p-5 backdrop-blur-xl shadow-[var(--e-shadow)] transition hover:-translate-y-0.5"
-        >
-          <div className="space-y-2">
-            <div className="flex justify-between text-xs text-[var(--e-muted)]">
-              <span className="font-medium text-[var(--e-accent)]">交流频道</span>
-              <span>{channels.length} 个频道</span>
+        <article className="flex flex-col justify-between rounded-[20px] border border-[var(--e-border)] bg-[var(--e-glass)] p-5 backdrop-blur-xl shadow-[var(--e-shadow)]">
+          <div>
+            <div className="mb-3 flex items-center justify-between">
+              <h2 className="text-[15px] font-bold text-[var(--e-ink)]">
+                {t("brief_dm_title")}
+              </h2>
+              <span className="text-[11.5px] font-medium text-[var(--e-accent)]">
+                {unreadDmCount > 0
+                  ? t("brief_unread_count", { count: unreadDmCount })
+                  : t("brief_all_read")}
+              </span>
             </div>
-            <h3 className="text-[15px] font-semibold leading-snug">
-              {channels[0] ? `# ${channels[0].name}` : "暂无频道"}
-            </h3>
-            <p className="line-clamp-2 text-xs leading-relaxed text-[var(--e-ink2)]">
-              {channels.length > 0
-                ? `当前宇宙共有 ${channels.length} 个可用频道，${current.members} 位成员。`
-                : "管理员可在管理面板中创建首个交流频道。"}
-            </p>
-          </div>
-          <div className="flex justify-between border-t border-[var(--e-border)] pt-2 text-xs text-[var(--e-muted)]">
-            <span>{current.online} 人在线</span>
-            <span className="inline-flex items-center gap-0.5 text-[var(--e-accent)]">
-              <span>进频道</span>
-              <ChevronRight size={13} />
-            </span>
-          </div>
-        </article>
 
-        <article
-          onClick={() => setDrawer("messages")}
-          className="flex cursor-pointer flex-col justify-between gap-3 rounded-[20px] border border-[var(--e-border)] bg-[var(--e-glass)] p-5 backdrop-blur-xl shadow-[var(--e-shadow)] transition hover:-translate-y-0.5"
-        >
-          <div className="space-y-2">
-            <div className="flex justify-between text-xs text-[var(--e-muted)]">
-              <span className="font-medium text-[var(--e-accent)]">1 对 1 私聊</span>
-              <span>{unreadDmCount > 0 ? `${unreadDmCount} 条未读` : `${peers.length} 位好友`}</span>
-            </div>
-            <h3 className="text-[15px] font-semibold leading-snug">
-              {latestPeer ? latestPeer.name : "暂无私聊会话"}
-            </h3>
-            <p className="line-clamp-2 text-xs leading-relaxed text-[var(--e-ink2)]">
-              {latestPeer ? latestPeer.preview : "在右上角「联系人」中添加好友即可开始 1 对 1 私聊。"}
-            </p>
+            {recentPeers.length === 0 ? (
+              <p className="py-6 text-center text-[12px] text-[var(--e-muted)]">
+                {t("drawer_no_conversations")}
+              </p>
+            ) : (
+              <div className="space-y-2">
+                {recentPeers.map((peer) => (
+                  <button
+                    key={peer.id}
+                    type="button"
+                    onClick={() => {
+                      setActiveDmPeerId(peer.id);
+                      setDrawer("messages");
+                    }}
+                    className="flex w-full cursor-pointer items-center gap-2.5 rounded-[12px] border border-[var(--e-border)] bg-[var(--e-surface)] px-3 py-2 text-left transition hover:border-[var(--e-accent)]/40"
+                  >
+                    <MistoAvatar
+                      src={peer.avatarUrl}
+                      fallback={peer.avatar}
+                      bg={peer.color}
+                      alt={peer.name}
+                      className="h-8 w-8 shrink-0 rounded-full text-[11px]"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="truncate text-[12.5px] font-semibold text-[var(--e-ink)]">
+                          {peer.name}
+                        </span>
+                        <span className="shrink-0 text-[10.5px] text-[var(--e-muted)]">
+                          {peer.time}
+                        </span>
+                      </div>
+                      <p className="truncate text-[11.5px] text-[var(--e-muted)]">{peer.preview}</p>
+                    </div>
+                    {peer.unread > 0 && (
+                      <span className="inline-flex h-4 min-w-[16px] shrink-0 items-center justify-center rounded-full bg-[var(--e-accent)] px-1 text-[10px] font-semibold text-white">
+                        {peer.unread}
+                      </span>
+                    )}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
-          <div className="flex justify-between border-t border-[var(--e-border)] pt-2 text-xs text-[var(--e-muted)]">
-            <span>{latestPeer ? latestPeer.time : "右上角抽屉"}</span>
-            <span className="inline-flex items-center gap-0.5 text-[var(--e-accent)]">
-              <span>打开私聊</span>
-              <ChevronRight size={13} />
-            </span>
-          </div>
+
+          <button
+            type="button"
+            onClick={() => setDrawer("messages")}
+            className="mt-3 inline-flex cursor-pointer items-center justify-end gap-0.5 border-t border-[var(--e-border)] pt-2.5 text-[12px] font-medium text-[var(--e-accent)] hover:underline"
+          >
+            <span>{t("brief_open_dm")}</span>
+            <ChevronRight className="h-3.5 w-3.5" />
+          </button>
         </article>
       </div>
     </section>

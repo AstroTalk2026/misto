@@ -389,7 +389,10 @@ function MistoShellInner() {
             onOpenDiscover={() => openDiscoverRef.current()}
           />
         ) : spaceTab === "brief" ? (
-          <CosmosBriefView onOpenInvite={() => setInviteOpen(true)} />
+          <CosmosBriefView
+            onOpenInvite={() => setInviteOpen(true)}
+            onOpenManage={(tab) => openManage(tab)}
+          />
         ) : spaceTab === "channel" ? (
           <ChannelWorkspace
             onOpenReport={(t) => setReportTarget(t)}
