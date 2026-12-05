@@ -54,6 +54,24 @@ export default function LoginPage() {
   const [sendingCode, setSendingCode] = useState(false);
   const [legalDoc, setLegalDoc] = useState<"terms" | "privacy" | null>(null);
   const [feedback, setFeedback] = useState("");
+  const [redirectTo, setRedirectTo] = useState("/");
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const nextRedirect = params.get("redirect")?.trim() || "";
+    if (nextRedirect.startsWith("/") && !nextRedirect.startsWith("//")) {
+      setRedirectTo(nextRedirect);
+    }
+    const presetInvite = params.get("inviteCode")?.trim() || "";
+    if (presetInvite) {
+      setInviteCode(presetInvite);
+    }
+    const presetMode = params.get("mode")?.trim();
+    if (presetMode === "register" || presetMode === "login") {
+      setMode(presetMode);
+    }
+  }, []);
 
   const loginChannels = useMemo(
     () => authConfig?.login ?? DEFAULT_FALLBACK_CHANNELS,
@@ -89,9 +107,9 @@ export default function LoginPage() {
 
   useEffect(() => {
     if (user) {
-      router.replace("/");
+      router.replace(redirectTo);
     }
-  }, [user, router]);
+  }, [user, router, redirectTo]);
 
   useEffect(() => {
     if (!needsAccountImageCaptcha) return;
@@ -184,7 +202,7 @@ export default function LoginPage() {
           password,
         });
       }
-      router.replace("/");
+      router.replace(redirectTo);
     } catch (err) {
       setFeedback(err instanceof Error ? err.message : "认证失败，请重试");
     } finally {
@@ -220,6 +238,22 @@ export default function LoginPage() {
           </p>
         </div>
 
+        {/* 刷新恢复登录态或拉取后台认证配置时展示骨架图 */}
+        {restoring || authConfigLoading ? (
+          <div className="space-y-3.5 py-1" aria-busy="true" aria-label="正在加载登录配置">
+            <div className="mx-auto h-8 w-44 animate-pulse rounded-full bg-[var(--e-subtle)]" />
+            <div className="space-y-2">
+              <div className="h-3 w-12 animate-pulse rounded bg-[var(--e-subtle)]" />
+              <div className="h-10 w-full animate-pulse rounded-[12px] bg-[var(--e-subtle)]" />
+            </div>
+            <div className="space-y-2">
+              <div className="h-3 w-12 animate-pulse rounded bg-[var(--e-subtle)]" />
+              <div className="h-10 w-full animate-pulse rounded-[12px] bg-[var(--e-subtle)]" />
+            </div>
+            <div className="h-10 w-full animate-pulse rounded-[12px] bg-[var(--e-active)]" />
+          </div>
+        ) : (
+        <>
         {/* 仅当后台配置开放 2 种及以上渠道时展示切换槽 */}
         {activeChannels.length >= 2 && (
           <div className="flex justify-center">
@@ -389,6 +423,8 @@ export default function LoginPage() {
               {mode === "login" ? "没有账号？去注册" : "已有账号？返回登录"}
             </button>
           </div>
+        )}
+        </>
         )}
 
         {(feedback || sdkError) && (

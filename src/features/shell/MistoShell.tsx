@@ -10,6 +10,7 @@ import {
   Phone,
   PhoneOff,
   Settings2,
+  UserPlus,
   Users,
 } from "lucide-react";
 import {
@@ -32,14 +33,17 @@ import {
   blockedUsersAtom,
   channelsAtom,
   coldStartModeAtom,
+  cosmosListAtom,
   dmPeersAtom,
   joinRequestsAtom,
   personaAtom,
   profileInfoAtom,
   rolesAtom,
+  sdkSyncingAtom,
   toastAtom,
 } from "@/features/cosmos/model/mistoStore";
 import { CosmosSwitcher } from "@/features/cosmos/components/CosmosSwitcher";
+import { CosmosInviteDialog } from "@/features/cosmos/components/CosmosInviteDialog";
 import { CosmosHubView } from "@/features/cosmos/components/CosmosHubView";
 import { CosmosBriefView } from "@/features/cosmos/components/CosmosBriefView";
 import { ChannelWorkspace } from "@/features/cosmos/components/ChannelWorkspace";
@@ -52,6 +56,7 @@ import { ColdStartSpace } from "@/features/ai/components/ColdStartSpace";
 import { FloatingAiOrb } from "@/features/ai/components/FloatingAiOrb";
 import { ReportDialog } from "@/features/safety/ReportDialog";
 import { SettingsDrawer } from "./SettingsDrawer";
+import { MistoShellSkeleton } from "./MistoShellSkeleton";
 
 const NAV_LABELS = {
   zh: { brief: "简报", channel: "频道", forum: "干货", voice: "语音房" },
@@ -79,6 +84,8 @@ function MistoShellInner() {
   const persona = useAtomValue(personaAtom);
   const roles = useAtomValue(rolesAtom);
   const channels = useAtomValue(channelsAtom);
+  const cosmosList = useAtomValue(cosmosListAtom);
+  const sdkSyncing = useAtomValue(sdkSyncingAtom);
   const [coldStart, setColdStart] = useAtom(coldStartModeAtom);
   const [activeCosmosKey, setActiveCosmosKey] = useAtom(activeCosmosKeyAtom);
   const [activeChannelId, setActiveChannelId] = useAtom(activeChannelIdAtom);
@@ -90,12 +97,41 @@ function MistoShellInner() {
   const [toast, setToast] = useAtom(toastAtom);
 
   const [hubOpen, setHubOpen] = useState(false);
+  const [inviteOpen, setInviteOpen] = useState(false);
   const [manageOpen, setManageOpen] = useState(false);
   const [manageTab, setManageTab] = useState<ManageTab>("general");
   const [reportTarget, setReportTarget] = useState<string | null>(null);
 
   const openDiscoverRef = useRef<() => void>(() => {});
   const openCreateRef = useRef<() => void>(() => {});
+  const deepLinkCosmosRef = useRef<string>("");
+
+  // 支持从邀请页跳回时通过 ?cosmos=<id> 直达目标社群
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const targetCosmos = params.get("cosmos")?.trim() || "";
+    if (targetCosmos) {
+      deepLinkCosmosRef.current = targetCosmos;
+      setActiveCosmosKey(targetCosmos);
+      setColdStart(false);
+      setHubOpen(false);
+      params.delete("cosmos");
+      const nextUrl = params.toString()
+        ? `${window.location.pathname}?${params.toString()}`
+        : window.location.pathname;
+      window.history.replaceState({}, "", nextUrl);
+    }
+  }, [setActiveCosmosKey, setColdStart]);
+
+  useEffect(() => {
+    const pending = deepLinkCosmosRef.current;
+    if (!pending || cosmosList.length === 0) return;
+    if (cosmosList.some((c) => c.key === pending)) {
+      setActiveCosmosKey(pending);
+      deepLinkCosmosRef.current = "";
+    }
+  }, [cosmosList, setActiveCosmosKey]);
 
   useEffect(() => {
     if (!restoring && !user) {
@@ -178,6 +214,14 @@ function MistoShellInner() {
     }
   }
 
+  const currentCosmos =
+    cosmosList.find((c) => c.key === activeCosmosKey) ?? cosmosList.find((c) => c.joined) ?? null;
+
+  // 刷新恢复登录态或首次同步社群列表时展示完整壳体骨架图，消除闪烁与白屏
+  if (restoring || (Boolean(user) && sdkSyncing && cosmosList.length === 0)) {
+    return <MistoShellSkeleton />;
+  }
+
   return (
     <div className="relative flex h-screen flex-col overflow-hidden bg-[var(--e-bg)] text-[var(--e-ink)]">
       {/* 晨雾双柔光晕 */}
@@ -209,6 +253,12 @@ function MistoShellInner() {
             onOpenDiscoverRef={openDiscoverRef}
             onOpenCreateRef={openCreateRef}
           />
+          {!coldStart && !hubOpen && currentCosmos && (
+            <Button variant="glass" size="sm" onClick={() => setInviteOpen(true)}>
+              <UserPlus className="h-3.5 w-3.5" />
+              <span className="hidden xl:inline">邀请</span>
+            </Button>
+          )}
           {!coldStart && !hubOpen && canManageAny && (
             <Button variant="glass" size="sm" onClick={() => openManage("general")}>
               <Settings2 className="h-3.5 w-3.5" />
@@ -426,6 +476,12 @@ function MistoShellInner() {
       />
 
       <FloatingAiOrb />
+
+      <CosmosInviteDialog
+        open={inviteOpen}
+        cosmos={currentCosmos}
+        onClose={() => setInviteOpen(false)}
+      />
 
       <CosmosManageModal
         open={manageOpen}
