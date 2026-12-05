@@ -7,7 +7,9 @@ import {
   Check,
   Link2,
   Lock,
+  Maximize2,
   Mic,
+  Minimize2,
   PauseCircle,
   Pencil,
   Plus,
@@ -115,6 +117,7 @@ export function CosmosManageModal({ open, initialTab = "general", onClose }: Cos
   // 宇宙基础设置 & 隐私策略
   const [cosmosNameDraft, setCosmosNameDraft] = useState(currentCosmos?.name ?? "");
   const [cosmosDescDraft, setCosmosDescDraft] = useState(currentCosmos?.desc ?? "");
+  const [descExpanded, setDescExpanded] = useState(false);
   const [cosmosVisDraft, setCosmosVisDraft] = useState<"公开" | "私密">(currentCosmos?.vis ?? "公开");
   const [accessRuleDraft, setAccessRuleDraft] = useState<"open" | "apply" | "invite">(
     currentCosmos?.accessRule ?? "open",
@@ -703,18 +706,38 @@ export function CosmosManageModal({ open, initialTab = "general", onClose }: Cos
                 </div>
               </div>
 
-              <label className="block">
-                <span className="mb-1.5 block text-[12px] font-medium text-[var(--e-text-2)]">
-                  宇宙简介
-                </span>
-                <textarea
-                  rows={2}
-                  value={cosmosDescDraft}
-                  onChange={(e) => setCosmosDescDraft(e.target.value)}
-                  placeholder="介绍一下这个宇宙的主题和氛围…"
-                  className="w-full rounded-[9px] border border-[var(--e-border)] bg-[var(--e-surface-soft)] p-2.5 text-[13px] text-[var(--e-text)] outline-none focus:border-[var(--e-accent)] resize-none"
-                />
-              </label>
+              <div className="block">
+                <div className="mb-1.5 flex items-center justify-between gap-2">
+                  <span className="text-[12px] font-medium text-[var(--e-text-2)]">宇宙简介</span>
+                  <span className="text-[11px] tabular-nums text-[var(--e-text-3)]">
+                    {cosmosDescDraft.length} 字
+                  </span>
+                </div>
+                <div className="relative">
+                  <textarea
+                    rows={descExpanded ? 10 : 4}
+                    value={cosmosDescDraft}
+                    onChange={(e) => setCosmosDescDraft(e.target.value)}
+                    placeholder="介绍一下这个宇宙的主题和氛围…"
+                    className={`w-full resize-y rounded-[10px] border border-[var(--e-border)] bg-[var(--e-surface-soft)] p-3 pr-10 pb-8 text-[13px] leading-relaxed text-[var(--e-text)] outline-none transition-[min-height] focus:border-[var(--e-accent)] ${
+                      descExpanded ? "min-h-[240px]" : "min-h-[108px]"
+                    }`}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setDescExpanded((v) => !v)}
+                    title={descExpanded ? "收起简介输入框" : "扩大简介输入框"}
+                    aria-label={descExpanded ? "收起简介输入框" : "扩大简介输入框"}
+                    className="absolute right-2.5 bottom-2.5 inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-[6px] border border-[var(--e-border)] bg-[var(--e-surface-solid)] text-[var(--e-text-3)] shadow-xs transition hover:border-[var(--e-accent)]/50 hover:text-[var(--e-accent)]"
+                  >
+                    {descExpanded ? (
+                      <Minimize2 className="h-3.5 w-3.5" />
+                    ) : (
+                      <Maximize2 className="h-3.5 w-3.5" />
+                    )}
+                  </button>
+                </div>
+              </div>
 
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-[var(--e-border)] bg-[var(--e-surface-soft)] px-3.5 py-2.5">
                 <div>
