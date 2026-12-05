@@ -152,6 +152,7 @@ export const channelMessagesAtom = atom<ChannelMessage[]>([]);
 export const forumPostsAtom = atom<ForumPost[]>([]);
 export const cosmosMembersAtom = atom<CosmosMember[]>([]);
 export const dmPeersAtom = atom<DmPeer[]>([]);
+export const activeDmPeerIdAtom = atom<string | null>(null);
 export const friendRequestsAtom = atom<FriendRequestItem[]>([]);
 export const joinRequestsAtom = atom<JoinRequest[]>([]);
 export const blockedUsersAtom = atom<BlockedUserItem[]>([]);

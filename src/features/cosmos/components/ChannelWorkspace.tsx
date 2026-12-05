@@ -8,21 +8,28 @@ import {
   Hash,
   Image as ImageIcon,
   Lock,
+  MessageSquare,
   Mic,
   Search,
   Sparkles,
+  UserPlus,
   Users,
   X,
 } from "lucide-react";
 import {
   activeChannelIdAtom,
+  activeCosmosKeyAtom,
+  activeDmPeerIdAtom,
   channelGroupsAtom,
   channelMessagesAtom,
   channelsAtom,
   cosmosMembersAtom,
+  dmPeersAtom,
   personaAtom,
+  profileInfoAtom,
   rolesAtom,
   toastAtom,
+  type CosmosMember,
 } from "../model/mistoStore";
 import {
   canAccessChannel,
@@ -35,6 +42,7 @@ import { Button } from "@/shared/ui/Button";
 import { Dialog } from "@/shared/ui/Dialog";
 import { useMistoSdk } from "@/adapters/sdk/MistoSdkProvider";
 import { bridgeTranslate } from "@/adapters/sdk/mistoBridge";
+import { pickAvatarColor } from "@/adapters/sdk/mistoSdkSync";
 
 export function ChannelWorkspace({
   onOpenReport,
@@ -47,13 +55,17 @@ export function ChannelWorkspace({
   const [groups] = useAtom(channelGroupsAtom);
   const [channels] = useAtom(channelsAtom);
   const [activeId, setActiveId] = useAtom(activeChannelIdAtom);
+  const [activeCosmosKey] = useAtom(activeCosmosKeyAtom);
   const [messages, setMessages] = useAtom(channelMessagesAtom);
   const [members] = useAtom(cosmosMembersAtom);
   const [roles] = useAtom(rolesAtom);
   const [persona] = useAtom(personaAtom);
+  const [profile] = useAtom(profileInfoAtom);
   const [locale] = useAtom(localeAtom);
   const setDrawer = useSetAtom(drawerAtom);
   const setSpaceTab = useSetAtom(activeSpaceTabAtom);
+  const setDmPeers = useSetAtom(dmPeersAtom);
+  const setActiveDmPeerId = useSetAtom(activeDmPeerIdAtom);
   const setToast = useSetAtom(toastAtom);
 
   const [chSearch, setChSearch] = useState("");
@@ -63,19 +75,153 @@ export function ChannelWorkspace({
   const [memberRailOpen, setMemberRailOpen] = useState(true);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
+  const [previewMember, setPreviewMember] = useState<CosmosMember | null>(null);
+  const [memberPolicy, setMemberPolicy] = useState<{
+    loading: boolean;
+    isFriend: boolean;
+    allowAddFriend: boolean;
+    allowPrivateChat: boolean;
+    privateChatReason?: string;
+    addingFriend: boolean;
+    friendRequested: boolean;
+  }>({
+    loading: false,
+    isFriend: false,
+    allowAddFriend: true,
+    allowPrivateChat: true,
+    addingFriend: false,
+    friendRequested: false,
+  });
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
   }, [messages.length, activeId]);
 
-  const currentUserId =
-    user?.userId ?? (persona === "owner" ? "u_lin" : persona === "admin" ? "u_su" : "u_zhe");
+  const currentUserId = user?.userId ?? "";
+  const meMember = members.find((m) => m.id === currentUserId);
+  const myName = meMember?.name || user?.nickname || profile.name || currentUserId || "我";
+  const myRoleLabel =
+    meMember?.roleName ||
+    roles.find((r) => r.code === persona || r.serverCode === persona)?.name ||
+    (persona === "owner" ? "社群主" : persona === "admin" ? "社群管理员" : "社群成员");
   const senderMeta = {
-    owner: { author: user?.nickname || "林远", avatar: "林", color: "var(--e-accent)", role: "社群主" },
-    admin: { author: "苏晴", avatar: "苏", color: "#FB7185", role: "管理员" },
-    member: { author: "阿哲", avatar: "哲", color: "#0EA5E9", role: "成员" },
-  }[persona];
+    author: myName,
+    avatar: Array.from(myName.trim())[0] || "我",
+    color: meMember?.color || pickAvatarColor(currentUserId || myName),
+    role: myRoleLabel,
+  };
+
+  // 点击成员打开名片预览，并按社群设置校验是否允许加好友与私聊
+  const openMemberPreview = async (member: CosmosMember) => {
+    setPreviewMember(member);
+    if (!client || member.id === currentUserId) {
+      setMemberPolicy({
+        loading: false,
+        isFriend: false,
+        allowAddFriend: false,
+        allowPrivateChat: false,
+        addingFriend: false,
+        friendRequested: false,
+      });
+      return;
+    }
+    setMemberPolicy({
+      loading: true,
+      isFriend: false,
+      allowAddFriend: true,
+      allowPrivateChat: true,
+      addingFriend: false,
+      friendRequested: false,
+    });
+    const [friendRes, dmCheckRes, privacyRes, settingsRes] = await Promise.allSettled([
+      client.contact.checkFriend(member.id),
+      activeCosmosKey
+        ? client.cmty.checkPrivateChat(activeCosmosKey, member.id)
+        : Promise.resolve<{ allowed: boolean; reason?: string }>({ allowed: true }),
+      activeCosmosKey ? client.cmty.privacySettings(activeCosmosKey) : Promise.resolve(null),
+      activeCosmosKey ? client.cmty.getSettingsList(activeCosmosKey) : Promise.resolve(null),
+    ]);
+
+    const isFriend = friendRes.status === "fulfilled" ? Boolean(friendRes.value) : false;
+    let allowAddFriend = true;
+    let allowPrivateChat = true;
+    let privateChatReason: string | undefined;
+
+    if (privacyRes.status === "fulfilled" && privacyRes.value) {
+      if (privacyRes.value.allowAddFriend === false) allowAddFriend = false;
+      if (privacyRes.value.allowPrivateChat === false) allowPrivateChat = false;
+    }
+
+    if (settingsRes.status === "fulfilled" && settingsRes.value?.settings) {
+      for (const s of settingsRes.value.settings) {
+        const key = (s.settingKey || "").toLowerCase();
+        const val = (s.settingValue || "").trim().toLowerCase();
+        const isFalse = val === "0" || val === "false" || val === "no";
+        if (key.includes("add_friend") && isFalse) allowAddFriend = false;
+        if (key.includes("private_chat") && isFalse) allowPrivateChat = false;
+      }
+    }
+
+    if (dmCheckRes.status === "fulfilled" && dmCheckRes.value) {
+      if (!dmCheckRes.value.allowed) {
+        allowPrivateChat = false;
+        privateChatReason = dmCheckRes.value.reason;
+      }
+    }
+
+    setMemberPolicy({
+      loading: false,
+      isFriend,
+      allowAddFriend,
+      allowPrivateChat: isFriend || allowPrivateChat,
+      privateChatReason,
+      addingFriend: false,
+      friendRequested: false,
+    });
+  };
+
+  const handleAddMemberFriend = async () => {
+    if (!previewMember || !client || !memberPolicy.allowAddFriend) return;
+    setMemberPolicy((p) => ({ ...p, addingFriend: true }));
+    try {
+      await client.contact.addContact({
+        targetValue: previewMember.id,
+        channel: 10 as never, // AddChannel.CMTY_MEMBER
+        message: `来自雾语社的 ${myName} 请求添加你为好友`,
+      });
+      setMemberPolicy((p) => ({ ...p, addingFriend: false, friendRequested: true }));
+      notify(`已向 ${previewMember.name} 发送好友申请`);
+    } catch (err) {
+      setMemberPolicy((p) => ({ ...p, addingFriend: false }));
+      notify(err instanceof Error ? `添加好友失败：${err.message}` : "添加好友失败");
+    }
+  };
+
+  const handleStartMemberDm = () => {
+    if (!previewMember) return;
+    setDmPeers((prev) => {
+      if (prev.some((p) => p.id === previewMember.id)) return prev;
+      return [
+        {
+          id: previewMember.id,
+          name: previewMember.name,
+          avatar: previewMember.avatar,
+          color: previewMember.color,
+          online: true,
+          unread: 0,
+          pinned: false,
+          preview: "点击开始 1 对 1 私聊",
+          time: "刚刚",
+          msgs: [],
+        },
+        ...prev,
+      ];
+    });
+    setActiveDmPeerId(previewMember.id);
+    setPreviewMember(null);
+    setDrawer("messages");
+  };
 
   const notify = (msg: string) => {
     setToast(msg);
@@ -546,7 +692,7 @@ export function ChannelWorkspace({
               <button
                 key={m.id}
                 type="button"
-                onClick={() => setDrawer("messages")}
+                onClick={() => void openMemberPreview(m)}
                 className="w-full flex items-center gap-2 p-1.5 rounded-lg hover:bg-[var(--e-hover)] cursor-pointer text-left"
               >
                 <span
@@ -568,6 +714,126 @@ export function ChannelWorkspace({
           </div>
         </aside>
       )}
+
+      {/* 成员资料预览弹窗（按社群设置校验加好友与发起私聊权限） */}
+      <Dialog
+        open={Boolean(previewMember)}
+        onClose={() => setPreviewMember(null)}
+        title="成员资料"
+        size="sm"
+        footer={
+          previewMember && previewMember.id !== currentUserId ? (
+            <div className="flex w-full items-center justify-between gap-2">
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  const targetName = previewMember.name;
+                  setPreviewMember(null);
+                  onOpenReport(`社群成员：${targetName}`);
+                }}
+              >
+                举报
+              </Button>
+              <div className="flex items-center gap-2">
+                {!memberPolicy.isFriend && (
+                  <Button
+                    variant="glass"
+                    size="sm"
+                    disabled={
+                      memberPolicy.loading ||
+                      !memberPolicy.allowAddFriend ||
+                      memberPolicy.addingFriend ||
+                      memberPolicy.friendRequested
+                    }
+                    onClick={() => void handleAddMemberFriend()}
+                  >
+                    <UserPlus className="h-3.5 w-3.5" />
+                    <span>
+                      {memberPolicy.friendRequested
+                        ? "已发送申请"
+                        : !memberPolicy.allowAddFriend
+                          ? "禁止加好友"
+                          : memberPolicy.addingFriend
+                            ? "发送中…"
+                            : "加好友"}
+                    </span>
+                  </Button>
+                )}
+                <Button
+                  variant="primary"
+                  size="sm"
+                  disabled={memberPolicy.loading || !memberPolicy.allowPrivateChat}
+                  onClick={handleStartMemberDm}
+                >
+                  <MessageSquare className="h-3.5 w-3.5" />
+                  <span>发起私聊</span>
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <Button variant="primary" onClick={() => setPreviewMember(null)}>
+              关闭
+            </Button>
+          )
+        }
+      >
+        {previewMember && (
+          <div className="space-y-4">
+            <div className="flex items-center gap-3.5">
+              <span
+                className="inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-full text-[16px] font-bold text-white shadow-sm"
+                style={{ background: previewMember.color }}
+              >
+                {previewMember.avatar}
+              </span>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-2">
+                  <span className="truncate text-[15px] font-semibold text-[var(--e-ink)]">
+                    {previewMember.name}
+                  </span>
+                  {previewMember.id === currentUserId && (
+                    <span className="rounded-full bg-[var(--e-subtle)] px-2 py-0.5 text-[10.5px] text-[var(--e-muted)]">
+                      我自己
+                    </span>
+                  )}
+                  {memberPolicy.isFriend && (
+                    <span className="rounded-full bg-[var(--e-success-soft)] px-2 py-0.5 text-[10.5px] font-medium text-[var(--e-success)]">
+                      已是好友
+                    </span>
+                  )}
+                </div>
+                <div className="mt-0.5 text-[12px] text-[var(--e-muted)]">
+                  ID · {previewMember.id}
+                </div>
+                <div className="mt-1.5">
+                  <span className="inline-flex rounded-[6px] bg-[var(--e-active)] px-2 py-0.5 text-[11px] font-medium text-[var(--e-accent)]">
+                    {previewMember.roleName ||
+                      roles.find(
+                        (r) => r.code === previewMember.roleCode || r.serverCode === previewMember.roleCode,
+                      )?.name ||
+                      "社群成员"}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {previewMember.id !== currentUserId && (
+              <div className="rounded-[10px] border border-[var(--e-border)] bg-[var(--e-subtle)] px-3 py-2 text-[12px] text-[var(--e-ink2)]">
+                {memberPolicy.loading ? (
+                  <span>正在检查当前社群的好友与私聊权限…</span>
+                ) : !memberPolicy.allowAddFriend && !memberPolicy.isFriend ? (
+                  <span>当前社群设置不允许直接添加好友。</span>
+                ) : !memberPolicy.allowPrivateChat ? (
+                  <span>{memberPolicy.privateChatReason || "当前社群设置不允许直接发起私聊。"}</span>
+                ) : (
+                  <span>可直接发起 1 对 1 私聊{memberPolicy.isFriend ? "。" : "或发送好友申请。"}</span>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+      </Dialog>
 
       {/* 历史消息搜索弹窗 */}
       <Dialog

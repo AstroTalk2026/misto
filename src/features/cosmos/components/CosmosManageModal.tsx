@@ -88,10 +88,12 @@ export function CosmosManageModal({ open, initialTab = "general", onClose }: Cos
 
   const currentCosmos = cosmosList.find((c) => c.key === activeKey) ?? cosmosList[0];
 
-  // 宇宙基础设置
+  // 宇宙基础设置 & 隐私策略
   const [cosmosNameDraft, setCosmosNameDraft] = useState(currentCosmos?.name ?? "");
   const [cosmosDescDraft, setCosmosDescDraft] = useState(currentCosmos?.desc ?? "");
   const [cosmosVisDraft, setCosmosVisDraft] = useState<"公开" | "私密">(currentCosmos?.vis ?? "公开");
+  const [allowAddFriend, setAllowAddFriend] = useState(true);
+  const [allowPrivateChat, setAllowPrivateChat] = useState(true);
   const [dangerAction, setDangerAction] = useState<"transfer" | "dissolve" | null>(null);
   const [transferTargetId, setTransferTargetId] = useState<string>("");
 
@@ -102,6 +104,22 @@ export function CosmosManageModal({ open, initialTab = "general", onClose }: Cos
       setCosmosVisDraft(currentCosmos.vis);
     }
   }, [currentCosmos]);
+
+  useEffect(() => {
+    if (!open || !client || !currentCosmos) return;
+    let cancelled = false;
+    void client.cmty
+      .privacySettings(currentCosmos.key)
+      .then((res) => {
+        if (cancelled) return;
+        setAllowAddFriend(res.allowAddFriend !== false);
+        setAllowPrivateChat(res.allowPrivateChat !== false);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [open, client, currentCosmos]);
 
   useEffect(() => {
     const firstNonOwner = members.find((m) => m.roleCode !== "owner");
@@ -608,6 +626,63 @@ export function CosmosManageModal({ open, initialTab = "general", onClose }: Cos
                 <Button variant="primary" size="md" onClick={() => void saveGeneral()}>
                   保存基础设置
                 </Button>
+              </div>
+
+              <div className="divide-y divide-[var(--e-border-subtle)] rounded-[12px] border border-[var(--e-border)] bg-[var(--e-surface-soft)] px-4">
+                <div className="flex items-center justify-between gap-3 py-3">
+                  <div>
+                    <div className="text-[13px] font-medium text-[var(--e-text)]">允许社群成员互加好友</div>
+                    <div className="text-[11.5px] text-[var(--e-text-3)]">
+                      关闭后，成员名片中的「加好友」按钮将被禁用
+                    </div>
+                  </div>
+                  <Switch
+                    checked={allowAddFriend}
+                    onChange={async (next) => {
+                      setAllowAddFriend(next);
+                      if (client) {
+                        try {
+                          await client.cmty.updatePrivacySettings({
+                            communityId: currentCosmos.key,
+                            allowAddFriend: next,
+                          });
+                          setToast(next ? "已允许成员互加好友" : "已关闭成员互加好友");
+                        } catch (err) {
+                          setAllowAddFriend(!next);
+                          setToast(err instanceof Error ? `设置失败：${err.message}` : "更新失败");
+                        }
+                      }
+                    }}
+                    label="允许社群成员互加好友"
+                  />
+                </div>
+                <div className="flex items-center justify-between gap-3 py-3">
+                  <div>
+                    <div className="text-[13px] font-medium text-[var(--e-text)]">允许社群成员发起私聊</div>
+                    <div className="text-[11.5px] text-[var(--e-text-3)]">
+                      关闭后，非好友成员无法从社群名片直接发起 1 对 1 对话
+                    </div>
+                  </div>
+                  <Switch
+                    checked={allowPrivateChat}
+                    onChange={async (next) => {
+                      setAllowPrivateChat(next);
+                      if (client) {
+                        try {
+                          await client.cmty.updatePrivacySettings({
+                            communityId: currentCosmos.key,
+                            allowPrivateChat: next,
+                          });
+                          setToast(next ? "已允许成员发起私聊" : "已关闭成员直接私聊");
+                        } catch (err) {
+                          setAllowPrivateChat(!next);
+                          setToast(err instanceof Error ? `设置失败：${err.message}` : "更新失败");
+                        }
+                      }
+                    }}
+                    label="允许社群成员发起私聊"
+                  />
+                </div>
               </div>
 
               {isOwner && (

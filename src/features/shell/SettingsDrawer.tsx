@@ -49,6 +49,7 @@ import { hasPermission } from "@/features/cosmos/permissions";
 import {
   activeCallAtom,
   activeCosmosKeyAtom,
+  activeDmPeerIdAtom,
   blockedUsersAtom,
   cosmosMembersAtom,
   dmPeersAtom,
@@ -93,7 +94,7 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
 
   const [expanded, setExpanded] = useState(false);
   const [dmSearch, setDmSearch] = useState("");
-  const [activePeerId, setActivePeerId] = useState<string | null>(null);
+  const [activePeerId, setActivePeerId] = useAtom(activeDmPeerIdAtom);
   const [dmDraft, setDmDraft] = useState("");
   const [antiFraudVisible, setAntiFraudVisible] = useState(true);
 
