@@ -986,6 +986,44 @@ export function CosmosManageModal({ open, initialTab = "general", onClose }: Cos
                               { value: "admin_only", label: "仅管理员" },
                             ]}
                           />
+                          {ch.channelType !== "voice" && (
+                            <Button
+                              variant={ch.articleEnabled ? "soft" : "ghost"}
+                              size="sm"
+                              onClick={async () => {
+                                const nextEnabled = !ch.articleEnabled;
+                                if (client) {
+                                  try {
+                                    await client.cmch.setArticleChannel(ch.id, {
+                                      requestId: createRequestId("art_ch"),
+                                      enabled: nextEnabled,
+                                    });
+                                  } catch (err) {
+                                    setToast(
+                                      err instanceof Error
+                                        ? `频道帖开关更新失败：${err.message}`
+                                        : "频道帖开关更新失败",
+                                    );
+                                    return;
+                                  }
+                                }
+                                setChannels((prev) =>
+                                  prev.map((item) =>
+                                    item.id === ch.id
+                                      ? { ...item, articleEnabled: nextEnabled }
+                                      : item,
+                                  ),
+                                );
+                                setToast(
+                                  nextEnabled
+                                    ? `已为 #${ch.name} 开通频道帖`
+                                    : `已关闭 #${ch.name} 频道帖`,
+                                );
+                              }}
+                            >
+                              {ch.articleEnabled ? "已开帖子" : "开通帖子"}
+                            </Button>
+                          )}
                           {channels.length > 1 && (
                             <Button
                               variant="ghost"

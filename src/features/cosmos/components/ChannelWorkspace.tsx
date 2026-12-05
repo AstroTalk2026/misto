@@ -14,6 +14,7 @@ import {
   Mic,
   Pin,
   Search,
+  Settings2,
   Sparkles,
   UserPlus,
   Users,
@@ -56,9 +57,11 @@ import { useVoiceRoom } from "@/features/voice/model/VoiceRoomProvider";
 export function ChannelWorkspace({
   onOpenReport,
   onOpenAi,
+  onOpenManageChannels,
 }: {
   onOpenReport: (target: string) => void;
   onOpenAi: (prefill?: string) => void;
+  onOpenManageChannels?: () => void;
 }) {
   const { client, user } = useMistoSdk();
   const { joinedRoom } = useVoiceRoom();
@@ -318,13 +321,26 @@ export function ChannelWorkspace({
     <section className="h-full max-w-[1600px] w-full mx-auto px-4 sm:px-6 py-4 flex gap-4 xl:gap-5 min-h-0">
       {/* 左侧可搜索、可折叠分组频道目录 */}
       <aside className="w-[212px] xl:w-[232px] 2xl:w-[252px] shrink-0 hidden md:flex flex-col min-h-0 gap-2.5">
-        <input
-          type="text"
-          value={chSearch}
-          onChange={(e) => setChSearch(e.target.value)}
-          placeholder="筛选频道…"
-          className="w-full h-8 px-3 rounded-lg text-xs outline-none bg-[var(--e-surface)] border border-[var(--e-border)] text-[var(--e-ink)]"
-        />
+        <div className="flex items-center gap-1.5">
+          <input
+            type="text"
+            value={chSearch}
+            onChange={(e) => setChSearch(e.target.value)}
+            placeholder="筛选频道…"
+            className="min-w-0 flex-1 h-8 px-3 rounded-lg text-xs outline-none bg-[var(--e-surface)] border border-[var(--e-border)] text-[var(--e-ink)]"
+          />
+          {canModChannels && onOpenManageChannels && (
+            <button
+              type="button"
+              onClick={onOpenManageChannels}
+              title="频道与分组管理"
+              aria-label="频道与分组管理"
+              className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-[var(--e-border)] bg-[var(--e-surface)] text-[var(--e-muted)] transition hover:border-[var(--e-accent)]/50 hover:text-[var(--e-accent)]"
+            >
+              <Settings2 size={14} />
+            </button>
+          )}
+        </div>
         <div className="flex-1 space-y-3 overflow-y-auto pr-1">
           {groups.map((g) => {
             const list = visibleChannels.filter(

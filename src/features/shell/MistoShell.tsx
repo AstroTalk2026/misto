@@ -256,13 +256,13 @@ function MistoShellInner() {
           {!coldStart && !hubOpen && currentCosmos && (
             <Button variant="glass" size="sm" onClick={() => setInviteOpen(true)}>
               <UserPlus className="h-3.5 w-3.5" />
-              <span className="hidden xl:inline">邀请</span>
+              <span className="hidden lg:inline">邀请</span>
             </Button>
           )}
           {!coldStart && !hubOpen && canManageAny && (
             <Button variant="glass" size="sm" onClick={() => openManage("general")}>
               <Settings2 className="h-3.5 w-3.5" />
-              <span className="hidden xl:inline">管理</span>
+              <span className="hidden lg:inline">管理</span>
             </Button>
           )}
         </div>
@@ -459,6 +459,7 @@ function MistoShellInner() {
             onOpenAi={(prefill) =>
               setToast(prefill ? `已向雾语 AI 发送：${prefill}` : "可按 ⌘K 或点右下角光球唤起雾语 AI")
             }
+            onOpenManageChannels={() => openManage("channels")}
           />
         ) : spaceTab === "forum" ? (
           <ForumWorkspace

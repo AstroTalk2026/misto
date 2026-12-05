@@ -770,10 +770,30 @@ export function useMistoSdkSync() {
           infoRes.status === "fulfilled" ? infoRes.value?.ownerId : undefined;
         const currentCosmos = cosmosList.find((c) => c.key === activeCosmosKey);
         const ownerId = serverOwnerId || currentCosmos?.ownerId;
-        if (ownerId && ownerId === user.userId) {
+        const myRoleCodes: string[] = [];
+        if (myRolesRes.status === "fulfilled") {
+          for (const r of myRolesRes.value) {
+            if (r.code) myRoleCodes.push(r.code);
+          }
+        }
+        if (membersRes.status === "fulfilled") {
+          const meInMembers = (membersRes.value.members ?? []).find(
+            (m) => m.userId === user.userId,
+          );
+          if (meInMembers) {
+            for (const r of meInMembers.roles ?? []) {
+              if (r.code) myRoleCodes.push(r.code);
+            }
+            for (const c of meInMembers.roleCodes ?? []) {
+              if (c) myRoleCodes.push(c);
+            }
+          }
+        }
+        const resolvedRoles = myRoleCodes.map((c) => mapRoleCode(c));
+        if ((ownerId && ownerId === user.userId) || resolvedRoles.includes("owner")) {
           setPersona("owner");
-        } else if (myRolesRes.status === "fulfilled" && myRolesRes.value.length > 0) {
-          setPersona(mapRoleCode(myRolesRes.value[0].code));
+        } else if (resolvedRoles.includes("admin")) {
+          setPersona("admin");
         } else {
           setPersona("member");
         }
