@@ -5,12 +5,13 @@ import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 import { cn } from "@/shared/lib/cn";
 
-export type DialogSize = "sm" | "md" | "lg";
+export type DialogSize = "sm" | "md" | "lg" | "xl";
 
 const sizeMap: Record<DialogSize, string> = {
   sm: "max-w-[min(92vw,420px)]",
   md: "max-w-[min(92vw,520px)]",
   lg: "max-w-[min(92vw,680px)]",
+  xl: "max-w-[min(94vw,940px)] h-[min(84vh,720px)]",
 };
 
 export function Dialog({
@@ -19,6 +20,7 @@ export function Dialog({
   title,
   subtitle,
   size = "md",
+  bodyClassName,
   children,
   footer,
 }: {
@@ -27,6 +29,7 @@ export function Dialog({
   title: string;
   subtitle?: string;
   size?: DialogSize;
+  bodyClassName?: string;
   children: ReactNode;
   footer?: ReactNode;
 }) {
@@ -75,7 +78,12 @@ export function Dialog({
           </button>
         </div>
 
-        <div className="px-5 py-[18px] flex-1 min-h-0 overflow-y-auto flex flex-col gap-3.5">
+        <div
+          className={cn(
+            "px-5 py-[18px] flex-1 min-h-0 overflow-y-auto flex flex-col gap-3.5",
+            bodyClassName,
+          )}
+        >
           {children}
         </div>
 
