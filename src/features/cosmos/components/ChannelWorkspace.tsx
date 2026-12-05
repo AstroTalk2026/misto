@@ -8,6 +8,7 @@ import {
   Hash,
   Image as ImageIcon,
   Lock,
+  Mic,
   Search,
   Sparkles,
   Users,
@@ -28,7 +29,7 @@ import {
   canSpeakInChannel,
   hasPermission,
 } from "../permissions";
-import { drawerAtom, localeAtom } from "@/shared/state/appAtoms";
+import { activeSpaceTabAtom, drawerAtom, localeAtom } from "@/shared/state/appAtoms";
 import { featureFlags } from "@/shared/config/features";
 import { Button } from "@/shared/ui/Button";
 import { Dialog } from "@/shared/ui/Dialog";
@@ -52,6 +53,7 @@ export function ChannelWorkspace({
   const [persona] = useAtom(personaAtom);
   const [locale] = useAtom(localeAtom);
   const setDrawer = useSetAtom(drawerAtom);
+  const setSpaceTab = useSetAtom(activeSpaceTabAtom);
   const setToast = useSetAtom(toastAtom);
 
   const [chSearch, setChSearch] = useState("");
@@ -192,7 +194,12 @@ export function ChannelWorkspace({
                         <button
                           key={ch.id}
                           type="button"
-                          onClick={() => setActiveId(ch.id)}
+                          onClick={() => {
+                            setActiveId(ch.id);
+                            if (ch.channelType === "voice") {
+                              setSpaceTab("voice");
+                            }
+                          }}
                           className={`w-full h-8 px-2.5 rounded-lg text-left text-[13px] flex items-center gap-2 cursor-pointer transition ${
                             active
                               ? "bg-[var(--e-active)] text-[var(--e-accent)] font-semibold"
@@ -200,7 +207,13 @@ export function ChannelWorkspace({
                           }`}
                         >
                           <span className="opacity-70 shrink-0">
-                            {ch.isPrivate ? <Lock size={13} /> : <Hash size={13} />}
+                            {ch.channelType === "voice" ? (
+                              <Mic size={13} />
+                            ) : ch.isPrivate ? (
+                              <Lock size={13} />
+                            ) : (
+                              <Hash size={13} />
+                            )}
                           </span>
                           <span className="flex-1 truncate">{ch.name}</span>
                           {ch.speakMode === "admin_only" && (
@@ -545,7 +558,9 @@ export function ChannelWorkspace({
                 <div className="min-w-0 flex-1">
                   <div className="font-medium truncate text-[var(--e-ink)]">{m.name}</div>
                   <div className="text-[10px] text-[var(--e-muted)]">
-                    {roles.find((r) => r.code === m.roleCode || r.serverCode === m.roleCode)?.name ?? "普通成员"}
+                    {m.roleName ||
+                      roles.find((r) => r.code === m.roleCode || r.serverCode === m.roleCode)?.name ||
+                      "社群成员"}
                   </div>
                 </div>
               </button>

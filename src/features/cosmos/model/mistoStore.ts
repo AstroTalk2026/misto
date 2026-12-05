@@ -79,6 +79,7 @@ export interface CosmosMember {
   avatar: string;
   color: string;
   roleCode: string;
+  roleName?: string;
 }
 
 export interface DmMessage {

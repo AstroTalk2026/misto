@@ -424,16 +424,25 @@ export function useMistoSdkSync() {
 
     void (async () => {
       try {
-        const [infoRes, groupsRes, channelsRes, membersRes, rolesRes, myRolesRes, joinsRes] =
-          await Promise.allSettled([
-            client.cmty.info(activeCosmosKey),
-            client.cmch.listGroups(activeCosmosKey),
-            client.cmch.listChannels(activeCosmosKey),
-            client.cmty.listMembers({ communityId: activeCosmosKey, page: 1, pageSize: 50 }),
-            client.cmty.listRoles(activeCosmosKey),
-            client.cmty.getRoles(activeCosmosKey, user.userId),
-            client.cmty.listJoins(activeCosmosKey, { page: 1, pageSize: 20 }),
-          ]);
+        const [
+          infoRes,
+          groupsRes,
+          cmchChannelsRes,
+          cmtyChannelsRes,
+          membersRes,
+          rolesRes,
+          myRolesRes,
+          joinsRes,
+        ] = await Promise.allSettled([
+          client.cmty.info(activeCosmosKey),
+          client.cmch.listGroups(activeCosmosKey),
+          client.cmch.listChannels(activeCosmosKey),
+          client.cmty.listChannels({ communityId: activeCosmosKey, page: 1, pageSize: 100 }),
+          client.cmty.listMembers({ communityId: activeCosmosKey, page: 1, pageSize: 50 }),
+          client.cmty.listRoles(activeCosmosKey),
+          client.cmty.getRoles(activeCosmosKey, user.userId),
+          client.cmty.listJoins(activeCosmosKey, { page: 1, pageSize: 20 }),
+        ]);
         if (cancelled) return;
 
         let mappedGroups: Array<{ id: string; name: string }> =
@@ -443,7 +452,6 @@ export function useMistoSdkSync() {
                 .map((g) => ({ id: g.groupId, name: g.groupName }))
             : [];
 
-        // 兜底：部分后端通过 cmty.listCategories 返回频道分组
         if (mappedGroups.length === 0) {
           try {
             const cats = await client.cmty.listCategories(activeCosmosKey);
@@ -457,51 +465,63 @@ export function useMistoSdkSync() {
           }
         }
 
-        let rawChannels: Array<{
-          channelId: string;
-          groupId?: string;
-          categoryId?: string;
-          channelName: string;
-          isPrivate?: boolean;
-          muteAll?: boolean;
-        }> = channelsRes.status === "fulfilled" ? channelsRes.value : [];
+        // 合并 cmch.listChannels（含 isPrivate）与 cmty.listChannels（含准确 categoryId）
+        const cmchMap = new Map<
+          string,
+          {
+            channelId: string;
+            groupId?: string;
+            channelName: string;
+            channelType?: number;
+            isPrivate?: boolean;
+            muteAll?: boolean;
+          }
+        >();
+        if (cmchChannelsRes.status === "fulfilled") {
+          for (const ch of cmchChannelsRes.value) {
+            cmchMap.set(ch.channelId, ch);
+          }
+        }
 
-        // 兜底 1：部分后端通过 cmty.listChannels 返回频道列表
-        if (rawChannels.length === 0) {
-          try {
-            const cmtyCh = await client.cmty.listChannels({
-              communityId: activeCosmosKey,
-              page: 1,
-              pageSize: 100,
+        const mergedChannels = new Map<
+          string,
+          {
+            channelId: string;
+            groupId: string;
+            channelName: string;
+            channelType: "text" | "voice";
+            isPrivate: boolean;
+            muteAll: boolean;
+          }
+        >();
+
+        if (cmtyChannelsRes.status === "fulfilled") {
+          for (const ch of cmtyChannelsRes.value.channels ?? []) {
+            const extra = cmchMap.get(ch.channelId);
+            mergedChannels.set(ch.channelId, {
+              channelId: ch.channelId,
+              groupId: extra?.groupId || ch.categoryId || "",
+              channelName: ch.channelName || extra?.channelName || "",
+              channelType: Number(ch.channelType ?? extra?.channelType) === 1 ? "voice" : "text",
+              isPrivate: Boolean(extra?.isPrivate),
+              muteAll: Boolean(ch.muteAll ?? extra?.muteAll),
             });
-            if (cmtyCh.channels && cmtyCh.channels.length > 0) {
-              rawChannels = cmtyCh.channels.map((c) => ({
-                channelId: c.channelId,
-                groupId: c.categoryId,
-                channelName: c.channelName,
-                isPrivate: false,
-                muteAll: c.muteAll,
-              }));
-            }
-          } catch {
-            /* 继续尝试按分组拉取 */
+          }
+        }
+        for (const [id, ch] of cmchMap.entries()) {
+          if (!mergedChannels.has(id)) {
+            mergedChannels.set(id, {
+              channelId: ch.channelId,
+              groupId: ch.groupId || "",
+              channelName: ch.channelName,
+              channelType: Number(ch.channelType) === 1 ? "voice" : "text",
+              isPrivate: Boolean(ch.isPrivate),
+              muteAll: Boolean(ch.muteAll),
+            });
           }
         }
 
-        // 兜底 2：按分组逐个拉取频道
-        if (rawChannels.length === 0 && mappedGroups.length > 0) {
-          const perGroup = await Promise.allSettled(
-            mappedGroups.map((g) => client.cmch.listChannels(activeCosmosKey, g.id)),
-          );
-          const merged = new Map<string, (typeof rawChannels)[number]>();
-          for (const res of perGroup) {
-            if (res.status === "fulfilled") {
-              for (const ch of res.value) merged.set(ch.channelId, ch);
-            }
-          }
-          rawChannels = Array.from(merged.values());
-        }
-
+        const rawChannels = Array.from(mergedChannels.values());
         const groupIdSet = new Set(mappedGroups.map((g) => g.id));
         const fallbackGroupId = mappedGroups[0]?.id ?? "";
         setGroups(mappedGroups);
@@ -520,12 +540,12 @@ export function useMistoSdkSync() {
                 access = [];
               }
             }
-            const rawGid = ch.groupId || ch.categoryId || "";
             return {
               id: ch.channelId,
-              groupId: rawGid && groupIdSet.has(rawGid) ? rawGid : fallbackGroupId,
+              groupId: ch.groupId && groupIdSet.has(ch.groupId) ? ch.groupId : fallbackGroupId,
               name: ch.channelName,
-              isPrivate: Boolean(ch.isPrivate),
+              channelType: ch.channelType,
+              isPrivate: ch.isPrivate,
               speakMode: ch.muteAll ? "admin_only" : "all",
               access,
             };
@@ -534,7 +554,8 @@ export function useMistoSdkSync() {
         if (cancelled) return;
 
         setChannels(mappedChannels);
-        const firstChId = mappedChannels[0]?.id ?? "";
+        const firstText = mappedChannels.find((c) => c.channelType !== "voice") ?? mappedChannels[0];
+        const firstChId = firstText?.id ?? "";
         setActiveChannelId(firstChId);
 
         if (membersRes.status === "fulfilled") {
@@ -547,17 +568,26 @@ export function useMistoSdkSync() {
             setMembers(
               rawMembers.map((m) => {
                 const name = m.nickname?.trim() || nameMap.get(m.userId) || m.userId;
-                const rawRole = m.roleCodes?.[0];
+                const roleList = m.roles ?? [];
+                // 优先取最高/特色角色（社群主 > 自定义特色角色 > 管理员 > 普通成员）
+                const ownerRole = roleList.find((r) => r.code === "cmty_owner");
+                const customRole = roleList.find(
+                  (r) => r.code !== "cmty_member" && r.code !== "cmty_admin" && r.code !== "cmty_owner",
+                );
+                const adminRole = roleList.find((r) => r.code === "cmty_admin");
+                const picked = ownerRole || customRole || adminRole || roleList[0];
+                const rawCode = picked?.code || m.roleCodes?.[m.roleCodes.length - 1] || "cmty_member";
                 const isBuiltIn =
-                  rawRole === "cmty_owner" ||
-                  rawRole === "cmty_admin" ||
-                  rawRole === "cmty_member";
+                  rawCode === "cmty_owner" ||
+                  rawCode === "cmty_admin" ||
+                  rawCode === "cmty_member";
                 return {
                   id: m.userId,
                   name,
                   avatar: Array.from(name.trim())[0] || "M",
                   color: pickAvatarColor(m.userId),
-                  roleCode: isBuiltIn ? mapRoleCode(rawRole) : rawRole || "member",
+                  roleCode: isBuiltIn ? mapRoleCode(rawCode) : rawCode,
+                  roleName: picked?.name || undefined,
                 };
               }),
             );
