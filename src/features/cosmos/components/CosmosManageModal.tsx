@@ -118,7 +118,7 @@ export function CosmosManageModal({ open, initialTab = "general", onClose }: Cos
   const [cosmosNameDraft, setCosmosNameDraft] = useState(currentCosmos?.name ?? "");
   const [cosmosDescDraft, setCosmosDescDraft] = useState(currentCosmos?.desc ?? "");
   const [descExpanded, setDescExpanded] = useState(false);
-  const [cosmosVisDraft, setCosmosVisDraft] = useState<"公开" | "私密">(currentCosmos?.vis ?? "公开");
+  const [savingGeneral, setSavingGeneral] = useState(false);
   const [accessRuleDraft, setAccessRuleDraft] = useState<"open" | "apply" | "invite">(
     currentCosmos?.accessRule ?? "open",
   );
@@ -137,7 +137,6 @@ export function CosmosManageModal({ open, initialTab = "general", onClose }: Cos
     if (currentCosmos) {
       setCosmosNameDraft(currentCosmos.name);
       setCosmosDescDraft(currentCosmos.desc);
-      setCosmosVisDraft(currentCosmos.vis);
       setAccessRuleDraft(currentCosmos.accessRule ?? "open");
     }
   }, [currentCosmos]);
@@ -241,43 +240,44 @@ export function CosmosManageModal({ open, initialTab = "general", onClose }: Cos
 
   if (!open || availableTabs.length === 0 || !currentCosmos) return null;
 
-  async function saveGeneral() {
+  const isGeneralDirty =
+    cosmosNameDraft.trim() !== currentCosmos.name ||
+    cosmosDescDraft.trim() !== currentCosmos.desc;
+
+  async function saveGeneral(): Promise<boolean> {
     const trimmed = cosmosNameDraft.trim();
     const desc = cosmosDescDraft.trim();
     if (!trimmed) {
       setToast("宇宙名称不能为空");
-      return;
+      return false;
     }
-    if (client) {
-      try {
+    setSavingGeneral(true);
+    try {
+      if (client) {
         await client.cmty.update(currentCosmos.key, {
           name: trimmed,
           description: desc,
         });
-        await client.cmty
-          .updateSettingsList(currentCosmos.key, [
-            { settingKey: "access_rule", settingValue: accessRuleDraft },
-          ])
-          .catch(() => {});
-      } catch (err) {
-        setToast(err instanceof Error ? `保存失败：${err.message}` : "保存宇宙设置失败");
-        return;
       }
+      setCosmosList((prev) =>
+        prev.map((c) =>
+          c.key === currentCosmos.key
+            ? {
+                ...c,
+                name: trimmed,
+                desc: desc || c.desc,
+              }
+            : c,
+        ),
+      );
+      setToast("名称与简介已保存");
+      return true;
+    } catch (err) {
+      setToast(err instanceof Error ? `保存失败：${err.message}` : "保存宇宙设置失败");
+      return false;
+    } finally {
+      setSavingGeneral(false);
     }
-    setCosmosList((prev) =>
-      prev.map((c) =>
-        c.key === currentCosmos.key
-          ? {
-              ...c,
-              name: trimmed,
-              desc: desc || c.desc,
-              vis: cosmosVisDraft,
-              accessRule: accessRuleDraft,
-            }
-          : c,
-      ),
-    );
-    setToast("宇宙设置已保存");
   }
 
   async function confirmDanger() {
@@ -666,8 +666,18 @@ export function CosmosManageModal({ open, initialTab = "general", onClose }: Cos
         subtitle="支持编辑宇宙信息、频道分组与角色权限，变更实时同步"
         size="lg"
         footer={
-          <Button variant="primary" onClick={onClose}>
-            完成
+          <Button
+            variant="primary"
+            disabled={savingGeneral}
+            onClick={async () => {
+              if (tab === "general" && isGeneralDirty) {
+                const ok = await saveGeneral();
+                if (!ok) return;
+              }
+              onClose();
+            }}
+          >
+            {savingGeneral ? "保存中…" : "完成"}
           </Button>
         }
       >
@@ -693,16 +703,11 @@ export function CosmosManageModal({ open, initialTab = "general", onClose }: Cos
 
                 <div>
                   <span className="mb-1.5 block text-[12px] font-medium text-[var(--e-text-2)]">
-                    可见范围
+                    可见范围（创建时确定）
                   </span>
-                  <SegmentedControl
-                    value={cosmosVisDraft}
-                    onChange={setCosmosVisDraft}
-                    options={[
-                      { value: "公开", label: "公开（可被发现）" },
-                      { value: "私密", label: "私密（需审批）" },
-                    ]}
-                  />
+                  <div className="flex h-9 items-center rounded-[9px] border border-[var(--e-border)] bg-[var(--e-surface-soft)] px-3 text-[13px] text-[var(--e-text-2)]">
+                    {currentCosmos.vis === "私密" ? "私密社群" : "公开社群（可被发现）"}
+                  </div>
                 </div>
               </div>
 
@@ -739,28 +744,58 @@ export function CosmosManageModal({ open, initialTab = "general", onClose }: Cos
                 </div>
               </div>
 
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11.5px] text-[var(--e-text-3)]">
+                  下方各项开关均为点击后即时生效；修改名称或简介后点保存即可同步
+                </span>
+                <Button
+                  variant={isGeneralDirty ? "primary" : "soft"}
+                  size="sm"
+                  disabled={!isGeneralDirty || savingGeneral}
+                  onClick={() => void saveGeneral()}
+                >
+                  {savingGeneral ? "保存中…" : isGeneralDirty ? "保存名称与简介" : "已同步"}
+                </Button>
+              </div>
+
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-[var(--e-border)] bg-[var(--e-surface-soft)] px-3.5 py-2.5">
                 <div>
                   <div className="text-[12.5px] font-medium text-[var(--e-text)]">入群方式</div>
                   <div className="text-[11px] text-[var(--e-text-3)]">
-                    控制新成员加入该社群的准入规则
+                    点击即时生效，控制新成员加入该社群的准入规则
                   </div>
                 </div>
                 <SegmentedControl<"open" | "apply" | "invite">
                   value={accessRuleDraft}
-                  onChange={setAccessRuleDraft}
+                  onChange={async (next) => {
+                    const prev = accessRuleDraft;
+                    setAccessRuleDraft(next);
+                    if (client) {
+                      try {
+                        await client.cmty.updateSettingsList(currentCosmos.key, [
+                          { settingKey: "access_rule", settingValue: next },
+                        ]);
+                      } catch (err) {
+                        setAccessRuleDraft(prev);
+                        setToast(
+                          err instanceof Error ? `入群方式更新失败：${err.message}` : "更新失败",
+                        );
+                        return;
+                      }
+                    }
+                    setCosmosList((list) =>
+                      list.map((c) =>
+                        c.key === currentCosmos.key ? { ...c, accessRule: next } : c,
+                      ),
+                    );
+                    setToast("入群方式已更新");
+                  }}
                   options={[
                     { value: "open", label: "开放加入" },
                     { value: "apply", label: "需审批" },
                     { value: "invite", label: "仅邀请" },
                   ]}
                 />
-              </div>
-
-              <div>
-                <Button variant="primary" size="md" onClick={() => void saveGeneral()}>
-                  保存基础设置
-                </Button>
               </div>
 
               <div className="divide-y divide-[var(--e-border-subtle)] rounded-[12px] border border-[var(--e-border)] bg-[var(--e-surface-soft)] px-4">
