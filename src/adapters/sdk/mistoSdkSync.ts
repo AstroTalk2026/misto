@@ -325,6 +325,7 @@ export async function syncChannelHistory(
 export async function syncForumArticles(
   client: IMClient,
   channelId: string,
+  channelName?: string,
 ): Promise<ForumPost[]> {
   const page = await client.cmch.listArticles(channelId, { limit: 30 });
   const items = page?.items ?? [];
@@ -333,15 +334,15 @@ export async function syncForumArticles(
     items.map((i) => i.authorId).filter(Boolean),
   );
   return items.map((item) => {
-    const firstTag = item.tags?.[0];
-    const tag: ForumPost["tag"] =
-      firstTag === "工具实操" || firstTag === "避坑指南" ? firstTag : "拉片拆解";
+    const rawTags = (item.tags ?? []).map((t) => t.trim()).filter(Boolean);
     const authorName = nameMap.get(item.authorId) || item.authorId;
     return {
       id: item.articleId,
-      channelId: item.channelId,
+      channelId: item.channelId || channelId,
+      channelName,
       version: item.version,
-      tag,
+      tag: rawTags[0] || channelName || "频道帖",
+      tags: rawTags,
       author: authorName,
       authorId: item.authorId,
       time: formatShortTime(item.createdAt),
@@ -351,11 +352,80 @@ export async function syncForumArticles(
       likes: item.reactionCount ?? 0,
       reactedByMe: Boolean(item.reactedByMe),
       title: item.title,
-      aiSummary: item.excerpt || "点击查看完整干货正文与讨论。",
+      aiSummary: item.excerpt || "点击查看完整正文与讨论。",
       body: item.excerpt || "",
       comments: [],
     };
   });
+}
+
+/** 并行探测社群下所有文字频道是否已开通频道帖，并聚合全部帖子频道的内容。 */
+export async function syncAllCommunityArticles(
+  client: IMClient,
+  channels: CosmosChannel[],
+): Promise<{
+  posts: ForumPost[];
+  articleChannelCounts: Map<string, number>;
+}> {
+  const textChannels = channels.filter((c) => c.channelType !== "voice");
+  const results = await Promise.allSettled(
+    textChannels.map(async (ch) => {
+      const page = await client.cmch.listArticles(ch.id, { limit: 30 });
+      return { ch, items: page?.items ?? [] };
+    }),
+  );
+
+  const articleChannelCounts = new Map<string, number>();
+  const rawEntries: Array<{
+    ch: CosmosChannel;
+    item: Awaited<ReturnType<IMClient["cmch"]["listArticles"]>>["items"][number];
+  }> = [];
+
+  for (const res of results) {
+    if (res.status !== "fulfilled") continue;
+    const { ch, items } = res.value;
+    articleChannelCounts.set(ch.id, items.length);
+    for (const item of items) {
+      rawEntries.push({ ch, item });
+    }
+  }
+
+  const authorIds = rawEntries.map((e) => e.item.authorId).filter(Boolean);
+  const nameMap = await resolveUserNames(client, authorIds);
+
+  const posts: ForumPost[] = rawEntries
+    .slice()
+    .sort((a, b) => {
+      const pinDiff = Number(Boolean(b.item.pinned)) - Number(Boolean(a.item.pinned));
+      if (pinDiff !== 0) return pinDiff;
+      return (b.item.createdAt ?? 0) - (a.item.createdAt ?? 0);
+    })
+    .map(({ ch, item }) => {
+      const rawTags = (item.tags ?? []).map((t) => t.trim()).filter(Boolean);
+      const authorName = nameMap.get(item.authorId) || item.authorId;
+      return {
+        id: item.articleId,
+        channelId: item.channelId || ch.id,
+        channelName: ch.name,
+        version: item.version,
+        tag: rawTags[0] || ch.name || "频道帖",
+        tags: rawTags,
+        author: authorName,
+        authorId: item.authorId,
+        time: formatShortTime(item.createdAt),
+        pinned: Boolean(item.pinned),
+        essence: Boolean(item.featured),
+        locked: Boolean(item.moderatorClosed || item.authorClosed),
+        likes: item.reactionCount ?? 0,
+        reactedByMe: Boolean(item.reactedByMe),
+        title: item.title,
+        aiSummary: item.excerpt || "点击查看完整正文与讨论。",
+        body: item.excerpt || "",
+        comments: [],
+      };
+    });
+
+  return { posts, articleChannelCounts };
 }
 
 /** 挂载在 MistoShell 中：登录后自动全量拉取真实后端数据，并监听实时消息与通话推送。 */
@@ -720,10 +790,28 @@ export function useMistoSdkSync() {
           setJoinRequests([]);
         }
 
-        if (firstChId) {
+        if (mappedChannels.length > 0) {
           try {
-            const articles = await syncForumArticles(client, firstChId);
-            if (!cancelled) setForumPosts(articles);
+            const { posts, articleChannelCounts } = await syncAllCommunityArticles(
+              client,
+              mappedChannels,
+            );
+            if (!cancelled) {
+              setForumPosts(posts);
+              if (articleChannelCounts.size > 0) {
+                setChannels((prev) =>
+                  prev.map((ch) =>
+                    articleChannelCounts.has(ch.id)
+                      ? {
+                          ...ch,
+                          articleEnabled: true,
+                          articleCount: articleChannelCounts.get(ch.id) ?? 0,
+                        }
+                      : ch,
+                  ),
+                );
+              }
+            }
           } catch {
             if (!cancelled) setForumPosts([]);
           }

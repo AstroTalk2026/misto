@@ -62,8 +62,10 @@ export interface ForumComment {
 export interface ForumPost {
   id: string;
   channelId?: string;
+  channelName?: string;
   version?: number;
-  tag: "拉片拆解" | "工具实操" | "避坑指南";
+  tag: string;
+  tags?: string[];
   author: string;
   authorId?: string;
   time: string;
@@ -157,6 +159,7 @@ export const activeChannelIdAtom = atom<string>("");
 export const channelMessagesAtom = atom<ChannelMessage[]>([]);
 
 export const forumPostsAtom = atom<ForumPost[]>([]);
+export const activeForumChannelIdAtom = atom<string>("all");
 export const cosmosMembersAtom = atom<CosmosMember[]>([]);
 export const dmPeersAtom = atom<DmPeer[]>([]);
 export const activeDmPeerIdAtom = atom<string | null>(null);

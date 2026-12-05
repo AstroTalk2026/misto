@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import {
   ChevronLeft,
+  FileText,
   Flag,
   Heart,
   Lock,
@@ -24,6 +25,8 @@ import { createRequestId } from "@/adapters/sdk/mistoBridge";
 import { formatShortTime, resolveUserNames } from "@/adapters/sdk/mistoSdkSync";
 import {
   activeChannelIdAtom,
+  activeForumChannelIdAtom,
+  channelsAtom,
   forumPostsAtom,
   personaAtom,
   profileInfoAtom,
@@ -32,7 +35,7 @@ import {
   type ForumPost,
 } from "@/features/cosmos/model/mistoStore";
 
-type ForumFilter = "all" | "essence" | "拉片拆解" | "工具实操" | "避坑指南";
+type ForumFilter = string;
 
 interface ForumWorkspaceProps {
   onOpenManagePosts: () => void;
@@ -42,6 +45,8 @@ interface ForumWorkspaceProps {
 export function ForumWorkspace({ onOpenManagePosts, onReportPost }: ForumWorkspaceProps) {
   const { client } = useMistoSdk();
   const activeChannelId = useAtomValue(activeChannelIdAtom);
+  const channels = useAtomValue(channelsAtom);
+  const [selectedChannelId, setSelectedChannelId] = useAtom(activeForumChannelIdAtom);
   const [posts, setPosts] = useAtom(forumPostsAtom);
   const persona = useAtomValue(personaAtom);
   const roles = useAtomValue(rolesAtom);
@@ -55,18 +60,39 @@ export function ForumWorkspace({ onOpenManagePosts, onReportPost }: ForumWorkspa
   const [publishOpen, setPublishOpen] = useState(false);
   const [deleteConfirmPost, setDeleteConfirmPost] = useState<ForumPost | null>(null);
 
-  const [draftTag, setDraftTag] = useState<ForumPost["tag"]>("拉片拆解");
+  const articleChannels = channels.filter((c) => c.articleEnabled);
+  const textChannels = channels.filter((c) => c.channelType !== "voice");
+  const [draftChannelId, setDraftChannelId] = useState<string>("");
+  const [draftTag, setDraftTag] = useState<string>("经验分享");
   const [draftTitle, setDraftTitle] = useState("");
   const [draftBody, setDraftBody] = useState("");
 
   const canManagePosts = hasPermission(persona, "manage_posts", roles);
   const activePost = activePostId ? posts.find((p) => p.id === activePostId) ?? null : null;
 
-  const visiblePosts = posts
+  const effectiveChannelId =
+    selectedChannelId === "all" || articleChannels.some((c) => c.id === selectedChannelId)
+      ? selectedChannelId
+      : "all";
+
+  const channelScopedPosts =
+    effectiveChannelId === "all"
+      ? posts
+      : posts.filter((p) => p.channelId === effectiveChannelId);
+
+  const dynamicTags = Array.from(
+    new Set(
+      channelScopedPosts
+        .flatMap((p) => (p.tags && p.tags.length > 0 ? p.tags : p.tag ? [p.tag] : []))
+        .filter(Boolean),
+    ),
+  ).slice(0, 6);
+
+  const visiblePosts = channelScopedPosts
     .filter((p) => {
       if (filter === "all") return true;
       if (filter === "essence") return p.essence;
-      return p.tag === filter;
+      return p.tag === filter || Boolean(p.tags?.includes(filter));
     })
     .slice()
     .sort((a, b) => Number(b.pinned) - Number(a.pinned));
@@ -313,30 +339,37 @@ export function ForumWorkspace({ onOpenManagePosts, onReportPost }: ForumWorkspa
     }
     let articleId = `p_${Date.now()}`;
     let version = 1;
-    if (client && activeChannelId) {
+    const targetChId =
+      draftChannelId ||
+      (effectiveChannelId !== "all" ? effectiveChannelId : articleChannels[0]?.id) ||
+      activeChannelId;
+    const targetChName = channels.find((c) => c.id === targetChId)?.name;
+    if (client && targetChId) {
       try {
         await client.cmch
-          .setArticleChannel(activeChannelId, { requestId: createRequestId("en_art"), enabled: true })
+          .setArticleChannel(targetChId, { requestId: createRequestId("en_art"), enabled: true })
           .catch(() => {});
-        const created = await client.cmch.createArticle(activeChannelId, {
+        const created = await client.cmch.createArticle(targetChId, {
           requestId: createRequestId("art"),
           title,
           body,
-          tags: [draftTag],
+          tags: draftTag.trim() ? [draftTag.trim()] : [],
           allowReply: true,
         });
         articleId = created.articleId;
         version = created.version;
       } catch (err) {
-        setToast(err instanceof Error ? `发帖失败：${err.message}` : "发布干货帖失败");
+        setToast(err instanceof Error ? `发帖失败：${err.message}` : "发布频道帖失败");
         return;
       }
     }
     const newPost: ForumPost = {
       id: articleId,
-      channelId: activeChannelId || undefined,
+      channelId: targetChId || undefined,
+      channelName: targetChName,
       version,
-      tag: draftTag,
+      tag: draftTag.trim() || targetChName || "频道帖",
+      tags: draftTag.trim() ? [draftTag.trim()] : [],
       author: profile.name,
       time: "刚刚",
       pinned: false,
@@ -555,9 +588,11 @@ export function ForumWorkspace({ onOpenManagePosts, onReportPost }: ForumWorkspa
     <section className="mx-auto w-full max-w-[1120px] px-5 py-7">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-[20px] font-bold tracking-tight text-[var(--e-text)]">干货沉淀区</h1>
+          <h1 className="text-[20px] font-bold tracking-tight text-[var(--e-text)]">频道帖与干货区</h1>
           <p className="mt-0.5 text-[12.5px] text-[var(--e-text-3)]">
-            结构化拉片拆解、工具实操与避坑清单，告别聊天记录刷屏丢失。
+            {articleChannels.length > 0
+              ? `已自动识别 ${articleChannels.length} 个已开通频道帖的频道，共 ${posts.length} 篇帖子。`
+              : "汇总社群内的置顶公告、长文沉淀与专题讨论。"}
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -567,12 +602,66 @@ export function ForumWorkspace({ onOpenManagePosts, onReportPost }: ForumWorkspa
               管理帖子
             </Button>
           )}
-          <Button variant="primary" size="md" onClick={() => setPublishOpen(true)}>
+          <Button
+            variant="primary"
+            size="md"
+            onClick={() => {
+              setDraftChannelId(
+                effectiveChannelId !== "all"
+                  ? effectiveChannelId
+                  : articleChannels[0]?.id || textChannels[0]?.id || activeChannelId,
+              );
+              setPublishOpen(true);
+            }}
+          >
             <Plus className="h-4 w-4" />
-            发布干货
+            发布帖子
           </Button>
         </div>
       </div>
+
+      {/* 已开通频道帖的频道快速切换条 */}
+      {articleChannels.length > 0 && (
+        <div className="mb-3 flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setSelectedChannelId("all");
+              setFilter("all");
+            }}
+            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1 text-[12px] font-medium transition ${
+              effectiveChannelId === "all"
+                ? "border-[var(--e-accent)] bg-[var(--e-active)] text-[var(--e-accent)]"
+                : "border-[var(--e-border)] bg-[var(--e-glass)] text-[var(--e-ink2)] hover:bg-[var(--e-surface)]"
+            }`}
+          >
+            <span>全部帖子频道</span>
+            <span className="tabular-nums opacity-75">{posts.length}</span>
+          </button>
+          {articleChannels.map((ch) => {
+            const active = effectiveChannelId === ch.id;
+            return (
+              <button
+                key={ch.id}
+                type="button"
+                onClick={() => {
+                  setSelectedChannelId(ch.id);
+                  setFilter("all");
+                }}
+                className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1 text-[12px] font-medium transition ${
+                  active
+                    ? "border-[var(--e-accent)] bg-[var(--e-active)] text-[var(--e-accent)]"
+                    : "border-[var(--e-border)] bg-[var(--e-glass)] text-[var(--e-ink2)] hover:bg-[var(--e-surface)]"
+                }`}
+              >
+                <FileText className="h-3 w-3" />
+                <span>{ch.name}</span>
+                <span className="tabular-nums opacity-75">{ch.articleCount ?? 0}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       <div className="mb-4 overflow-x-auto pb-1">
         <SegmentedControl
@@ -581,9 +670,7 @@ export function ForumWorkspace({ onOpenManagePosts, onReportPost }: ForumWorkspa
           options={[
             { value: "all", label: "全部" },
             { value: "essence", label: "精华" },
-            { value: "拉片拆解", label: "拉片拆解" },
-            { value: "工具实操", label: "工具实操" },
-            { value: "避坑指南", label: "避坑指南" },
+            ...dynamicTags.map((t) => ({ value: t, label: t })),
           ]}
         />
       </div>
@@ -619,9 +706,17 @@ export function ForumWorkspace({ onOpenManagePosts, onReportPost }: ForumWorkspa
                           锁评
                         </span>
                       )}
-                      <span className="rounded-[6px] bg-[var(--e-surface-soft)] px-1.5 py-0.5 text-[var(--e-text-2)]">
-                        {post.tag}
-                      </span>
+                      {post.channelName && (
+                        <span className="inline-flex items-center gap-1 rounded-[6px] bg-[var(--e-active)] px-1.5 py-0.5 text-[var(--e-accent)]">
+                          <FileText className="h-2.5 w-2.5" />
+                          {post.channelName}
+                        </span>
+                      )}
+                      {post.tag && post.tag !== post.channelName && (
+                        <span className="rounded-[6px] bg-[var(--e-surface-soft)] px-1.5 py-0.5 text-[var(--e-text-2)]">
+                          {post.tag}
+                        </span>
+                      )}
                       <span className="font-normal text-[var(--e-text-3)]">
                         {post.author} · {post.time}
                       </span>
@@ -674,22 +769,43 @@ export function ForumWorkspace({ onOpenManagePosts, onReportPost }: ForumWorkspa
         }
       >
         <div className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <SegmentedControl
-              value={draftTag}
-              onChange={setDraftTag}
-              options={[
-                { value: "拉片拆解", label: "拉片拆解" },
-                { value: "工具实操", label: "工具实操" },
-                { value: "避坑指南", label: "避坑指南" },
-              ]}
-            />
-            {featureFlags.enableAi && (
-              <Button variant="ai" size="sm" onClick={polishDraft}>
-                <Sparkles className="h-3.5 w-3.5" />
-                雾语 AI 润色提纲
-              </Button>
-            )}
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <label className="block">
+              <span className="mb-1.5 block text-[12px] font-medium text-[var(--e-text-2)]">
+                发布到帖子频道
+              </span>
+              <select
+                value={draftChannelId}
+                onChange={(e) => setDraftChannelId(e.target.value)}
+                className="h-9 w-full rounded-[9px] border border-[var(--e-border)] bg-[var(--e-surface-soft)] px-2.5 text-[13px] text-[var(--e-text)] outline-none focus:border-[var(--e-accent)]"
+              >
+                {(articleChannels.length > 0 ? articleChannels : textChannels).map((ch) => (
+                  <option key={ch.id} value={ch.id}>
+                    {ch.name}
+                    {ch.articleEnabled ? "（已开通频道帖）" : ""}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="block">
+              <span className="mb-1.5 block text-[12px] font-medium text-[var(--e-text-2)]">
+                帖子标签
+              </span>
+              <div className="flex items-center gap-2">
+                <input
+                  value={draftTag}
+                  onChange={(e) => setDraftTag(e.target.value)}
+                  placeholder="例如：公会章程、攻略、复盘"
+                  className="h-9 flex-1 rounded-[9px] border border-[var(--e-border)] bg-[var(--e-surface-soft)] px-3 text-[13px] text-[var(--e-text)] outline-none focus:border-[var(--e-accent)]"
+                />
+                {featureFlags.enableAi && (
+                  <Button variant="ai" size="sm" onClick={polishDraft}>
+                    <Sparkles className="h-3.5 w-3.5" />
+                    润色
+                  </Button>
+                )}
+              </div>
+            </label>
           </div>
 
           <label className="block">

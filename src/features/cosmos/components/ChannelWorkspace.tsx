@@ -5,6 +5,7 @@ import { useAtom, useSetAtom } from "jotai";
 import {
   ChevronDown,
   ChevronRight,
+  FileText,
   Hash,
   Image as ImageIcon,
   Lock,
@@ -20,6 +21,7 @@ import {
   activeChannelIdAtom,
   activeCosmosKeyAtom,
   activeDmPeerIdAtom,
+  activeForumChannelIdAtom,
   channelGroupsAtom,
   channelMessagesAtom,
   channelsAtom,
@@ -67,6 +69,7 @@ export function ChannelWorkspace({
   const [locale] = useAtom(localeAtom);
   const setDrawer = useSetAtom(drawerAtom);
   const setSpaceTab = useSetAtom(activeSpaceTabAtom);
+  const setActiveForumChannelId = useSetAtom(activeForumChannelIdAtom);
   const setDmPeers = useSetAtom(dmPeersAtom);
   const setActiveDmPeerId = useSetAtom(activeDmPeerIdAtom);
   const setToast = useSetAtom(toastAtom);
@@ -360,6 +363,8 @@ export function ChannelWorkspace({
                           <span className="opacity-70 shrink-0">
                             {ch.channelType === "voice" ? (
                               <Mic size={13} />
+                            ) : ch.articleEnabled ? (
+                              <FileText size={13} />
                             ) : ch.isPrivate ? (
                               <Lock size={13} />
                             ) : (
@@ -371,6 +376,11 @@ export function ChannelWorkspace({
                             <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[var(--e-success-soft)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--e-success)]">
                               <span className="h-1.5 w-1.5 rounded-full bg-[var(--e-online)]" />
                               通话中
+                            </span>
+                          )}
+                          {ch.articleEnabled && (
+                            <span className="shrink-0 rounded-full bg-[var(--e-active)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--e-accent)]">
+                              帖子{ch.articleCount ? ` ${ch.articleCount}` : ""}
                             </span>
                           )}
                           {ch.speakMode === "admin_only" && (
@@ -448,6 +458,19 @@ export function ChannelWorkspace({
             )}
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
+            {activeChannel?.articleEnabled && (
+              <Button
+                size="sm"
+                variant="soft"
+                onClick={() => {
+                  setActiveForumChannelId(activeChannel.id);
+                  setSpaceTab("forum");
+                }}
+              >
+                <FileText size={12} />
+                <span>频道帖 ({activeChannel.articleCount ?? 0})</span>
+              </Button>
+            )}
             <Button size="sm" variant="glass" onClick={() => setSearchOpen(true)}>
               <Search size={12} />
               <span>搜索</span>

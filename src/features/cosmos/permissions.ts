@@ -29,6 +29,10 @@ export interface CosmosChannel {
   name: string;
   description?: string;
   channelType?: "text" | "voice";
+  /** 服务端是否已为该频道开通频道帖（通过 listArticles 探测） */
+  articleEnabled?: boolean;
+  /** 已开通频道帖时的帖子数 */
+  articleCount?: number;
   isPrivate: boolean;
   speakMode: "all" | "admin_only";
   access: readonly ChannelAccessGrant[];
