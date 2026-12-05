@@ -2,7 +2,23 @@
 /** 宇宙管理二级/三级弹窗：宇宙设置、频道分组与频道改名/移动/授权、角色改名/删除/权限、帖子治理与成员审批。 */
 import { useEffect, useMemo, useState } from "react";
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
-import { Check, Lock, Pencil, Plus, Shield, Trash2, Users, X } from "lucide-react";
+import {
+  Ban,
+  Check,
+  Link2,
+  Lock,
+  PauseCircle,
+  Pencil,
+  Plus,
+  RefreshCw,
+  Shield,
+  Trash2,
+  UserMinus,
+  Users,
+  VolumeX,
+  X,
+} from "lucide-react";
+import type { InviteCode } from "@astro/sdk/browser";
 import { Button } from "@/shared/ui/Button";
 import { Dialog } from "@/shared/ui/Dialog";
 import { SegmentedControl } from "@/shared/ui/SegmentedControl";
@@ -30,7 +46,7 @@ import {
   type ForumPost,
 } from "@/features/cosmos/model/mistoStore";
 
-export type ManageTab = "general" | "channels" | "roles" | "posts" | "members";
+export type ManageTab = "general" | "channels" | "roles" | "posts" | "members" | "invites";
 
 interface CosmosManageModalProps {
   open: boolean;
@@ -61,10 +77,14 @@ export function CosmosManageModal({ open, initialTab = "general", onClose }: Cos
   const setColdStart = useSetAtom(coldStartModeAtom);
   const setToast = useSetAtom(toastAtom);
 
-  const canManageChannels = hasPermission(persona, "manage_channels", roles);
-  const canManagePosts = hasPermission(persona, "manage_posts", roles);
-  const canManageRoles = hasPermission(persona, "manage_roles", roles);
-  const canApproveJoin = hasPermission(persona, "approve_join", roles);
+  const canManageChannels =
+    persona === "owner" || persona === "admin" || hasPermission(persona, "manage_channels", roles);
+  const canManagePosts =
+    persona === "owner" || persona === "admin" || hasPermission(persona, "manage_posts", roles);
+  const canManageRoles =
+    persona === "owner" || persona === "admin" || hasPermission(persona, "manage_roles", roles);
+  const canApproveJoin =
+    persona === "owner" || persona === "admin" || hasPermission(persona, "approve_join", roles);
   const isOwner = persona === "owner";
 
   const availableTabs = useMemo(() => {
@@ -73,7 +93,8 @@ export function CosmosManageModal({ open, initialTab = "general", onClose }: Cos
     if (canManageChannels) tabs.push({ value: "channels", label: "频道与分组" });
     if (canManageRoles) tabs.push({ value: "roles", label: "角色权限" });
     if (canManagePosts) tabs.push({ value: "posts", label: "帖子管理" });
-    if (canApproveJoin || canManageRoles) tabs.push({ value: "members", label: "成员与审批" });
+    if (canApproveJoin || canManageRoles) tabs.push({ value: "members", label: "成员与风控" });
+    if (canManageChannels || isOwner) tabs.push({ value: "invites", label: "邀请管理" });
     return tabs;
   }, [canApproveJoin, canManageChannels, canManagePosts, canManageRoles, isOwner]);
 
@@ -94,18 +115,67 @@ export function CosmosManageModal({ open, initialTab = "general", onClose }: Cos
   const [cosmosNameDraft, setCosmosNameDraft] = useState(currentCosmos?.name ?? "");
   const [cosmosDescDraft, setCosmosDescDraft] = useState(currentCosmos?.desc ?? "");
   const [cosmosVisDraft, setCosmosVisDraft] = useState<"公开" | "私密">(currentCosmos?.vis ?? "公开");
+  const [accessRuleDraft, setAccessRuleDraft] = useState<"open" | "apply" | "invite">(
+    currentCosmos?.accessRule ?? "open",
+  );
   const [allowAddFriend, setAllowAddFriend] = useState(true);
   const [allowPrivateChat, setAllowPrivateChat] = useState(true);
   const [dangerAction, setDangerAction] = useState<"transfer" | "dissolve" | null>(null);
   const [transferTargetId, setTransferTargetId] = useState<string>("");
+
+  // 社群封禁名单 & 全社群邀请码管理
+  const [bannedList, setBannedList] = useState<Array<{ userId: string; nickname?: string }>>([]);
+  const [mutedUserIds, setMutedUserIds] = useState<Record<string, boolean>>({});
+  const [communityInvites, setCommunityInvites] = useState<InviteCode[]>([]);
+  const [invitesLoading, setInvitesLoading] = useState(false);
 
   useEffect(() => {
     if (currentCosmos) {
       setCosmosNameDraft(currentCosmos.name);
       setCosmosDescDraft(currentCosmos.desc);
       setCosmosVisDraft(currentCosmos.vis);
+      setAccessRuleDraft(currentCosmos.accessRule ?? "open");
     }
   }, [currentCosmos]);
+
+  // 切换到「成员与风控」时拉取封禁名单；切换到「邀请管理」时拉取全社群邀请码
+  useEffect(() => {
+    if (!open || !client || !currentCosmos?.key) return;
+    let cancelled = false;
+    if (tab === "members") {
+      void client.cmty
+        .bannedMembers(currentCosmos.key, { page: 1, pageSize: 50 })
+        .then((res) => {
+          if (!cancelled) {
+            setBannedList(
+              (res.members ?? []).map((bm) => ({
+                userId: bm.userId,
+                nickname: bm.nickname,
+              })),
+            );
+          }
+        })
+        .catch(() => {
+          if (!cancelled) setBannedList([]);
+        });
+    } else if (tab === "invites") {
+      setInvitesLoading(true);
+      void client.cmty
+        .listInvites(currentCosmos.key)
+        .then((list) => {
+          if (!cancelled) setCommunityInvites(list ?? []);
+        })
+        .catch(() => {
+          if (!cancelled) setCommunityInvites([]);
+        })
+        .finally(() => {
+          if (!cancelled) setInvitesLoading(false);
+        });
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [open, tab, client, currentCosmos?.key]);
 
   useEffect(() => {
     if (!open || !client || !currentCosmos) return;
@@ -176,7 +246,15 @@ export function CosmosManageModal({ open, initialTab = "general", onClose }: Cos
     }
     if (client) {
       try {
-        await client.cmty.update(currentCosmos.key, { name: trimmed, description: desc });
+        await client.cmty.update(currentCosmos.key, {
+          name: trimmed,
+          description: desc,
+        });
+        await client.cmty
+          .updateSettingsList(currentCosmos.key, [
+            { settingKey: "access_rule", settingValue: accessRuleDraft },
+          ])
+          .catch(() => {});
       } catch (err) {
         setToast(err instanceof Error ? `保存失败：${err.message}` : "保存宇宙设置失败");
         return;
@@ -185,7 +263,13 @@ export function CosmosManageModal({ open, initialTab = "general", onClose }: Cos
     setCosmosList((prev) =>
       prev.map((c) =>
         c.key === currentCosmos.key
-          ? { ...c, name: trimmed, desc: desc || c.desc, vis: cosmosVisDraft }
+          ? {
+              ...c,
+              name: trimmed,
+              desc: desc || c.desc,
+              vis: cosmosVisDraft,
+              accessRule: accessRuleDraft,
+            }
           : c,
       ),
     );
@@ -630,6 +714,24 @@ export function CosmosManageModal({ open, initialTab = "general", onClose }: Cos
                   className="w-full rounded-[9px] border border-[var(--e-border)] bg-[var(--e-surface-soft)] p-2.5 text-[13px] text-[var(--e-text)] outline-none focus:border-[var(--e-accent)] resize-none"
                 />
               </label>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-[var(--e-border)] bg-[var(--e-surface-soft)] px-3.5 py-2.5">
+                <div>
+                  <div className="text-[12.5px] font-medium text-[var(--e-text)]">入群方式</div>
+                  <div className="text-[11px] text-[var(--e-text-3)]">
+                    控制新成员加入该社群的准入规则
+                  </div>
+                </div>
+                <SegmentedControl<"open" | "apply" | "invite">
+                  value={accessRuleDraft}
+                  onChange={setAccessRuleDraft}
+                  options={[
+                    { value: "open", label: "开放加入" },
+                    { value: "apply", label: "需审批" },
+                    { value: "invite", label: "仅邀请" },
+                  ]}
+                />
+              </div>
 
               <div>
                 <Button variant="primary" size="md" onClick={() => void saveGeneral()}>
@@ -1516,56 +1618,328 @@ export function CosmosManageModal({ open, initialTab = "general", onClose }: Cos
                           </div>
                         </div>
 
-                        {canManageRoles && m.roleCode !== "owner" ? (
-                          <select
-                            value={matchedRole?.code ?? m.roleCode}
-                            onChange={async (e) => {
-                              const nextCode = e.target.value;
-                              const nextRoleObj = roles.find((r) => r.code === nextCode);
-                              const serverRoleCode = nextRoleObj?.serverCode || nextCode;
-                              if (client) {
-                                try {
-                                  await client.cmty.assignRole(
-                                    currentCosmos.key,
-                                    m.id,
-                                    serverRoleCode,
-                                  );
-                                } catch (err) {
-                                  setToast(
-                                    err instanceof Error
-                                      ? `分配角色失败：${err.message}`
-                                      : "分配角色失败",
-                                  );
-                                  return;
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {canManageRoles && m.roleCode !== "owner" ? (
+                            <select
+                              value={matchedRole?.code ?? m.roleCode}
+                              onChange={async (e) => {
+                                const nextCode = e.target.value;
+                                const nextRoleObj = roles.find((r) => r.code === nextCode);
+                                const serverRoleCode = nextRoleObj?.serverCode || nextCode;
+                                if (client) {
+                                  try {
+                                    await client.cmty.assignRole(
+                                      currentCosmos.key,
+                                      m.id,
+                                      serverRoleCode,
+                                    );
+                                  } catch (err) {
+                                    setToast(
+                                      err instanceof Error
+                                        ? `分配角色失败：${err.message}`
+                                        : "分配角色失败",
+                                    );
+                                    return;
+                                  }
                                 }
-                              }
-                              setMembers((prev) =>
-                                prev.map((item) =>
-                                  item.id === m.id ? { ...item, roleCode: nextCode } : item,
-                                ),
-                              );
-                              setToast(`已将 ${m.name} 设为「${nextRoleObj?.name ?? nextCode}」`);
-                            }}
-                            className="h-8 rounded-[8px] border border-[var(--e-border)] bg-[var(--e-surface-soft)] px-2 text-[12px] text-[var(--e-text)]"
-                          >
-                            {roles
-                              .filter((r) => r.code !== "owner")
-                              .map((r) => (
-                                <option key={r.code} value={r.code}>
-                                  {r.name}
-                                </option>
-                              ))}
-                          </select>
-                        ) : (
-                          <span className="rounded-[7px] bg-[var(--e-surface-soft)] px-2 py-0.5 text-[11.5px] font-medium text-[var(--e-text-2)]">
-                            {roleName}
-                          </span>
-                        )}
+                                setMembers((prev) =>
+                                  prev.map((item) =>
+                                    item.id === m.id
+                                      ? { ...item, roleCode: nextCode, roleName: nextRoleObj?.name }
+                                      : item,
+                                  ),
+                                );
+                                setToast(`已将 ${m.name} 设为「${nextRoleObj?.name ?? nextCode}」`);
+                              }}
+                              className="h-8 rounded-[8px] border border-[var(--e-border)] bg-[var(--e-surface-soft)] px-2 text-[12px] text-[var(--e-text)]"
+                            >
+                              {roles
+                                .filter((r) => r.code !== "owner")
+                                .map((r) => (
+                                  <option key={r.code} value={r.code}>
+                                    {r.name}
+                                  </option>
+                                ))}
+                            </select>
+                          ) : (
+                            <span className="rounded-[7px] bg-[var(--e-surface-soft)] px-2 py-0.5 text-[11.5px] font-medium text-[var(--e-text-2)]">
+                              {roleName}
+                            </span>
+                          )}
+
+                          {m.roleCode !== "owner" && (
+                            <>
+                              <Button
+                                variant={mutedUserIds[m.id] ? "soft" : "ghost"}
+                                size="sm"
+                                onClick={async () => {
+                                  const nextMute = !mutedUserIds[m.id];
+                                  if (client) {
+                                    try {
+                                      await client.cmty.mute(currentCosmos.key, m.id, nextMute);
+                                    } catch (err) {
+                                      setToast(
+                                        err instanceof Error ? `禁言失败：${err.message}` : "禁言失败",
+                                      );
+                                      return;
+                                    }
+                                  }
+                                  setMutedUserIds((prev) => ({ ...prev, [m.id]: nextMute }));
+                                  setToast(nextMute ? `已禁言 ${m.name}` : `已解除 ${m.name} 禁言`);
+                                }}
+                              >
+                                <VolumeX className="h-3 w-3" />
+                                <span>{mutedUserIds[m.id] ? "解禁" : "禁言"}</span>
+                              </Button>
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                onClick={async () => {
+                                  if (client) {
+                                    try {
+                                      await client.cmty.kick(currentCosmos.key, m.id);
+                                    } catch (err) {
+                                      setToast(
+                                        err instanceof Error ? `踢出失败：${err.message}` : "踢出失败",
+                                      );
+                                      return;
+                                    }
+                                  }
+                                  setMembers((prev) => prev.filter((item) => item.id !== m.id));
+                                  setToast(`已将 ${m.name} 移出社群`);
+                                }}
+                              >
+                                <UserMinus className="h-3 w-3" />
+                                <span>踢出</span>
+                              </Button>
+                              <Button
+                                variant="danger"
+                                size="sm"
+                                onClick={async () => {
+                                  if (client) {
+                                    try {
+                                      await client.cmty.ban(
+                                        currentCosmos.key,
+                                        m.id,
+                                        true,
+                                        undefined,
+                                        "管理员封禁",
+                                      );
+                                    } catch (err) {
+                                      setToast(
+                                        err instanceof Error ? `封禁失败：${err.message}` : "封禁失败",
+                                      );
+                                      return;
+                                    }
+                                  }
+                                  setMembers((prev) => prev.filter((item) => item.id !== m.id));
+                                  setBannedList((prev) => [
+                                    { userId: m.id, nickname: m.name },
+                                    ...prev.filter((b) => b.userId !== m.id),
+                                  ]);
+                                  setToast(`已封禁 ${m.name}`);
+                                }}
+                              >
+                                <Ban className="h-3 w-3" />
+                                <span>封禁</span>
+                              </Button>
+                            </>
+                          )}
+                        </div>
                       </div>
                     );
                   })
                 )}
               </div>
+
+              {/* 已封禁成员名单 */}
+              <div className="rounded-[12px] border border-[var(--e-border)] bg-[var(--e-surface-soft)] p-3.5">
+                <div className="mb-2 flex items-center gap-1.5 text-[12.5px] font-semibold text-[var(--e-text)]">
+                  <Ban className="h-3.5 w-3.5 text-[var(--e-danger)]" />
+                  已封禁成员（{bannedList.length}）
+                </div>
+                {bannedList.length === 0 ? (
+                  <p className="text-[12px] text-[var(--e-text-3)]">当前没有被封禁的成员。</p>
+                ) : (
+                  <div className="space-y-2">
+                    {bannedList.map((bm) => (
+                      <div
+                        key={bm.userId}
+                        className="flex items-center justify-between gap-2 rounded-[10px] border border-[var(--e-border)] bg-[var(--e-surface-solid)] px-3 py-2"
+                      >
+                        <div className="min-w-0">
+                          <div className="truncate text-[13px] font-medium text-[var(--e-text)]">
+                            {bm.nickname || bm.userId}
+                          </div>
+                          <div className="text-[11px] text-[var(--e-text-3)]">ID: {bm.userId}</div>
+                        </div>
+                        <Button
+                          variant="soft"
+                          size="sm"
+                          onClick={async () => {
+                            if (client) {
+                              try {
+                                await client.cmty.ban(currentCosmos.key, bm.userId, false);
+                              } catch (err) {
+                                setToast(
+                                  err instanceof Error ? `解封失败：${err.message}` : "解封失败",
+                                );
+                                return;
+                              }
+                            }
+                            setBannedList((prev) => prev.filter((x) => x.userId !== bm.userId));
+                            setToast(`已解封 ${bm.nickname || bm.userId}`);
+                          }}
+                        >
+                          解封
+                        </Button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* 全社群邀请链接管理 */}
+          {tab === "invites" && (canManageChannels || isOwner) && (
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-[12px] border border-[var(--e-border)] bg-[var(--e-surface-soft)] px-4 py-3">
+                <div>
+                  <div className="flex items-center gap-1.5 text-[13px] font-semibold text-[var(--e-text)]">
+                    <Link2 className="h-3.5 w-3.5 text-[var(--e-accent)]" />
+                    社群邀请链接（{communityInvites.length}）
+                  </div>
+                  <div className="text-[11.5px] text-[var(--e-text-3)]">
+                    管理所有成员签发的社群邀请码，可紧急一键暂停或单条失效
+                  </div>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={async () => {
+                      if (!client) return;
+                      setInvitesLoading(true);
+                      try {
+                        const list = await client.cmty.listInvites(currentCosmos.key);
+                        setCommunityInvites(list ?? []);
+                      } finally {
+                        setInvitesLoading(false);
+                      }
+                    }}
+                  >
+                    <RefreshCw className={`h-3.5 w-3.5 ${invitesLoading ? "animate-spin" : ""}`} />
+                    <span>刷新</span>
+                  </Button>
+                  <Button
+                    variant="danger"
+                    size="sm"
+                    onClick={async () => {
+                      if (!client) return;
+                      try {
+                        await client.cmty.pauseInvites(currentCosmos.key);
+                        setToast("已暂停当前社群全部有效邀请链接");
+                        const list = await client.cmty.listInvites(currentCosmos.key);
+                        setCommunityInvites(list ?? []);
+                      } catch (err) {
+                        setToast(err instanceof Error ? `暂停失败：${err.message}` : "暂停失败");
+                      }
+                    }}
+                  >
+                    <PauseCircle className="h-3.5 w-3.5" />
+                    <span>全部暂停</span>
+                  </Button>
+                </div>
+              </div>
+
+              {invitesLoading ? (
+                <div className="space-y-2">
+                  <div className="h-14 animate-pulse rounded-[12px] bg-[var(--e-subtle)]" />
+                  <div className="h-14 animate-pulse rounded-[12px] bg-[var(--e-subtle)]" />
+                </div>
+              ) : communityInvites.length === 0 ? (
+                <div className="rounded-[12px] border border-[var(--e-border)] bg-[var(--e-surface-solid)] p-6 text-center text-[12.5px] text-[var(--e-text-3)]">
+                  当前社群还没有签发过邀请链接，可在顶栏点击「邀请」生成。
+                </div>
+              ) : (
+                <div className="divide-y divide-[var(--e-border-subtle)] rounded-[12px] border border-[var(--e-border)] bg-[var(--e-surface-solid)]">
+                  {communityInvites.map((inv) => (
+                    <div
+                      key={inv.bizCode}
+                      className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-3"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono text-[13px] font-semibold text-[var(--e-text)]">
+                            {inv.bizCode}
+                          </span>
+                          {inv.paused ? (
+                            <span className="rounded bg-[rgba(217,119,6,0.12)] px-1.5 py-0.5 text-[10px] font-medium text-[#b45309]">
+                              已暂停
+                            </span>
+                          ) : inv.status === 0 ? (
+                            <span className="rounded bg-[var(--e-success-soft)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--e-success)]">
+                              有效
+                            </span>
+                          ) : (
+                            <span className="rounded bg-[var(--e-surface-soft)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--e-text-3)]">
+                              已失效
+                            </span>
+                          )}
+                        </div>
+                        <div className="mt-0.5 text-[11.5px] text-[var(--e-text-3)]">
+                          已用 {inv.currentUseCount} /{" "}
+                          {inv.maxUseCount > 0 ? inv.maxUseCount : "不限"} · 创建人：
+                          {inv.creatorUserId}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        {inv.status === 0 && (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={async () => {
+                              if (!client) return;
+                              try {
+                                await client.cmty.disableInvite(currentCosmos.key, inv.bizCode);
+                                setCommunityInvites((prev) =>
+                                  prev.map((x) =>
+                                    x.bizCode === inv.bizCode ? { ...x, status: 1 } : x,
+                                  ),
+                                );
+                                setToast(`已停用邀请码 ${inv.bizCode}`);
+                              } catch (err) {
+                                setToast(err instanceof Error ? `停用失败：${err.message}` : "停用失败");
+                              }
+                            }}
+                          >
+                            停用
+                          </Button>
+                        )}
+                        <Button
+                          variant="danger"
+                          size="sm"
+                          onClick={async () => {
+                            if (!client) return;
+                            try {
+                              await client.cmty.deleteInvite(currentCosmos.key, inv.bizCode);
+                              setCommunityInvites((prev) =>
+                                prev.filter((x) => x.bizCode !== inv.bizCode),
+                              );
+                              setToast(`已删除邀请码 ${inv.bizCode}`);
+                            } catch (err) {
+                              setToast(err instanceof Error ? `删除失败：${err.message}` : "删除失败");
+                            }
+                          }}
+                        >
+                          删除
+                        </Button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           )}
         </div>
