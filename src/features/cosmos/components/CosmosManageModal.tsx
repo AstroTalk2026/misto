@@ -1,10 +1,12 @@
 "use client";
 /** 宇宙管理二级/三级弹窗：宇宙设置、频道分组与频道改名/移动/授权、角色改名/删除/权限、帖子治理与成员审批。 */
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import {
   Ban,
+  Camera,
   Check,
+  Image as ImageIcon,
   Link2,
   Lock,
   Maximize2,
@@ -24,6 +26,7 @@ import {
 import type { InviteCode } from "@astro/sdk/browser";
 import { Button } from "@/shared/ui/Button";
 import { Dialog } from "@/shared/ui/Dialog";
+import { MistoAvatar } from "@/shared/ui/MistoAvatar";
 import { SegmentedControl } from "@/shared/ui/SegmentedControl";
 import { Switch } from "@/shared/ui/Switch";
 import { useI18n } from "@/shared/i18n";
@@ -121,6 +124,11 @@ export function CosmosManageModal({ open, initialTab = "general", onClose }: Cos
   const [cosmosDescDraft, setCosmosDescDraft] = useState(currentCosmos?.desc ?? "");
   const [descExpanded, setDescExpanded] = useState(false);
   const [savingGeneral, setSavingGeneral] = useState(false);
+  const [uploadingMedia, setUploadingMedia] = useState<"banner" | "avatar" | null>(null);
+  const [bannerUrlEditOpen, setBannerUrlEditOpen] = useState(false);
+  const [bannerUrlDraft, setBannerUrlDraft] = useState(currentCosmos?.bannerUrl ?? "");
+  const bannerFileRef = useRef<HTMLInputElement | null>(null);
+  const avatarFileRef = useRef<HTMLInputElement | null>(null);
   const [accessRuleDraft, setAccessRuleDraft] = useState<"open" | "apply" | "invite">(
     currentCosmos?.accessRule ?? "open",
   );
@@ -140,6 +148,7 @@ export function CosmosManageModal({ open, initialTab = "general", onClose }: Cos
       setCosmosNameDraft(currentCosmos.name);
       setCosmosDescDraft(currentCosmos.desc);
       setAccessRuleDraft(currentCosmos.accessRule ?? "open");
+      setBannerUrlDraft(currentCosmos.bannerUrl ?? "");
     }
   }, [currentCosmos]);
 
@@ -691,6 +700,208 @@ export function CosmosManageModal({ open, initialTab = "general", onClose }: Cos
           {/* 宇宙基础设置 */}
           {tab === "general" && (
             <div className="space-y-4">
+              {/* 社群封面背景 & 头像上传/设置（接入 cmty.update banner & avatar） */}
+              <div className="overflow-hidden rounded-[14px] border border-[var(--e-border)] bg-[var(--e-surface-soft)]">
+                <div
+                  className="relative h-28 w-full"
+                  style={{ background: currentCosmos.gradient }}
+                >
+                  {currentCosmos.bannerUrl && (
+                    <img
+                      src={currentCosmos.bannerUrl}
+                      alt={currentCosmos.name}
+                      className="h-full w-full object-cover"
+                    />
+                  )}
+                  <div className="absolute inset-0 bg-gradient-to-t from-black/40 via-transparent to-transparent" />
+                  <div className="absolute right-3 bottom-2.5 flex items-center gap-1.5">
+                    <input
+                      ref={bannerFileRef}
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = "";
+                        if (!file || !client) return;
+                        setUploadingMedia("banner");
+                        try {
+                          const up = await client.attachment.uploadFile(file, {
+                            scene: "community_banner",
+                            fileName: file.name,
+                            mimeType: file.type,
+                          });
+                          const url =
+                            up.url ||
+                            up.previewUrl ||
+                            (await client.attachment.getPreviewUrl(up.attachmentId));
+                          await client.cmty.update(currentCosmos.key, { banner: url });
+                          setCosmosList((prev) =>
+                            prev.map((c) =>
+                              c.key === currentCosmos.key ? { ...c, bannerUrl: url } : c,
+                            ),
+                          );
+                          setBannerUrlDraft(url);
+                          setToast("社群封面背景已更新");
+                        } catch (err) {
+                          setToast(
+                            err instanceof Error ? `封面上传失败：${err.message}` : "封面上传失败",
+                          );
+                        } finally {
+                          setUploadingMedia(null);
+                        }
+                      }}
+                    />
+                    <button
+                      type="button"
+                      disabled={uploadingMedia === "banner"}
+                      onClick={() => bannerFileRef.current?.click()}
+                      className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-full bg-black/55 px-2.5 text-[11px] font-medium text-white backdrop-blur-md transition hover:bg-black/75 disabled:opacity-50"
+                    >
+                      <ImageIcon className="h-3 w-3" />
+                      <span>{uploadingMedia === "banner" ? "上传中…" : "更换封面"}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setBannerUrlEditOpen((v) => !v)}
+                      className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-full bg-black/45 px-2.5 text-[11px] font-medium text-white backdrop-blur-md transition hover:bg-black/65"
+                    >
+                      <Link2 className="h-3 w-3" />
+                      <span>填链接</span>
+                    </button>
+                    {currentCosmos.bannerUrl && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          if (client) {
+                            try {
+                              await client.cmty.update(currentCosmos.key, { banner: "" });
+                            } catch (err) {
+                              setToast(
+                                err instanceof Error ? `清除失败：${err.message}` : "清除封面失败",
+                              );
+                              return;
+                            }
+                          }
+                          setCosmosList((prev) =>
+                            prev.map((c) =>
+                              c.key === currentCosmos.key ? { ...c, bannerUrl: undefined } : c,
+                            ),
+                          );
+                          setBannerUrlDraft("");
+                          setToast("已恢复默认晨雾背景");
+                        }}
+                        className="inline-flex h-7 cursor-pointer items-center rounded-full bg-black/45 px-2 text-[11px] text-white/90 backdrop-blur-md transition hover:bg-red-600/80"
+                      >
+                        清除
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5">
+                  <div className="flex items-center gap-3">
+                    <div className="relative -mt-7">
+                      <MistoAvatar
+                        src={currentCosmos.avatarUrl}
+                        fallback={currentCosmos.avatar}
+                        bg={currentCosmos.themeColor || currentCosmos.gradient}
+                        alt={currentCosmos.name}
+                        className="h-12 w-12 rounded-[14px] text-base ring-3 ring-[var(--e-surface-solid)] shadow-sm"
+                      />
+                      <input
+                        ref={avatarFileRef}
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={async (e) => {
+                          const file = e.target.files?.[0];
+                          e.target.value = "";
+                          if (!file || !client) return;
+                          setUploadingMedia("avatar");
+                          try {
+                            const up = await client.attachment.uploadFile(file, {
+                              scene: "community_avatar",
+                              fileName: file.name,
+                              mimeType: file.type,
+                            });
+                            const url =
+                              up.url ||
+                              up.previewUrl ||
+                              (await client.attachment.getPreviewUrl(up.attachmentId));
+                            await client.cmty.update(currentCosmos.key, { avatar: url });
+                            setCosmosList((prev) =>
+                              prev.map((c) =>
+                                c.key === currentCosmos.key ? { ...c, avatarUrl: url } : c,
+                              ),
+                            );
+                            setToast("社群头像已更新");
+                          } catch (err) {
+                            setToast(
+                              err instanceof Error ? `头像上传失败：${err.message}` : "头像上传失败",
+                            );
+                          } finally {
+                            setUploadingMedia(null);
+                          }
+                        }}
+                      />
+                      <button
+                        type="button"
+                        disabled={uploadingMedia === "avatar"}
+                        onClick={() => avatarFileRef.current?.click()}
+                        title="更换社群头像"
+                        aria-label="更换社群头像"
+                        className="absolute -right-1 -bottom-1 inline-flex h-5 w-5 cursor-pointer items-center justify-center rounded-full border border-[var(--e-border)] bg-[var(--e-surface-solid)] text-[var(--e-text-2)] shadow-xs transition hover:text-[var(--e-accent)]"
+                      >
+                        <Camera className="h-3 w-3" />
+                      </button>
+                    </div>
+                    <span className="text-[12px] text-[var(--e-text-3)]">
+                      支持上传封面背景图与社群头像（同步保存至服务端）
+                    </span>
+                  </div>
+                </div>
+
+                {bannerUrlEditOpen && (
+                  <div className="flex items-center gap-2 border-t border-[var(--e-border)] bg-[var(--e-surface-solid)] px-3 py-2">
+                    <input
+                      value={bannerUrlDraft}
+                      onChange={(e) => setBannerUrlDraft(e.target.value)}
+                      placeholder="粘贴封面图片 URL（https://...）"
+                      className="h-8 min-w-0 flex-1 rounded-[8px] border border-[var(--e-border)] bg-[var(--e-surface-soft)] px-2.5 text-[12px] text-[var(--e-text)] outline-none focus:border-[var(--e-accent)]"
+                    />
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      onClick={async () => {
+                        const url = bannerUrlDraft.trim();
+                        if (client) {
+                          try {
+                            await client.cmty.update(currentCosmos.key, { banner: url });
+                          } catch (err) {
+                            setToast(
+                              err instanceof Error ? `保存失败：${err.message}` : "保存封面失败",
+                            );
+                            return;
+                          }
+                        }
+                        setCosmosList((prev) =>
+                          prev.map((c) =>
+                            c.key === currentCosmos.key
+                              ? { ...c, bannerUrl: url || undefined }
+                              : c,
+                          ),
+                        );
+                        setBannerUrlEditOpen(false);
+                        setToast(url ? "封面背景已保存" : "已清除封面背景");
+                      }}
+                    >
+                      保存封面
+                    </Button>
+                  </div>
+                )}
+              </div>
+
               <div className="grid gap-4 sm:grid-cols-2">
                 <label className="block">
                   <span className="mb-1.5 block text-[12px] font-medium text-[var(--e-text-2)]">

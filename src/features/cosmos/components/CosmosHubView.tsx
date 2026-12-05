@@ -1,17 +1,14 @@
 "use client";
-/** 网站首页（晨雾星图总控台）：收拢跨社群个人关系（1v1 私聊与好友申请）、我的社群卡片墙、邀请码直达与公开社群发现，带柔和渐入动效。 */
+/** 网站首页（兴趣社区氛围广场）：去工作台化设计 — 通透问候 + 横向好友私聊故事条 + 全幅海报式社群墙 + 分类兴趣发现流。 */
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import {
   ArrowRight,
   ArrowUpRight,
-  ChevronRight,
   Compass,
   Link2,
-  MessageSquare,
   Plus,
-  Sparkles,
   UserPlus,
   Users,
 } from "lucide-react";
@@ -74,15 +71,21 @@ export function CosmosHubView({
 
   const [inviteOpen, setInviteOpen] = useState(false);
   const [inviteCodeInput, setInviteCodeInput] = useState("");
+  const [selectedCat, setSelectedCat] = useState<string>("ALL");
+  const [showFriendReqs, setShowFriendReqs] = useState(false);
 
   const joined = cosmosList.filter((c) => c.joined);
-  const discoverable = cosmosList.filter((c) => !c.joined).slice(0, 6);
+  const allDiscoverable = cosmosList.filter((c) => !c.joined);
+  const categories = Array.from(new Set(allDiscoverable.map((c) => c.cat).filter(Boolean)));
+  const discoverable = allDiscoverable
+    .filter((c) => selectedCat === "ALL" || c.cat === selectedCat)
+    .slice(0, 9);
+
   const displayName = user?.nickname || profile.name || "Misto";
-  const unreadDmCount = peers.reduce((sum, p) => sum + p.unread, 0);
-  const recentPeers = peers
+  const sortedPeers = peers
     .slice()
-    .sort((a, b) => b.unread - a.unread || Number(b.pinned) - Number(a.pinned))
-    .slice(0, 6);
+    .sort((a, b) => b.unread - a.unread || Number(b.online) - Number(a.online))
+    .slice(0, 12);
 
   async function handleJoinAndEnter(key: string) {
     const target = cosmosList.find((c) => c.key === key);
@@ -151,389 +154,389 @@ export function CosmosHubView({
   }
 
   return (
-    <section className="mx-auto w-full max-w-[1180px] space-y-6 px-5 py-7 sm:px-8">
-      {/* 1. 顶部晨雾星图 Hero */}
-      <div className="misto-enter relative overflow-hidden rounded-[22px] border border-[var(--e-border)] bg-[var(--e-glass)] p-6 backdrop-blur-xl shadow-[var(--e-shadow)]">
-        <div
-          className="misto-drift pointer-events-none absolute -top-16 -right-12 h-56 w-56 rounded-full opacity-75 blur-2xl"
-          style={{ background: "var(--e-aura-1)" }}
-        />
-        <div
-          className="misto-drift pointer-events-none absolute -bottom-16 left-1/3 h-44 w-44 rounded-full opacity-60 blur-2xl"
-          style={{ background: "var(--e-aura-2)", animationDelay: "-6s" }}
-        />
-
-        <div className="relative flex flex-col justify-between gap-5 lg:flex-row lg:items-end">
-          <div className="space-y-2">
-            <div className="inline-flex items-center gap-1.5 rounded-full border border-[var(--e-ai-border)] [background:var(--e-ai-soft)] px-3 py-1 text-[11.5px] font-medium text-[var(--e-ink2)]">
-              <span className="misto-orb h-2 w-2 rounded-full" />
-              <span>Misto · {t("brand_name")}</span>
-            </div>
-            <h1 className="text-[26px] font-bold tracking-tight text-[var(--e-ink)]">
-              {getGreeting(locale)}，{displayName}
-            </h1>
-            <div className="flex flex-wrap items-center gap-2 pt-0.5 text-[12px]">
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--e-subtle)] px-3 py-1 font-medium text-[var(--e-ink2)]">
-                <Sparkles className="h-3.5 w-3.5 text-[var(--e-accent)]" />
-                {t("hub_joined_count", { count: joined.length })}
-              </span>
-              <button
-                type="button"
-                onClick={() => setDrawer("messages")}
-                className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-[var(--e-subtle)] px-3 py-1 font-medium text-[var(--e-ink2)] transition hover:bg-[var(--e-active)] hover:text-[var(--e-accent)]"
-              >
-                <MessageSquare className="h-3.5 w-3.5 text-[var(--e-accent)]" />
-                {unreadDmCount > 0
-                  ? t("brief_unread_count", { count: unreadDmCount })
-                  : t("brief_all_read")}
-              </button>
-              {friendRequests.length > 0 && (
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-[rgba(217,119,6,0.12)] px-3 py-1 font-medium text-[#b45309]">
-                  <UserPlus className="h-3.5 w-3.5" />
-                  {t("drawer_friend_requests", { count: friendRequests.length })}
-                </span>
-              )}
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              variant="glass"
-              size="md"
-              onClick={() => setInviteOpen((v) => !v)}
-            >
-              <Link2 className="h-4 w-4" />
-              <span>{t("hub_enter_invite_code")}</span>
-            </Button>
-            <Button variant="glass" size="md" onClick={onOpenDiscover}>
-              <Compass className="h-4 w-4" />
-              <span>{t("switcher_discover")}</span>
-            </Button>
-            <Button variant="primary" size="md" onClick={onOpenCreate}>
-              <Plus className="h-4 w-4" />
-              <span>{t("switcher_create")}</span>
-            </Button>
-          </div>
+    <section className="mx-auto w-full max-w-[1160px] space-y-10 px-6 py-9 sm:px-10">
+      {/* 1. 无边框通透问候头（杂志感排版，告别工作台卡片框） */}
+      <header className="misto-enter flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
+        <div>
+          <h1 className="text-[28px] font-bold tracking-tight text-[var(--e-ink)] sm:text-[32px]">
+            {getGreeting(locale)}，{displayName}
+          </h1>
+          <p className="mt-1 text-[13.5px] text-[var(--e-muted)]">
+            {joined.length > 0
+              ? t("hub_joined_count", { count: joined.length })
+              : t("hub_no_joined_hint")}
+          </p>
         </div>
 
-        {/* 快捷邀请码直达条 */}
-        {inviteOpen && (
-          <form
-            onSubmit={submitInviteJump}
-            className="misto-enter relative mt-4 flex items-center gap-2 rounded-[12px] border border-[var(--e-border-strong)] bg-[var(--e-surface)] p-1.5 pl-3.5"
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setInviteOpen((v) => !v)}
+            className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full border border-[var(--e-border-strong)] bg-[var(--e-glass)] px-3.5 text-[12.5px] font-medium text-[var(--e-ink2)] backdrop-blur-md transition hover:border-[var(--e-accent)]/50 hover:text-[var(--e-accent)]"
           >
-            <Link2 className="h-4 w-4 shrink-0 text-[var(--e-accent)]" />
-            <input
-              value={inviteCodeInput}
-              onChange={(e) => setInviteCodeInput(e.target.value)}
-              autoFocus
-              placeholder={t("hub_invite_placeholder")}
-              className="min-w-0 flex-1 bg-transparent text-[13px] text-[var(--e-ink)] outline-none"
-            />
-            <Button type="submit" variant="primary" size="sm">
-              <span>{t("hub_go")}</span>
-              <ArrowRight className="h-3.5 w-3.5" />
-            </Button>
-          </form>
-        )}
-      </div>
+            <Link2 className="h-3.5 w-3.5" />
+            <span>{t("hub_enter_invite_code")}</span>
+          </button>
+          <button
+            type="button"
+            onClick={onOpenCreate}
+            className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full bg-[var(--e-ink)] px-4 text-[12.5px] font-semibold text-[var(--e-bg)] shadow-sm transition hover:opacity-90"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            <span>{t("switcher_create")}</span>
+          </button>
+        </div>
+      </header>
 
-      {/* 2. 主 Bento 网格：左 2/3 我的社群与发现 + 右 1/3 1v1 私聊与好友动态 */}
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1.65fr)_minmax(0,1fr)]">
-        {/* 左侧：我的社群卡片墙 + 发现推荐 */}
-        <div className="space-y-6">
-          <section className="space-y-3">
-            <div className="flex items-center justify-between px-1">
-              <h2 className="text-[15px] font-bold text-[var(--e-ink)]">
-                {t("hub_my_communities")}
-              </h2>
-              <span className="text-[12px] tabular-nums text-[var(--e-muted)]">
-                {joined.length}
-              </span>
-            </div>
+      {/* 邀请码直达胶囊输入条 */}
+      {inviteOpen && (
+        <form
+          onSubmit={submitInviteJump}
+          className="misto-enter -mt-5 flex max-w-[480px] items-center gap-2 rounded-full border border-[var(--e-border-strong)] bg-[var(--e-surface)] p-1.5 pl-4 shadow-sm"
+        >
+          <Link2 className="h-4 w-4 shrink-0 text-[var(--e-accent)]" />
+          <input
+            value={inviteCodeInput}
+            onChange={(e) => setInviteCodeInput(e.target.value)}
+            autoFocus
+            placeholder={t("hub_invite_placeholder")}
+            className="min-w-0 flex-1 bg-transparent text-[13px] text-[var(--e-ink)] outline-none"
+          />
+          <Button type="submit" variant="primary" size="sm" className="rounded-full">
+            <span>{t("hub_go")}</span>
+            <ArrowRight className="h-3.5 w-3.5" />
+          </Button>
+        </form>
+      )}
 
-            {joined.length === 0 ? (
-              <div className="misto-enter rounded-[20px] border border-dashed border-[var(--e-border)] bg-[var(--e-glass)] p-10 text-center backdrop-blur-xl">
-                <p className="text-[14px] font-semibold text-[var(--e-ink)]">
-                  {t("hub_no_joined")}
-                </p>
-                <p className="mt-1 text-[12.5px] text-[var(--e-muted)]">
-                  {t("hub_no_joined_hint")}
-                </p>
-                <div className="mt-4 flex justify-center gap-2">
-                  <Button variant="glass" size="sm" onClick={onOpenDiscover}>
-                    {t("switcher_discover")}
+      {/* 2. 横向好友与 1v1 私聊故事条（轻社交感，点头像即滑出私聊） */}
+      <section className="misto-enter space-y-3" style={{ animationDelay: "40ms" }}>
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2.5">
+            <h2 className="text-[13px] font-semibold tracking-wide text-[var(--e-muted)] uppercase">
+              {t("brief_dm_title")}
+            </h2>
+            {friendRequests.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setShowFriendReqs((v) => !v)}
+                className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-[rgba(217,119,6,0.12)] px-2.5 py-0.5 text-[11px] font-semibold text-[#b45309] transition hover:bg-[rgba(217,119,6,0.2)]"
+              >
+                <UserPlus className="h-3 w-3" />
+                <span>{t("drawer_friend_requests", { count: friendRequests.length })}</span>
+              </button>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={() => setDrawer("messages")}
+            className="cursor-pointer text-[12px] font-medium text-[var(--e-muted)] transition hover:text-[var(--e-accent)]"
+          >
+            {t("brief_open_dm")}
+          </button>
+        </div>
+
+        {/* 待处理好友申请展开条 */}
+        {showFriendReqs && friendRequests.length > 0 && (
+          <div className="misto-enter flex flex-wrap gap-2.5">
+            {friendRequests.map((req) => (
+              <div
+                key={req.id}
+                className="flex items-center gap-3 rounded-full border border-[rgba(217,119,6,0.25)] bg-[var(--e-surface)] py-1.5 pr-2 pl-3.5 text-[12.5px] shadow-xs"
+              >
+                <span className="font-semibold text-[var(--e-ink)]">{req.name}</span>
+                <span className="max-w-[160px] truncate text-[11.5px] text-[var(--e-muted)]">
+                  {req.note}
+                </span>
+                <div className="flex items-center gap-1">
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => void handleFriendReq(req.id, req.requesterId, req.name, false)}
+                  >
+                    {t("drawer_ignore")}
                   </Button>
-                  <Button variant="primary" size="sm" onClick={onOpenCreate}>
-                    {t("switcher_create")}
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    onClick={() => void handleFriendReq(req.id, req.requesterId, req.name, true)}
+                  >
+                    {t("drawer_approve")}
                   </Button>
                 </div>
               </div>
-            ) : (
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                {joined.map((c, idx) => {
-                  const isCurrent = c.key === activeKey;
-                  return (
-                    <button
-                      key={c.key}
-                      type="button"
-                      onClick={() => onEnterCosmos(c.key)}
-                      style={{ animationDelay: `${Math.min(idx, 6) * 45}ms` }}
-                      className={`misto-enter group flex cursor-pointer flex-col overflow-hidden rounded-[20px] border bg-[var(--e-glass)] text-left backdrop-blur-xl shadow-[var(--e-shadow)] transition duration-200 hover:-translate-y-1 hover:border-[var(--e-accent)]/45 hover:shadow-lg ${
-                        isCurrent ? "border-[var(--e-accent)]/40" : "border-[var(--e-border)]"
-                      }`}
-                    >
-                      <div
-                        className="relative h-22 w-full overflow-hidden"
-                        style={{ background: c.gradient }}
-                      >
-                        {c.bannerUrl && (
-                          <img
-                            src={c.bannerUrl}
-                            alt={c.name}
-                            className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
-                          />
-                        )}
-                        <div className="absolute inset-0 bg-gradient-to-t from-black/40 to-transparent" />
-                        <div className="absolute top-2.5 right-2.5 flex items-center gap-1.5">
-                          {isCurrent && (
-                            <span className="rounded-full bg-[var(--e-accent)] px-2 py-0.5 text-[10px] font-semibold text-white">
-                              {t("hub_current_badge")}
-                            </span>
-                          )}
-                          {c.cat && (
-                            <span className="rounded-full bg-black/35 px-2 py-0.5 text-[10px] font-medium text-white backdrop-blur-sm">
-                              {c.cat}
-                            </span>
-                          )}
-                        </div>
-                      </div>
+            ))}
+          </div>
+        )}
 
-                      <div className="flex flex-1 flex-col justify-between p-4 pt-0">
-                        <div>
-                          <div className="-mt-6 mb-2 flex items-end justify-between">
-                            <MistoAvatar
-                              src={c.avatarUrl}
-                              fallback={c.avatar}
-                              bg={c.themeColor || c.gradient}
-                              alt={c.name}
-                              className="h-12 w-12 rounded-[14px] text-base ring-3 ring-[var(--e-surface)] shadow-sm"
-                            />
-                            <ArrowUpRight className="h-4 w-4 text-[var(--e-muted)] transition group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-[var(--e-accent)]" />
-                          </div>
-                          <h3 className="truncate text-[15px] font-bold text-[var(--e-ink)] transition group-hover:text-[var(--e-accent)]">
-                            {c.name}
-                          </h3>
-                          <p className="mt-1 line-clamp-2 text-[12px] leading-relaxed text-[var(--e-muted)]">
-                            {c.desc}
-                          </p>
-                        </div>
-
-                        <div className="mt-3 flex items-center justify-between border-t border-[var(--e-border)] pt-2.5 text-[11px] text-[var(--e-muted)]">
-                          <span className="inline-flex items-center gap-1">
-                            <Users className="h-3 w-3" />
-                            {t("brief_members_count", { count: c.members })}
-                          </span>
-                          <span className="inline-flex items-center gap-1 text-[var(--e-success)]">
-                            <span className="h-1.5 w-1.5 rounded-full bg-[var(--e-online)]" />
-                            {t("brief_online_count", { count: c.online || 1 })}
-                          </span>
-                        </div>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </section>
-
-          {/* 发现更多公开社群 */}
-          {discoverable.length > 0 && (
-            <section className="space-y-3">
-              <div className="flex items-center justify-between px-1">
-                <h2 className="text-[15px] font-bold text-[var(--e-ink)]">
-                  {t("hub_discover_more")}
-                </h2>
-                <button
-                  type="button"
-                  onClick={onOpenDiscover}
-                  className="inline-flex cursor-pointer items-center gap-0.5 text-[12px] font-medium text-[var(--e-accent)] hover:underline"
+        <div className="flex items-center gap-4 overflow-x-auto pb-2 pt-1">
+          {sortedPeers.map((peer) => (
+            <button
+              key={peer.id}
+              type="button"
+              onClick={() => {
+                setActiveDmPeerId(peer.id);
+                setDrawer("messages");
+              }}
+              className="group flex w-[68px] shrink-0 cursor-pointer flex-col items-center gap-1.5 text-center"
+            >
+              <div className="relative">
+                <div
+                  className={`rounded-full p-[2.5px] transition duration-200 group-hover:scale-105 ${
+                    peer.unread > 0
+                      ? "bg-gradient-to-tr from-[#6366f1] via-[#a855f7] to-[#ec4899]"
+                      : peer.online
+                        ? "bg-[var(--e-online)]/60"
+                        : "bg-[var(--e-border-strong)]"
+                  }`}
                 >
-                  <span>{t("brief_view_all")}</span>
-                  <ChevronRight className="h-3.5 w-3.5" />
-                </button>
+                  <MistoAvatar
+                    src={peer.avatarUrl}
+                    fallback={peer.avatar}
+                    bg={peer.color}
+                    alt={peer.name}
+                    className="h-12 w-12 rounded-full text-[15px] ring-2 ring-[var(--e-bg)]"
+                  />
+                </div>
+                {peer.unread > 0 ? (
+                  <span className="absolute -top-0.5 -right-0.5 inline-flex h-5 min-w-[20px] items-center justify-center rounded-full bg-[var(--e-accent)] px-1 text-[10px] font-bold text-white ring-2 ring-[var(--e-bg)]">
+                    {peer.unread}
+                  </span>
+                ) : peer.online ? (
+                  <span className="absolute right-0.5 bottom-0.5 h-3 w-3 rounded-full border-2 border-[var(--e-bg)] bg-[var(--e-online)]" />
+                ) : null}
               </div>
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                {discoverable.map((c, idx) => (
+              <span className="w-full truncate text-[11.5px] font-medium text-[var(--e-ink2)] transition group-hover:text-[var(--e-ink)]">
+                {peer.name}
+              </span>
+            </button>
+          ))}
+
+          {/* 添加好友快捷圆钮 */}
+          <button
+            type="button"
+            onClick={() => setDrawer("contacts")}
+            className="group flex w-[68px] shrink-0 cursor-pointer flex-col items-center gap-1.5 text-center"
+          >
+            <span className="flex h-[53px] w-[53px] items-center justify-center rounded-full border border-dashed border-[var(--e-border-strong)] bg-[var(--e-glass)] text-[var(--e-muted)] transition group-hover:border-[var(--e-accent)] group-hover:text-[var(--e-accent)]">
+              <UserPlus className="h-5 w-5" />
+            </span>
+            <span className="w-full truncate text-[11.5px] text-[var(--e-muted)] group-hover:text-[var(--e-accent)]">
+              {t("drawer_add_friend")}
+            </span>
+          </button>
+        </div>
+      </section>
+
+      {/* 3. 我常去的社群：全幅沉浸式海报卡片墙 */}
+      <section className="space-y-4">
+        <div className="flex items-center justify-between">
+          <h2 className="text-[17px] font-bold tracking-tight text-[var(--e-ink)]">
+            {t("hub_my_communities")}
+          </h2>
+          <span className="text-[12px] tabular-nums text-[var(--e-muted)]">{joined.length}</span>
+        </div>
+
+        {joined.length === 0 ? (
+          <div className="misto-enter rounded-[24px] border border-dashed border-[var(--e-border)] bg-[var(--e-glass)] px-6 py-14 text-center backdrop-blur-xl">
+            <p className="text-[15px] font-semibold text-[var(--e-ink)]">{t("hub_no_joined")}</p>
+            <p className="mt-1.5 text-[13px] text-[var(--e-muted)]">{t("hub_no_joined_hint")}</p>
+            <div className="mt-5 flex justify-center gap-2.5">
+              <Button variant="glass" size="md" onClick={onOpenDiscover}>
+                <Compass className="h-4 w-4" />
+                <span>{t("switcher_discover")}</span>
+              </Button>
+              <Button variant="primary" size="md" onClick={onOpenCreate}>
+                <Plus className="h-4 w-4" />
+                <span>{t("switcher_create")}</span>
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
+            {joined.map((c, idx) => {
+              const isCurrent = c.key === activeKey;
+              return (
+                <button
+                  key={c.key}
+                  type="button"
+                  onClick={() => onEnterCosmos(c.key)}
+                  style={{ animationDelay: `${Math.min(idx, 6) * 50}ms` }}
+                  className={`misto-enter group relative flex h-[232px] cursor-pointer flex-col justify-between overflow-hidden rounded-[24px] p-5 text-left text-white shadow-[0_14px_36px_rgba(15,18,36,0.12)] transition duration-300 hover:-translate-y-1.5 hover:shadow-[0_22px_48px_rgba(15,18,36,0.2)] ${
+                    isCurrent ? "ring-2 ring-[var(--e-accent)] ring-offset-2 ring-offset-[var(--e-bg)]" : ""
+                  }`}
+                >
+                  {/* 全幅背景图 / 柔和星云渐变 */}
                   <div
-                    key={c.key}
-                    style={{ animationDelay: `${Math.min(idx + 2, 8) * 45}ms` }}
-                    className="misto-enter flex items-center justify-between gap-3 rounded-[16px] border border-[var(--e-border)] bg-[var(--e-glass)] p-3.5 backdrop-blur-xl transition hover:border-[var(--e-accent)]/35"
+                    className="absolute inset-0 transition duration-500 group-hover:scale-105"
+                    style={{ background: c.gradient }}
                   >
-                    <div className="flex min-w-0 items-center gap-3">
+                    {c.bannerUrl && (
+                      <img
+                        src={c.bannerUrl}
+                        alt={c.name}
+                        className="h-full w-full object-cover"
+                      />
+                    )}
+                  </div>
+                  {/* 细腻底部暗角渐层，保证文字清晰且画面通透 */}
+                  <div className="absolute inset-0 bg-gradient-to-t from-black/78 via-black/28 to-black/10" />
+
+                  {/* 顶部角标行 */}
+                  <div className="relative z-10 flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5">
+                      {c.cat && (
+                        <span className="rounded-full bg-white/18 px-2.5 py-0.5 text-[11px] font-medium text-white backdrop-blur-md">
+                          {c.cat}
+                        </span>
+                      )}
+                      {isCurrent && (
+                        <span className="rounded-full bg-[var(--e-accent)] px-2.5 py-0.5 text-[10.5px] font-semibold text-white">
+                          {t("hub_current_badge")}
+                        </span>
+                      )}
+                    </div>
+                    <span className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-white/15 text-white backdrop-blur-md transition group-hover:bg-white/25">
+                      <ArrowUpRight className="h-4 w-4 transition group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
+                    </span>
+                  </div>
+
+                  {/* 底部海报信息区 */}
+                  <div className="relative z-10 space-y-2.5">
+                    <div className="flex items-center gap-3">
                       <MistoAvatar
                         src={c.avatarUrl}
                         fallback={c.avatar}
                         bg={c.themeColor || c.gradient}
                         alt={c.name}
-                        className="h-10 w-10 shrink-0 rounded-[12px] text-sm"
+                        className="h-11 w-11 shrink-0 rounded-[14px] text-base ring-2 ring-white/30 shadow-md"
                       />
                       <div className="min-w-0">
-                        <div className="truncate text-[13.5px] font-semibold text-[var(--e-ink)]">
+                        <h3 className="truncate text-[16.5px] font-bold tracking-tight text-white">
                           {c.name}
-                        </div>
-                        <div className="truncate text-[11.5px] text-[var(--e-muted)]">
-                          {c.members} · {c.desc}
+                        </h3>
+                        <div className="mt-0.5 flex items-center gap-2.5 text-[11.5px] text-white/80">
+                          <span className="inline-flex items-center gap-1">
+                            <span className="h-1.5 w-1.5 rounded-full bg-[#34d399]" />
+                            {t("brief_online_count", { count: c.online || 1 })}
+                          </span>
+                          <span>·</span>
+                          <span className="inline-flex items-center gap-1">
+                            <Users className="h-3 w-3 opacity-80" />
+                            {t("brief_members_count", { count: c.members })}
+                          </span>
                         </div>
                       </div>
                     </div>
-                    <Button
-                      variant="soft"
-                      size="sm"
-                      onClick={() => void handleJoinAndEnter(c.key)}
-                    >
-                      {t("hub_join_now")}
-                    </Button>
+                    <p className="line-clamp-2 text-[12px] leading-relaxed text-white/80">
+                      {c.desc}
+                    </p>
                   </div>
-                ))}
-              </div>
-            </section>
-          )}
-        </div>
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </section>
 
-        {/* 右侧：1 对 1 私聊 & 好友申请（跨社群个人关系） */}
-        <aside className="space-y-5">
-          {friendRequests.length > 0 && (
-            <div className="misto-enter rounded-[20px] border border-[rgba(217,119,6,0.25)] bg-[rgba(217,119,6,0.06)] p-4 backdrop-blur-xl">
-              <div className="mb-2.5 flex items-center gap-1.5 text-[13px] font-bold text-[#b45309]">
-                <UserPlus className="h-4 w-4" />
-                <span>{t("drawer_friend_requests", { count: friendRequests.length })}</span>
-              </div>
-              <div className="space-y-2">
-                {friendRequests.map((req) => (
-                  <div
-                    key={req.id}
-                    className="rounded-[12px] border border-[var(--e-border)] bg-[var(--e-surface)] p-3"
-                  >
-                    <div className="text-[13px] font-semibold text-[var(--e-ink)]">{req.name}</div>
-                    <p className="mt-0.5 text-[11.5px] text-[var(--e-muted)]">{req.note}</p>
-                    <div className="mt-2 flex justify-end gap-1.5">
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => void handleFriendReq(req.id, req.requesterId, req.name, false)}
-                      >
-                        {t("drawer_ignore")}
-                      </Button>
-                      <Button
-                        variant="primary"
-                        size="sm"
-                        onClick={() => void handleFriendReq(req.id, req.requesterId, req.name, true)}
-                      >
-                        {t("drawer_approve")}
-                      </Button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
-          <div
-            className="misto-enter flex flex-col rounded-[20px] border border-[var(--e-border)] bg-[var(--e-glass)] p-5 backdrop-blur-xl shadow-[var(--e-shadow)]"
-            style={{ animationDelay: "70ms" }}
-          >
-            <div className="mb-3.5 flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <span className="flex h-8 w-8 items-center justify-center rounded-[10px] bg-[var(--e-active)] text-[var(--e-accent)]">
-                  <MessageSquare className="h-4 w-4" />
-                </span>
-                <h2 className="text-[15px] font-bold text-[var(--e-ink)]">
-                  {t("brief_dm_title")}
-                </h2>
-              </div>
+      {/* 4. 发现同好 · 兴趣广场 */}
+      {allDiscoverable.length > 0 && (
+        <section className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="text-[17px] font-bold tracking-tight text-[var(--e-ink)]">
+              {t("hub_discover_more")}
+            </h2>
+            <div className="flex flex-wrap items-center gap-1.5">
               <button
                 type="button"
-                onClick={() => setDrawer("contacts")}
-                className="inline-flex cursor-pointer items-center gap-1 rounded-[8px] px-2 py-1 text-[11.5px] font-medium text-[var(--e-accent)] transition hover:bg-[var(--e-active)]"
+                onClick={() => setSelectedCat("ALL")}
+                className={`cursor-pointer rounded-full px-3 py-1 text-[12px] font-medium transition ${
+                  selectedCat === "ALL"
+                    ? "bg-[var(--e-ink)] text-[var(--e-bg)]"
+                    : "bg-[var(--e-subtle)] text-[var(--e-ink2)] hover:bg-[var(--e-hover)]"
+                }`}
               >
-                <UserPlus className="h-3.5 w-3.5" />
-                <span>{t("drawer_contacts")}</span>
+                {t("forum_filter_all")}
               </button>
-            </div>
-
-            {recentPeers.length === 0 ? (
-              <div className="rounded-[14px] border border-dashed border-[var(--e-border)] bg-[var(--e-surface-soft)]/50 py-10 text-center">
-                <p className="text-[12.5px] text-[var(--e-muted)]">
-                  {t("drawer_no_conversations")}
-                </p>
-                <Button
-                  variant="soft"
-                  size="sm"
-                  className="mt-3"
-                  onClick={() => setDrawer("contacts")}
+              {categories.map((cat) => (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => setSelectedCat(cat)}
+                  className={`cursor-pointer rounded-full px-3 py-1 text-[12px] font-medium transition ${
+                    selectedCat === cat
+                      ? "bg-[var(--e-ink)] text-[var(--e-bg)]"
+                      : "bg-[var(--e-subtle)] text-[var(--e-ink2)] hover:bg-[var(--e-hover)]"
+                  }`}
                 >
-                  {t("drawer_add_friend")}
-                </Button>
-              </div>
-            ) : (
-              <div className="space-y-2">
-                {recentPeers.map((peer) => (
-                  <button
-                    key={peer.id}
-                    type="button"
-                    onClick={() => {
-                      setActiveDmPeerId(peer.id);
-                      setDrawer("messages");
-                    }}
-                    className="flex w-full cursor-pointer items-center gap-2.5 rounded-[13px] border border-[var(--e-border)] bg-[var(--e-surface)] px-3 py-2.5 text-left transition hover:-translate-y-0.5 hover:border-[var(--e-accent)]/40 hover:shadow-xs"
-                  >
-                    <div className="relative shrink-0">
-                      <MistoAvatar
-                        src={peer.avatarUrl}
-                        fallback={peer.avatar}
-                        bg={peer.color}
-                        alt={peer.name}
-                        className="h-9 w-9 rounded-full text-[12px]"
-                      />
-                      {peer.online && (
-                        <span className="absolute right-0 bottom-0 h-2.5 w-2.5 rounded-full border-2 border-[var(--e-surface)] bg-[var(--e-online)]" />
-                      )}
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="truncate text-[13px] font-semibold text-[var(--e-ink)]">
-                          {peer.name}
-                        </span>
-                        <span className="shrink-0 text-[10.5px] tabular-nums text-[var(--e-muted)]">
-                          {peer.time}
-                        </span>
-                      </div>
-                      <p className="mt-0.5 truncate text-[12px] text-[var(--e-muted)]">
-                        {peer.preview}
-                      </p>
-                    </div>
-                    {peer.unread > 0 && (
-                      <span className="inline-flex h-4 min-w-[16px] shrink-0 items-center justify-center rounded-full bg-[var(--e-accent)] px-1 text-[10px] font-semibold text-white">
-                        {peer.unread}
-                      </span>
-                    )}
-                  </button>
-                ))}
-              </div>
-            )}
-
-            <button
-              type="button"
-              onClick={() => setDrawer("messages")}
-              className="mt-3.5 inline-flex cursor-pointer items-center justify-end gap-0.5 border-t border-[var(--e-border)] pt-3 text-[12px] font-medium text-[var(--e-accent)] hover:underline"
-            >
-              <span>{t("brief_open_dm")}</span>
-              <ChevronRight className="h-3.5 w-3.5" />
-            </button>
+                  {cat}
+                </button>
+              ))}
+            </div>
           </div>
-        </aside>
-      </div>
+
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {discoverable.map((c, idx) => (
+              <div
+                key={c.key}
+                style={{ animationDelay: `${Math.min(idx, 6) * 45}ms` }}
+                className="misto-enter group flex flex-col overflow-hidden rounded-[20px] border border-[var(--e-border)] bg-[var(--e-glass)] backdrop-blur-xl shadow-[var(--e-shadow)] transition duration-200 hover:-translate-y-1 hover:border-[var(--e-accent)]/40"
+              >
+                <div
+                  className="relative h-24 w-full overflow-hidden"
+                  style={{ background: c.gradient }}
+                >
+                  {c.bannerUrl && (
+                    <img
+                      src={c.bannerUrl}
+                      alt={c.name}
+                      className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
+                    />
+                  )}
+                  <div className="absolute inset-0 bg-gradient-to-t from-black/35 to-transparent" />
+                  {c.cat && (
+                    <span className="absolute top-2.5 left-3 rounded-full bg-black/35 px-2.5 py-0.5 text-[10.5px] font-medium text-white backdrop-blur-sm">
+                      {c.cat}
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex flex-1 flex-col justify-between p-4 pt-0">
+                  <div>
+                    <div className="-mt-6 mb-2 flex items-end justify-between">
+                      <MistoAvatar
+                        src={c.avatarUrl}
+                        fallback={c.avatar}
+                        bg={c.themeColor || c.gradient}
+                        alt={c.name}
+                        className="h-11 w-11 rounded-[13px] text-sm ring-3 ring-[var(--e-surface)] shadow-sm"
+                      />
+                      <Button
+                        variant="soft"
+                        size="sm"
+                        className="rounded-full"
+                        onClick={() => void handleJoinAndEnter(c.key)}
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                        <span>{t("hub_join_now")}</span>
+                      </Button>
+                    </div>
+                    <h3 className="truncate text-[14.5px] font-bold text-[var(--e-ink)]">
+                      {c.name}
+                    </h3>
+                    <p className="mt-1 line-clamp-2 text-[12px] leading-relaxed text-[var(--e-muted)]">
+                      {c.desc}
+                    </p>
+                  </div>
+                  <div className="mt-3 text-[11px] text-[var(--e-muted)]">
+                    {t("brief_members_count", { count: c.members })}
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
     </section>
   );
 }

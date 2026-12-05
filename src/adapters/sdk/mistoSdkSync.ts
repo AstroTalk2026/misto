@@ -41,11 +41,11 @@ import {
 
 const AVATAR_COLORS = ["#5B5BF0", "#FB7185", "#F59E0B", "#0EA5E9", "#10B981", "#8B5CF6"];
 const GRADIENTS = [
-  "linear-gradient(135deg,#6366F1,#38BDF8)",
-  "linear-gradient(135deg,#8B5CF6,#EC4899)",
-  "linear-gradient(135deg,#10B981,#0EA5E9)",
-  "linear-gradient(135deg,#F472B6,#A78BFA)",
-  "linear-gradient(135deg,#F59E0B,#F43F5E)",
+  "radial-gradient(120% 100% at 15% 20%, rgba(129,140,248,0.42) 0%, rgba(56,189,248,0.22) 48%, rgba(244,114,182,0.18) 100%), linear-gradient(135deg,#1e2444,#2d3561)",
+  "radial-gradient(120% 100% at 85% 20%, rgba(192,132,252,0.4) 0%, rgba(244,114,182,0.22) 52%, rgba(99,102,241,0.18) 100%), linear-gradient(135deg,#2a1f3d,#3b2954)",
+  "radial-gradient(120% 100% at 20% 80%, rgba(52,211,153,0.35) 0%, rgba(56,189,248,0.24) 55%, rgba(99,102,241,0.16) 100%), linear-gradient(135deg,#132a2e,#1e3a4c)",
+  "radial-gradient(120% 100% at 75% 15%, rgba(251,146,60,0.34) 0%, rgba(244,114,182,0.24) 50%, rgba(139,92,246,0.2) 100%), linear-gradient(135deg,#2e2030,#3d2645)",
+  "radial-gradient(120% 100% at 25% 25%, rgba(96,165,250,0.38) 0%, rgba(167,139,250,0.25) 55%, rgba(248,113,113,0.16) 100%), linear-gradient(135deg,#1b2640,#2a2c52)",
 ];
 
 export function pickAvatarColor(seed: string): string {
