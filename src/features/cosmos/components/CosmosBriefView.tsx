@@ -271,7 +271,7 @@ export function CosmosBriefView({ onOpenInvite, onOpenManage }: CosmosBriefViewP
           </div>
           <div className="flex items-center gap-2">
             {canApproveJoin && joinRequests.length > 0 && onOpenManage && (
-              <Button variant="glass" size="sm" onClick={() => onOpenManage("members")}>
+              <Button variant="glass" size="sm" onClick={() => onOpenManage("safety")}>
                 {t("brief_review_now")}
               </Button>
             )}
