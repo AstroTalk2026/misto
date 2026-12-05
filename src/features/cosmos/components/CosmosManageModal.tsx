@@ -235,9 +235,13 @@ export function CosmosManageModal({ open, initialTab = "general", onClose }: Cos
     if (client && groupId !== "default") {
       try {
         await client.cmch.updateGroup(currentCosmos.key, groupId, name);
-      } catch (err) {
-        setToast(err instanceof Error ? `重命名分组失败：${err.message}` : "重命名分组失败");
-        return;
+      } catch {
+        try {
+          await client.cmty.updateCategory(currentCosmos.key, groupId, name);
+        } catch (err) {
+          setToast(err instanceof Error ? `重命名分组失败：${err.message}` : "重命名分组失败");
+          return;
+        }
       }
     }
     setGroups((prev) => prev.map((g) => (g.id === groupId ? { ...g, name } : g)));
@@ -255,9 +259,13 @@ export function CosmosManageModal({ open, initialTab = "general", onClose }: Cos
     if (client && groupId !== "default") {
       try {
         await client.cmch.deleteGroup(currentCosmos.key, groupId);
-      } catch (err) {
-        setToast(err instanceof Error ? `删除分组失败：${err.message}` : "删除分组失败");
-        return;
+      } catch {
+        try {
+          await client.cmty.deleteCategory(currentCosmos.key, groupId);
+        } catch (err) {
+          setToast(err instanceof Error ? `删除分组失败：${err.message}` : "删除分组失败");
+          return;
+        }
       }
     }
     setGroups((prev) => prev.filter((g) => g.id !== groupId));
@@ -625,76 +633,98 @@ export function CosmosManageModal({ open, initialTab = "general", onClose }: Cos
           {tab === "channels" && canManageChannels && (
             <div className="space-y-4">
               <div className="rounded-[14px] border border-[var(--e-border)] bg-[var(--e-surface-soft)] p-3.5">
-                <div className="mb-2.5 text-[12.5px] font-semibold text-[var(--e-text)]">
-                  频道分组（点击铅笔可重命名）
+                <div className="mb-2.5 flex items-center justify-between">
+                  <span className="text-[12.5px] font-semibold text-[var(--e-text)]">
+                    频道分组（{groups.length}）
+                  </span>
+                  <span className="text-[11px] text-[var(--e-text-3)]">
+                    仅空分组可删除，支持直接改名
+                  </span>
                 </div>
-                <div className="flex flex-wrap gap-2">
-                  {groups.map((g) => {
-                    const chCount = channels.filter((c) => c.groupId === g.id).length;
-                    const isEditing = editingGroupId === g.id;
-                    return (
-                      <div
-                        key={g.id}
-                        className="inline-flex items-center gap-1.5 rounded-[9px] border border-[var(--e-border)] bg-[var(--e-surface-solid)] px-2.5 py-1.5 text-[12px]"
-                      >
-                        {isEditing ? (
-                          <>
-                            <input
-                              value={editingGroupName}
-                              onChange={(e) => setEditingGroupName(e.target.value)}
-                              onKeyDown={(e) => {
-                                if (e.key === "Enter") void saveGroupRename(g.id);
-                                if (e.key === "Escape") setEditingGroupId(null);
-                              }}
-                              autoFocus
-                              className="h-6 w-28 rounded-[6px] border border-[var(--e-accent)] bg-[var(--e-surface-soft)] px-2 text-[12px] text-[var(--e-text)] outline-none"
-                            />
-                            <button
-                              type="button"
-                              onClick={() => void saveGroupRename(g.id)}
-                              aria-label="保存分组名"
-                              className="cursor-pointer text-[var(--e-accent)]"
-                            >
-                              <Check className="h-3.5 w-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setEditingGroupId(null)}
-                              aria-label="取消重命名"
-                              className="cursor-pointer text-[var(--e-text-3)]"
-                            >
-                              <X className="h-3.5 w-3.5" />
-                            </button>
-                          </>
-                        ) : (
-                          <>
-                            <span className="font-medium text-[var(--e-text)]">{g.name}</span>
-                            <span className="text-[11px] text-[var(--e-text-3)]">{chCount} 频道</span>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setEditingGroupId(g.id);
-                                setEditingGroupName(g.name);
-                              }}
-                              aria-label={`重命名分组 ${g.name}`}
-                              className="cursor-pointer text-[var(--e-text-3)] hover:text-[var(--e-accent)]"
-                            >
-                              <Pencil className="h-3 w-3" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => void deleteGroup(g.id)}
-                              aria-label={`删除分组 ${g.name}`}
-                              className="cursor-pointer text-[var(--e-text-3)] hover:text-[var(--e-danger)]"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
-                          </>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
+
+                {groups.length === 0 ? (
+                  <p className="py-2 text-[12px] text-[var(--e-text-3)]">
+                    当前还没有频道分组，请先在下方输入名称新建一个分组。
+                  </p>
+                ) : (
+                  <div className="space-y-1.5">
+                    {groups.map((g) => {
+                      const chCount = channels.filter((c) => c.groupId === g.id).length;
+                      const isEditing = editingGroupId === g.id;
+                      return (
+                        <div
+                          key={g.id}
+                          className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-[var(--e-border)] bg-[var(--e-surface-solid)] px-3 py-2 text-[12.5px]"
+                        >
+                          {isEditing ? (
+                            <div className="flex flex-1 items-center gap-1.5">
+                              <input
+                                value={editingGroupName}
+                                onChange={(e) => setEditingGroupName(e.target.value)}
+                                onKeyDown={(e) => {
+                                  if (e.key === "Enter") void saveGroupRename(g.id);
+                                  if (e.key === "Escape") setEditingGroupId(null);
+                                }}
+                                autoFocus
+                                className="h-7 flex-1 rounded-[7px] border border-[var(--e-accent)] bg-[var(--e-surface-soft)] px-2.5 text-[12.5px] text-[var(--e-text)] outline-none"
+                              />
+                              <Button
+                                variant="primary"
+                                size="sm"
+                                onClick={() => void saveGroupRename(g.id)}
+                              >
+                                <Check className="h-3.5 w-3.5" />
+                                保存
+                              </Button>
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => setEditingGroupId(null)}
+                              >
+                                取消
+                              </Button>
+                            </div>
+                          ) : (
+                            <>
+                              <div className="flex min-w-0 items-center gap-2">
+                                <span className="truncate font-semibold text-[var(--e-text)]">
+                                  {g.name}
+                                </span>
+                                <span className="shrink-0 text-[11px] text-[var(--e-text-3)]">
+                                  {chCount} 个频道
+                                </span>
+                              </div>
+                              <div className="flex shrink-0 items-center gap-1">
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  onClick={() => {
+                                    setEditingGroupId(g.id);
+                                    setEditingGroupName(g.name);
+                                  }}
+                                >
+                                  <Pencil className="h-3 w-3" />
+                                  改名
+                                </Button>
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  disabled={chCount > 0}
+                                  title={chCount > 0 ? "请先移走或删除该分组下的频道" : "删除空分组"}
+                                  onClick={() => void deleteGroup(g.id)}
+                                >
+                                  <Trash2 className="h-3.5 w-3.5 text-[var(--e-danger)]" />
+                                  删除
+                                </Button>
+                              </div>
+                            </>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
                 <div className="mt-3 flex gap-2">
                   <input
                     value={newGroupName}

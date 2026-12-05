@@ -167,7 +167,7 @@ export function ChannelWorkspace({
                 c.groupId === g.id &&
                 (!chSearch.trim() || c.name.toLowerCase().includes(chSearch.toLowerCase())),
             );
-            if (list.length === 0) return null;
+            if (chSearch.trim() && list.length === 0) return null;
             const isCollapsed = !chSearch.trim() && Boolean(collapsed[g.id]);
             return (
               <div key={g.id} className="space-y-0.5">
@@ -176,39 +176,81 @@ export function ChannelWorkspace({
                   onClick={() => setCollapsed((prev) => ({ ...prev, [g.id]: !prev[g.id] }))}
                   className="w-full px-2 py-1 text-[11px] font-medium text-[var(--e-muted)] flex items-center justify-between cursor-pointer rounded-md hover:bg-[var(--e-hover)]"
                 >
-                  <span className="flex items-center gap-1">
+                  <span className="flex items-center gap-1 min-w-0">
                     {isCollapsed ? <ChevronRight size={12} /> : <ChevronDown size={12} />}
-                    <span>{g.name}</span>
+                    <span className="truncate">{g.name}</span>
                   </span>
-                  <span className="tabular-nums">{list.length}</span>
+                  <span className="tabular-nums shrink-0">{list.length}</span>
                 </button>
                 {!isCollapsed &&
-                  list.map((ch) => {
-                    const active = activeChannel?.id === ch.id;
-                    return (
-                      <button
-                        key={ch.id}
-                        type="button"
-                        onClick={() => setActiveId(ch.id)}
-                        className={`w-full h-8 px-2.5 rounded-lg text-left text-[13px] flex items-center gap-2 cursor-pointer transition ${
-                          active
-                            ? "bg-[var(--e-active)] text-[var(--e-accent)] font-semibold"
-                            : "text-[var(--e-ink2)] hover:bg-[var(--e-hover)]"
-                        }`}
-                      >
-                        <span className="opacity-70 shrink-0">
-                          {ch.isPrivate ? <Lock size={13} /> : <Hash size={13} />}
-                        </span>
-                        <span className="flex-1 truncate">{ch.name}</span>
-                        {ch.speakMode === "admin_only" && (
-                          <span className="text-[10px] text-[var(--e-muted)]">公告</span>
-                        )}
-                      </button>
-                    );
-                  })}
+                  (list.length === 0 ? (
+                    <div className="px-3 py-1 text-[11px] text-[var(--e-muted)]/70">暂无频道</div>
+                  ) : (
+                    list.map((ch) => {
+                      const active = activeChannel?.id === ch.id;
+                      return (
+                        <button
+                          key={ch.id}
+                          type="button"
+                          onClick={() => setActiveId(ch.id)}
+                          className={`w-full h-8 px-2.5 rounded-lg text-left text-[13px] flex items-center gap-2 cursor-pointer transition ${
+                            active
+                              ? "bg-[var(--e-active)] text-[var(--e-accent)] font-semibold"
+                              : "text-[var(--e-ink2)] hover:bg-[var(--e-hover)]"
+                          }`}
+                        >
+                          <span className="opacity-70 shrink-0">
+                            {ch.isPrivate ? <Lock size={13} /> : <Hash size={13} />}
+                          </span>
+                          <span className="flex-1 truncate">{ch.name}</span>
+                          {ch.speakMode === "admin_only" && (
+                            <span className="text-[10px] text-[var(--e-muted)]">公告</span>
+                          )}
+                        </button>
+                      );
+                    })
+                  ))}
               </div>
             );
           })}
+
+          {(() => {
+            const groupIds = new Set(groups.map((g) => g.id));
+            const ungrouped = visibleChannels.filter(
+              (c) =>
+                !groupIds.has(c.groupId) &&
+                (!chSearch.trim() || c.name.toLowerCase().includes(chSearch.toLowerCase())),
+            );
+            if (ungrouped.length === 0) return null;
+            return (
+              <div className="space-y-0.5">
+                <div className="px-2 py-1 text-[11px] font-medium text-[var(--e-muted)] flex items-center justify-between">
+                  <span>未分组频道</span>
+                  <span className="tabular-nums">{ungrouped.length}</span>
+                </div>
+                {ungrouped.map((ch) => {
+                  const active = activeChannel?.id === ch.id;
+                  return (
+                    <button
+                      key={ch.id}
+                      type="button"
+                      onClick={() => setActiveId(ch.id)}
+                      className={`w-full h-8 px-2.5 rounded-lg text-left text-[13px] flex items-center gap-2 cursor-pointer transition ${
+                        active
+                          ? "bg-[var(--e-active)] text-[var(--e-accent)] font-semibold"
+                          : "text-[var(--e-ink2)] hover:bg-[var(--e-hover)]"
+                      }`}
+                    >
+                      <span className="opacity-70 shrink-0">
+                        {ch.isPrivate ? <Lock size={13} /> : <Hash size={13} />}
+                      </span>
+                      <span className="flex-1 truncate">{ch.name}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            );
+          })()}
         </div>
       </aside>
 

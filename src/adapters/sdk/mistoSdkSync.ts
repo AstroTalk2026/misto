@@ -436,12 +436,26 @@ export function useMistoSdkSync() {
           ]);
         if (cancelled) return;
 
-        const mappedGroups =
+        let mappedGroups: Array<{ id: string; name: string }> =
           groupsRes.status === "fulfilled" && groupsRes.value.length > 0
             ? [...groupsRes.value]
                 .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0))
                 .map((g) => ({ id: g.groupId, name: g.groupName }))
-            : [{ id: "default", name: "交流频道" }];
+            : [];
+
+        // 兜底：部分后端通过 cmty.listCategories 返回频道分组
+        if (mappedGroups.length === 0) {
+          try {
+            const cats = await client.cmty.listCategories(activeCosmosKey);
+            if (cats && cats.length > 0) {
+              mappedGroups = [...cats]
+                .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0))
+                .map((c) => ({ id: c.categoryId, name: c.categoryName }));
+            }
+          } catch {
+            /* 无分类时保持空分组列表 */
+          }
+        }
 
         let rawChannels: Array<{
           channelId: string;
@@ -475,9 +489,9 @@ export function useMistoSdkSync() {
         }
 
         // 兜底 2：按分组逐个拉取频道
-        if (rawChannels.length === 0 && groupsRes.status === "fulfilled" && groupsRes.value.length > 0) {
+        if (rawChannels.length === 0 && mappedGroups.length > 0) {
           const perGroup = await Promise.allSettled(
-            groupsRes.value.map((g) => client.cmch.listChannels(activeCosmosKey, g.groupId)),
+            mappedGroups.map((g) => client.cmch.listChannels(activeCosmosKey, g.id)),
           );
           const merged = new Map<string, (typeof rawChannels)[number]>();
           for (const res of perGroup) {
@@ -489,7 +503,7 @@ export function useMistoSdkSync() {
         }
 
         const groupIdSet = new Set(mappedGroups.map((g) => g.id));
-        const fallbackGroupId = mappedGroups[0].id;
+        const fallbackGroupId = mappedGroups[0]?.id ?? "";
         setGroups(mappedGroups);
 
         const mappedChannels: CosmosChannel[] = await Promise.all(
