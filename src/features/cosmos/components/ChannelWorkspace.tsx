@@ -27,6 +27,7 @@ import {
   activeForumChannelIdAtom,
   activeForumPostIdAtom,
   channelGroupsAtom,
+  channelHasMoreHistoryAtom,
   channelMessagesAtom,
   channelsAtom,
   cosmosMembersAtom,
@@ -51,7 +52,7 @@ import { Dialog } from "@/shared/ui/Dialog";
 import { MistoAvatar } from "@/shared/ui/MistoAvatar";
 import { useMistoSdk } from "@/adapters/sdk/MistoSdkProvider";
 import { bridgeTranslate } from "@/adapters/sdk/mistoBridge";
-import { pickAvatarColor } from "@/adapters/sdk/mistoSdkSync";
+import { pickAvatarColor, syncChannelHistory } from "@/adapters/sdk/mistoSdkSync";
 import { useVoiceRoom } from "@/features/voice/model/VoiceRoomProvider";
 
 export function ChannelWorkspace({
@@ -70,6 +71,7 @@ export function ChannelWorkspace({
   const [activeId, setActiveId] = useAtom(activeChannelIdAtom);
   const [activeCosmosKey] = useAtom(activeCosmosKeyAtom);
   const [messages, setMessages] = useAtom(channelMessagesAtom);
+  const [hasMoreHistory, setHasMoreHistory] = useAtom(channelHasMoreHistoryAtom);
   const [forumPosts] = useAtom(forumPostsAtom);
   const [members] = useAtom(cosmosMembersAtom);
   const [roles] = useAtom(rolesAtom);
@@ -92,7 +94,10 @@ export function ChannelWorkspace({
   const [rightRail, setRightRail] = useState<"members" | "posts" | null>("members");
   const [dismissedPostStrip, setDismissedPostStrip] = useState<Record<string, boolean>>({});
   const [uploadingImg, setUploadingImg] = useState(false);
+  const [loadingOlder, setLoadingOlder] = useState(false);
   const imageInputRef = useRef<HTMLInputElement | null>(null);
+  const msgListRef = useRef<HTMLDivElement | null>(null);
+  const skipAutoScrollRef = useRef(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [previewMember, setPreviewMember] = useState<CosmosMember | null>(null);
@@ -115,8 +120,51 @@ export function ChannelWorkspace({
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
+    if (skipAutoScrollRef.current) {
+      skipAutoScrollRef.current = false;
+      return;
+    }
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
   }, [messages.length, activeId]);
+
+  const loadOlderHistory = async () => {
+    if (!client || !user || !activeChannel?.id || loadingOlder || !hasMoreHistory) return;
+    const seqs = messages.map((m) => m.seq).filter((s): s is number => typeof s === "number" && s > 0);
+    const oldestSeq = seqs.length > 0 ? Math.min(...seqs) : 0;
+    if (oldestSeq <= 1) {
+      setHasMoreHistory(false);
+      return;
+    }
+    const container = msgListRef.current;
+    const prevScrollHeight = container?.scrollHeight ?? 0;
+    setLoadingOlder(true);
+    try {
+      const { messages: older, hasMore } = await syncChannelHistory(
+        client,
+        activeChannel.id,
+        user.userId,
+        oldestSeq,
+      );
+      setHasMoreHistory(hasMore && older.length > 0);
+      if (older.length > 0) {
+        skipAutoScrollRef.current = true;
+        setMessages((prev) => {
+          const existingIds = new Set(prev.map((m) => m.id));
+          const uniqueOlder = older.filter((m) => !existingIds.has(m.id));
+          return [...uniqueOlder, ...prev];
+        });
+        window.requestAnimationFrame(() => {
+          if (container) {
+            container.scrollTop = container.scrollHeight - prevScrollHeight;
+          }
+        });
+      }
+    } catch (err) {
+      notify(err instanceof Error ? `加载历史消息失败：${err.message}` : "加载历史消息失败");
+    } finally {
+      setLoadingOlder(false);
+    }
+  };
 
   const currentUserId = user?.userId ?? "";
   const meMember = members.find((m) => m.id === currentUserId);
@@ -583,13 +631,38 @@ export function ChannelWorkspace({
         })()}
 
         {/* 消息流 */}
-        <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4">
+        <div
+          ref={msgListRef}
+          onScroll={(e) => {
+            if (e.currentTarget.scrollTop <= 24 && hasMoreHistory && !loadingOlder) {
+              void loadOlderHistory();
+            }
+          }}
+          className="flex-1 overflow-y-auto px-5 py-4 space-y-4"
+        >
           <div className="flex justify-center">
             <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-[11px] bg-[rgba(217,119,6,0.07)] border border-[rgba(217,119,6,0.14)] text-[var(--e-ink2)]">
               <strong className="text-[var(--e-amber)]">安全提醒</strong>
               <span>文明交流，谨防站外转账与诈骗引流；发现违规可悬停消息一键举报</span>
             </span>
           </div>
+
+          {messages.length > 0 && (
+            <div className="flex justify-center">
+              {hasMoreHistory ? (
+                <button
+                  type="button"
+                  disabled={loadingOlder}
+                  onClick={() => void loadOlderHistory()}
+                  className="cursor-pointer rounded-full border border-[var(--e-border)] bg-[var(--e-surface)] px-3.5 py-1 text-[11.5px] font-medium text-[var(--e-accent)] transition hover:bg-[var(--e-active)] disabled:opacity-60"
+                >
+                  {loadingOlder ? "正在加载更早历史消息…" : "加载更早历史消息"}
+                </button>
+              ) : (
+                <span className="text-[11px] text-[var(--e-muted)]">已加载全部历史消息</span>
+              )}
+            </div>
+          )}
 
           {messages.map((m) => {
             if (m.recalled) {

@@ -17,6 +17,7 @@ import {
   activeCosmosKeyAtom,
   blockedUsersAtom,
   channelGroupsAtom,
+  channelHasMoreHistoryAtom,
   channelMessagesAtom,
   channelsAtom,
   coldStartModeAtom,
@@ -289,17 +290,23 @@ export async function syncChannelHistory(
   client: IMClient,
   channelId: string,
   currentUserId: string,
-): Promise<ChannelMessage[]> {
-  await client.cmch.enterChannel(channelId).catch(() => {});
-  const history = await client.cmch.getHistory(channelId, { size: 40 });
+  beforeSeq?: number,
+): Promise<{ messages: ChannelMessage[]; hasMore: boolean }> {
+  if (!beforeSeq) {
+    await client.cmch.enterChannel(channelId).catch(() => {});
+  }
+  const history = await client.cmch.getHistory(channelId, {
+    size: 40,
+    ...(beforeSeq && beforeSeq > 0 ? { beforeSeq } : {}),
+  });
   const list = history?.messages ?? [];
   const profileMap = await resolveUserProfiles(
     client,
     list.map((m) => m.from).filter(Boolean),
   );
-  return list
+  const messages: ChannelMessage[] = list
     .slice()
-    .sort((a, b) => (a.sendTime || 0) - (b.sendTime || 0))
+    .sort((a, b) => (a.conversationSeq || a.sendTime || 0) - (b.conversationSeq || b.sendTime || 0))
     .map((m) => {
       const resolved = profileMap.get(m.from);
       const authorName =
@@ -309,6 +316,7 @@ export async function syncChannelHistory(
       return {
         id: m.serverMsgId || m.clientMsgId || `cm_${m.conversationSeq}`,
         serverMsgId: m.serverMsgId,
+        seq: m.conversationSeq,
         authorId: m.from,
         author: authorName,
         avatar: Array.from(authorName.trim())[0] || "M",
@@ -320,6 +328,10 @@ export async function syncChannelHistory(
         recalled: Boolean(m.recalled),
       };
     });
+  return {
+    messages,
+    hasMore: Boolean(history?.hasMore ?? list.length >= 40),
+  };
 }
 
 export async function syncForumArticles(
@@ -452,6 +464,7 @@ export function useMistoSdkSync() {
   const setGroups = useSetAtom(channelGroupsAtom);
   const setChannels = useSetAtom(channelsAtom);
   const setChannelMessages = useSetAtom(channelMessagesAtom);
+  const setChannelHasMore = useSetAtom(channelHasMoreHistoryAtom);
   const setForumPosts = useSetAtom(forumPostsAtom);
   const setMembers = useSetAtom(cosmosMembersAtom);
   const setJoinRequests = useSetAtom(joinRequestsAtom);
@@ -876,16 +889,26 @@ export function useMistoSdkSync() {
     let cancelled = false;
     void (async () => {
       try {
-        const msgs = await syncChannelHistory(client, activeChannelId, user.userId);
-        if (!cancelled) setChannelMessages(msgs);
+        const { messages, hasMore } = await syncChannelHistory(
+          client,
+          activeChannelId,
+          user.userId,
+        );
+        if (!cancelled) {
+          setChannelMessages(messages);
+          setChannelHasMore(hasMore);
+        }
       } catch {
-        if (!cancelled) setChannelMessages([]);
+        if (!cancelled) {
+          setChannelMessages([]);
+          setChannelHasMore(false);
+        }
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [client, user, activeChannelId, setChannelMessages]);
+  }, [client, user, activeChannelId, setChannelMessages, setChannelHasMore]);
 
   // 4. 实时推送监听：频道消息、1v1 私聊消息、干货帖子变更、1v1 RTC 来电
   useEffect(() => {

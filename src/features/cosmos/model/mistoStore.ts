@@ -36,6 +36,7 @@ export interface ChannelGroup {
 export interface ChannelMessage {
   id: string;
   serverMsgId?: string;
+  seq?: number;
   authorId?: string;
   author: string;
   avatar: string;
@@ -100,6 +101,7 @@ export interface CosmosMember {
 export interface DmMessage {
   id: string;
   serverMsgId?: string;
+  seq?: number;
   from: "me" | "peer";
   text: string;
   trans?: string | null;
@@ -164,6 +166,7 @@ export const channelGroupsAtom = atom<ChannelGroup[]>([]);
 export const channelsAtom = atom<CosmosChannel[]>([]);
 export const activeChannelIdAtom = atom<string>("");
 export const channelMessagesAtom = atom<ChannelMessage[]>([]);
+export const channelHasMoreHistoryAtom = atom<boolean>(false);
 
 export const forumPostsAtom = atom<ForumPost[]>([]);
 export const activeForumChannelIdAtom = atom<string>("all");

@@ -99,6 +99,9 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
   const [dmSearch, setDmSearch] = useState("");
   const [activePeerId, setActivePeerId] = useAtom(activeDmPeerIdAtom);
   const [dmDraft, setDmDraft] = useState("");
+  const [dmHasMore, setDmHasMore] = useState<Record<string, boolean>>({});
+  const [dmLoadingOlder, setDmLoadingOlder] = useState(false);
+  const skipDmAutoScrollRef = useRef(false);
   const [antiFraudVisible, setAntiFraudVisible] = useState(true);
 
   const [addFriendOpen, setAddFriendOpen] = useState(false);
@@ -152,6 +155,10 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
     if (drawer !== "messages" || !activePeerId) return;
     const el = dmScrollRef.current;
     if (!el) return;
+    if (skipDmAutoScrollRef.current) {
+      skipDmAutoScrollRef.current = false;
+      return;
+    }
     const raf = window.requestAnimationFrame(() => {
       el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
     });
@@ -167,14 +174,27 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
     if (!client || !user || !targetPeer?.conversationId) return;
     try {
       const page = await client.openConversation(targetPeer.conversationId, { limit: 30 });
-      const mappedMsgs = (page.messages ?? []).map((m) => ({
+      let rawMsgs = page.messages ?? [];
+      let hasMore = Boolean(page.hasMore);
+      if (rawMsgs.length === 0 && page.convMaxSeq > 0) {
+        const fetched = await client
+          .loadOlder(targetPeer.conversationId, page.convMaxSeq + 1, 30)
+          .catch(() => null);
+        if (fetched) {
+          rawMsgs = fetched.messages ?? [];
+          hasMore = Boolean(fetched.hasMore);
+        }
+      }
+      const mappedMsgs = rawMsgs.map((m) => ({
         id: m.serverMsgId || m.messageId,
         serverMsgId: m.serverMsgId,
+        seq: m.conversationSeq,
         from: (m.senderUserId === user.userId ? "me" : "peer") as "me" | "peer",
         text: m.recalled ? "消息已撤回" : extractPayloadText(m.payload, m.preview),
         time: formatShortTime(m.sentTimeMs),
         recalled: Boolean(m.recalled),
       }));
+      setDmHasMore((prev) => ({ ...prev, [peerId]: hasMore }));
       setPeers((prev) =>
         prev.map((p) => (p.id === peerId ? { ...p, msgs: mappedMsgs, unread: 0 } : p)),
       );
@@ -183,6 +203,57 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
       }
     } catch {
       /* 本地快照未就绪时保留当前消息列表 */
+    }
+  }
+
+  async function loadOlderDm() {
+    if (!client || !user || !activePeer?.conversationId || dmLoadingOlder) return;
+    const seqs = activePeer.msgs
+      .map((m) => m.seq)
+      .filter((s): s is number => typeof s === "number" && s > 0);
+    const oldestSeq = seqs.length > 0 ? Math.min(...seqs) : 0;
+    if (oldestSeq <= 1) {
+      setDmHasMore((prev) => ({ ...prev, [activePeer.id]: false }));
+      return;
+    }
+    const container = dmScrollRef.current;
+    const prevScrollHeight = container?.scrollHeight ?? 0;
+    setDmLoadingOlder(true);
+    try {
+      const older = await client.loadOlder(activePeer.conversationId, oldestSeq, 30);
+      const mapped = (older.messages ?? []).map((m) => ({
+        id: m.serverMsgId || m.messageId,
+        serverMsgId: m.serverMsgId,
+        seq: m.conversationSeq,
+        from: (m.senderUserId === user.userId ? "me" : "peer") as "me" | "peer",
+        text: m.recalled ? "消息已撤回" : extractPayloadText(m.payload, m.preview),
+        time: formatShortTime(m.sentTimeMs),
+        recalled: Boolean(m.recalled),
+      }));
+      setDmHasMore((prev) => ({
+        ...prev,
+        [activePeer.id]: Boolean(older.hasMore && mapped.length > 0),
+      }));
+      if (mapped.length > 0) {
+        skipDmAutoScrollRef.current = true;
+        setPeers((prev) =>
+          prev.map((p) => {
+            if (p.id !== activePeer.id) return p;
+            const existingIds = new Set(p.msgs.map((x) => x.id));
+            const uniqueOlder = mapped.filter((x) => !existingIds.has(x.id));
+            return { ...p, msgs: [...uniqueOlder, ...p.msgs] };
+          }),
+        );
+        window.requestAnimationFrame(() => {
+          if (container) {
+            container.scrollTop = container.scrollHeight - prevScrollHeight;
+          }
+        });
+      }
+    } catch (err) {
+      setToast(err instanceof Error ? `加载历史消息失败：${err.message}` : "加载历史消息失败");
+    } finally {
+      setDmLoadingOlder(false);
     }
   }
 
@@ -615,6 +686,19 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
                       className="shrink-0 cursor-pointer text-[var(--e-muted)] hover:text-[var(--e-ink)]"
                     >
                       <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                )}
+
+                {activePeer.msgs.length > 0 && dmHasMore[activePeer.id] && (
+                  <div className="flex justify-center">
+                    <button
+                      type="button"
+                      disabled={dmLoadingOlder}
+                      onClick={() => void loadOlderDm()}
+                      className="cursor-pointer rounded-full border border-[var(--e-border)] bg-[var(--e-surface)] px-3 py-1 text-[11px] font-medium text-[var(--e-accent)] transition hover:bg-[var(--e-active)] disabled:opacity-60"
+                    >
+                      {dmLoadingOlder ? "加载中…" : "加载更早消息"}
                     </button>
                   </div>
                 )}
