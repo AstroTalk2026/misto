@@ -1,6 +1,7 @@
 "use client";
 /** Misto · 雾语社（晨雾语社）纯顶部极简主壳体，串联全部宇宙工作区与右侧抽屉。 */
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
@@ -444,11 +445,18 @@ function MistoShellInner() {
         }}
       />
 
-      {toast && (
-        <div className="fixed bottom-5 left-1/2 z-50 -translate-x-1/2 rounded-full bg-slate-900 px-4 py-2 text-xs font-medium text-white shadow-lg">
-          {toast}
-        </div>
-      )}
+      {toast &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div
+            role="status"
+            aria-live="polite"
+            className="pointer-events-none fixed bottom-6 left-1/2 z-[100] -translate-x-1/2 rounded-full bg-slate-900/95 px-4 py-2 text-xs font-medium text-white shadow-xl backdrop-blur-md"
+          >
+            {toast}
+          </div>,
+          document.body,
+        )}
     </div>
   );
 }
