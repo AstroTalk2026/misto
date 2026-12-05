@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/shared/ui/Button";
 import { MistoAvatar } from "@/shared/ui/MistoAvatar";
+import { useMistoT } from "@/shared/i18n/messages";
 import { useMistoSdk } from "@/adapters/sdk/MistoSdkProvider";
 import { pickAvatarColor, resolveUserProfiles } from "@/adapters/sdk/mistoSdkSync";
 import { hasPermission } from "@/features/cosmos/permissions";
@@ -34,6 +35,7 @@ interface VoiceRoomViewProps {
 }
 
 export function VoiceRoomView({ onReturnToVoice }: VoiceRoomViewProps) {
+  const t = useMistoT();
   const { client, user } = useMistoSdk();
   const [activeChannelId, setActiveChannelId] = useAtom(activeChannelIdAtom);
   const channels = useAtomValue(channelsAtom);
@@ -173,12 +175,12 @@ export function VoiceRoomView({ onReturnToVoice }: VoiceRoomViewProps) {
                 onClick={() => onReturnToVoice(joinedRoom.cosmosKey, joinedRoom.channelId)}
               >
                 <ArrowUpRight className="h-3.5 w-3.5" />
-                <span>回到该房间</span>
+                <span>{t.voice.returnToRoom}</span>
               </Button>
             )}
             <Button variant="danger" size="sm" onClick={() => void leaveRoom()}>
               <LogOut className="h-3.5 w-3.5" />
-              <span>退出</span>
+              <span>{t.voice.leaveRoom}</span>
             </Button>
           </div>
         </div>
@@ -220,16 +222,17 @@ export function VoiceRoomView({ onReturnToVoice }: VoiceRoomViewProps) {
             <div className="mb-1.5 flex flex-wrap items-center gap-2">
               <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--e-success-soft)] px-2.5 py-0.5 text-[11.5px] font-semibold text-[var(--e-success)]">
                 <Radio className="h-3.5 w-3.5" />
-                {isJoinedCurrent ? "已连接语音房" : "语音交流房"} · {speakers.length} 人在房
+                {isJoinedCurrent ? t.voice.connected : t.voice.roomTitle} ·{" "}
+                {t.voice.inRoomCount(speakers.length)}
               </span>
               {isJoinedCurrent && rtcProvider && (
                 <span className="rounded-full bg-[var(--e-active)] px-2 py-0.5 text-[11px] font-medium text-[var(--e-accent)]">
-                  {rtcProvider} 实时音频
+                  {rtcProvider}
                 </span>
               )}
               {isJoinedCurrent && (
                 <span className="text-[11px] text-[var(--e-muted)]">
-                  切换其他页面时会自动收起为左下角悬浮窗，不会断开通话
+                  {t.voice.floatingHint}
                 </span>
               )}
             </div>
@@ -253,7 +256,11 @@ export function VoiceRoomView({ onReturnToVoice }: VoiceRoomViewProps) {
               >
                 <Headphones className="h-4 w-4" />
                 <span>
-                  {joining ? "正在进入…" : isJoinedElsewhere ? "切换到此语音房" : "进入语音房"}
+                  {joining
+                    ? t.voice.entering
+                    : isJoinedElsewhere
+                      ? t.voice.switchRoom
+                      : t.voice.enterRoom}
                 </span>
               </Button>
             ) : (
@@ -264,11 +271,11 @@ export function VoiceRoomView({ onReturnToVoice }: VoiceRoomViewProps) {
                   onClick={() => void toggleMicrophone()}
                 >
                   {publishing ? <Mic className="h-4 w-4" /> : <MicOff className="h-4 w-4" />}
-                  <span>{publishing ? "麦克风：发言中" : "开麦发言"}</span>
+                  <span>{publishing ? t.voice.micOn : t.voice.openMic}</span>
                 </Button>
                 <Button variant="danger" size="md" onClick={() => void leaveRoom()}>
                   <LogOut className="h-4 w-4" />
-                  <span>退出房间</span>
+                  <span>{t.voice.leaveRoom}</span>
                 </Button>
               </>
             )}
@@ -293,10 +300,8 @@ export function VoiceRoomView({ onReturnToVoice }: VoiceRoomViewProps) {
 
         {speakers.length === 0 ? (
           <div className="mt-6 rounded-[16px] border border-dashed border-[var(--e-border)] bg-[var(--e-surface)]/60 py-14 text-center">
-            <p className="text-[13.5px] font-medium text-[var(--e-ink2)]">当前房间还没有人在房</p>
-            <p className="mt-1 text-[12px] text-[var(--e-muted)]">
-              点击右上角「进入语音房」加入旁听或开麦发言。
-            </p>
+            <p className="text-[13.5px] font-medium text-[var(--e-ink2)]">{t.voice.emptyRoom}</p>
+            <p className="mt-1 text-[12px] text-[var(--e-muted)]">{t.voice.emptyRoomHint}</p>
           </div>
         ) : (
           <div className="mt-6 grid grid-cols-2 gap-3.5 sm:grid-cols-4">

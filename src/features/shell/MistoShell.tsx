@@ -15,9 +15,9 @@ import {
 import {
   activeSpaceTabAtom,
   drawerAtom,
-  localeAtom,
   type SpaceTab,
 } from "@/shared/state/appAtoms";
+import { useMistoT } from "@/shared/i18n/messages";
 import { featureFlags } from "@/shared/config/features";
 import { Button } from "@/shared/ui/Button";
 import { MistoAvatar } from "@/shared/ui/MistoAvatar";
@@ -57,12 +57,6 @@ import { ReportDialog } from "@/features/safety/ReportDialog";
 import { SettingsDrawer } from "./SettingsDrawer";
 import { MistoShellSkeleton } from "./MistoShellSkeleton";
 
-const NAV_LABELS = {
-  zh: { brief: "简报", channel: "频道", forum: "干货", voice: "语音房" },
-  en: { brief: "Brief", channel: "Channels", forum: "Posts", voice: "Voice" },
-  ja: { brief: "ダイジェスト", channel: "チャンネル", forum: "ナレッジ", voice: "音声" },
-} as const;
-
 export function MistoShell() {
   return (
     <VoiceRoomProvider>
@@ -77,7 +71,7 @@ function MistoShellInner() {
   const { client, user, restoring } = useMistoSdk();
   const { joinedRoom } = useVoiceRoom();
   const [spaceTab, setSpaceTab] = useAtom(activeSpaceTabAtom);
-  const locale = useAtomValue(localeAtom);
+  const t = useMistoT();
   const setDrawer = useSetAtom(drawerAtom);
 
   const persona = useAtomValue(personaAtom);
@@ -153,12 +147,11 @@ function MistoShellInner() {
   const canApproveJoin = hasPermission(persona, "approve_join", roles);
   const totalUnreadDm = peers.reduce((sum, p) => sum + p.unread, 0);
 
-  const labels = NAV_LABELS[locale];
   const tabs: readonly { key: SpaceTab; label: string }[] = [
-    { key: "brief", label: labels.brief },
-    { key: "channel", label: labels.channel },
-    { key: "forum", label: labels.forum },
-    ...(featureFlags.enablePublicVoice ? [{ key: "voice" as const, label: labels.voice }] : []),
+    { key: "brief", label: t.nav.brief },
+    { key: "channel", label: t.nav.channel },
+    { key: "forum", label: t.nav.forum },
+    ...(featureFlags.enablePublicVoice ? [{ key: "voice" as const, label: t.nav.voice }] : []),
   ];
 
   function openManage(tab: ManageTab = "general") {
@@ -238,12 +231,12 @@ function MistoShellInner() {
           <button
             type="button"
             onClick={() => setHubOpen((v) => !v)}
-            title="查看我的社群列表"
+            title={t.nav.cosmosListTitle}
             className="flex shrink-0 cursor-pointer items-center gap-2 rounded-[10px] px-1.5 py-1 transition hover:bg-[var(--e-hover)]"
           >
             <span className="misto-orb h-7 w-7 shrink-0 rounded-full" />
             <span className="hidden shrink-0 text-[15px] font-semibold tracking-tight sm:inline">
-              雾语社
+              {t.brand}
             </span>
           </button>
           <span className="hidden opacity-20 sm:inline shrink-0">/</span>
@@ -254,13 +247,13 @@ function MistoShellInner() {
           {!coldStart && !hubOpen && currentCosmos && (
             <Button variant="glass" size="sm" onClick={() => setInviteOpen(true)}>
               <UserPlus className="h-3.5 w-3.5" />
-              <span className="hidden lg:inline">邀请</span>
+              <span className="hidden lg:inline">{t.nav.invite}</span>
             </Button>
           )}
           {!coldStart && !hubOpen && canManageAny && (
             <Button variant="glass" size="sm" onClick={() => openManage("general")}>
               <Settings2 className="h-3.5 w-3.5" />
-              <span className="hidden lg:inline">管理</span>
+              <span className="hidden lg:inline">{t.nav.manage}</span>
             </Button>
           )}
         </div>
@@ -305,7 +298,7 @@ function MistoShellInner() {
           <button
             type="button"
             onClick={() => setDrawer("messages")}
-            aria-label="1 对 1 私聊"
+            aria-label={t.nav.dmAria}
             className="relative inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-full text-[var(--e-ink2)] hover:bg-[var(--e-hover)]"
           >
             <MessageSquare size={17} strokeWidth={1.9} />
@@ -319,7 +312,7 @@ function MistoShellInner() {
           <button
             type="button"
             onClick={() => setDrawer("contacts")}
-            aria-label="联系人"
+            aria-label={t.nav.contactsAria}
             className="inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-full text-[var(--e-ink2)] hover:bg-[var(--e-hover)]"
           >
             <Users size={17} strokeWidth={1.9} />
@@ -328,7 +321,7 @@ function MistoShellInner() {
           <button
             type="button"
             onClick={() => setDrawer("notifications")}
-            aria-label="通知"
+            aria-label={t.nav.notificationsAria}
             className="relative inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-full text-[var(--e-ink2)] hover:bg-[var(--e-hover)]"
           >
             <Bell size={17} strokeWidth={1.9} />

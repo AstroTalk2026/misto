@@ -11,6 +11,7 @@ import {
   Volume2,
 } from "lucide-react";
 import { useMistoSdk } from "@/adapters/sdk/MistoSdkProvider";
+import { useMistoT } from "@/shared/i18n/messages";
 import { useVoiceRoom } from "../model/VoiceRoomProvider";
 
 interface FloatingVoiceDockProps {
@@ -27,6 +28,7 @@ export function FloatingVoiceDock({
   onReturnToVoice,
 }: FloatingVoiceDockProps) {
   const { user } = useMistoSdk();
+  const t = useMistoT();
   const {
     joinedRoom,
     publishing,
@@ -200,14 +202,14 @@ export function FloatingVoiceDock({
           <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-[var(--e-muted)]">
             <span className="truncate max-w-[100px]">{joinedRoom.cosmosName}</span>
             <span>·</span>
-            <span className="shrink-0">{inRoomCount} 人在房</span>
+            <span className="shrink-0">{t.voice.inRoomCount(inRoomCount)}</span>
             <span>·</span>
             <span
               className={`shrink-0 font-medium ${
                 publishing ? "text-[var(--e-success)]" : "text-[var(--e-muted)]"
               }`}
             >
-              {publishing ? "发言中" : "已静音"}
+              {publishing ? t.voice.speaking : t.voice.muted}
             </span>
           </div>
         </div>

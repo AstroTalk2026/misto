@@ -11,11 +11,13 @@ import {
   toastAtom,
 } from "../model/mistoStore";
 import { activeSpaceTabAtom, drawerAtom } from "@/shared/state/appAtoms";
+import { useMistoT } from "@/shared/i18n/messages";
 import { Button } from "@/shared/ui/Button";
 import { MistoAvatar } from "@/shared/ui/MistoAvatar";
 import { featureFlags } from "@/shared/config/features";
 
 export function CosmosBriefView({ onOpenInvite }: { onOpenInvite?: () => void }) {
+  const t = useMistoT();
   const cosmosList = useAtomValue(cosmosListAtom);
   const activeKey = useAtomValue(activeCosmosKeyAtom);
   const channels = useAtomValue(channelsAtom);
@@ -68,7 +70,7 @@ export function CosmosBriefView({ onOpenInvite }: { onOpenInvite?: () => void })
           }}
         >
           <Link2 size={14} />
-          <span>邀请好友</span>
+          <span>{t.brief.inviteFriends}</span>
         </Button>
       </div>
 
@@ -82,15 +84,15 @@ export function CosmosBriefView({ onOpenInvite }: { onOpenInvite?: () => void })
               <Mic size={20} />
             </div>
             <div className="min-w-0">
-              <div className="text-xs font-medium text-[var(--e-online)]">语音频道</div>
+              <div className="text-xs font-medium text-[var(--e-online)]">{t.brief.voiceChannel}</div>
               <div className="mt-0.5 truncate text-base font-semibold">{current.voiceTitle}</div>
               <div className="mt-1 truncate text-xs text-[var(--e-muted)]">
-                点击进入语音房间，支持实时上麦与旁听。
+                {t.brief.voiceHint}
               </div>
             </div>
           </div>
           <span className="inline-flex h-8 shrink-0 items-center justify-center rounded-[9px] bg-[var(--e-online)] px-4 text-xs font-semibold text-white">
-            进入语音房
+            {t.brief.enterVoice}
           </span>
         </div>
       )}
@@ -102,20 +104,20 @@ export function CosmosBriefView({ onOpenInvite }: { onOpenInvite?: () => void })
         >
           <div className="space-y-2">
             <div className="flex justify-between text-xs text-[var(--e-muted)]">
-              <span className="font-medium text-[var(--e-accent)]">干货区</span>
-              <span>{posts.length} 篇帖子</span>
+              <span className="font-medium text-[var(--e-accent)]">{t.brief.forumTitle}</span>
+              <span>{t.brief.postsCount(posts.length)}</span>
             </div>
             <h3 className="text-[15px] font-semibold leading-snug">
-              {latestPost ? latestPost.title : "还没有干货帖"}
+              {latestPost ? latestPost.title : t.brief.noPosts}
             </h3>
             <p className="line-clamp-2 text-xs leading-relaxed text-[var(--e-ink2)]">
-              {latestPost ? latestPost.aiSummary : "去干货区发布第一篇结构化分享帖吧。"}
+              {latestPost ? latestPost.aiSummary : t.brief.noPostsHint}
             </p>
           </div>
           <div className="flex justify-between border-t border-[var(--e-border)] pt-2 text-xs text-[var(--e-muted)]">
-            <span>{latestPost ? latestPost.time : "待发布"}</span>
+            <span>{latestPost ? latestPost.time : "—"}</span>
             <span className="inline-flex items-center gap-0.5 text-[var(--e-accent)]">
-              <span>进入干货区</span>
+              <span>{t.brief.enterForum}</span>
               <ChevronRight size={13} />
             </span>
           </div>

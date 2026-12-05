@@ -34,6 +34,7 @@ import {
   themeAtom,
   type LocaleCode,
 } from "@/shared/state/appAtoms";
+import { useMistoT } from "@/shared/i18n/messages";
 import { MISTO_SOUNDS, playMistoSound, type MistoSoundId } from "@/shared/lib/sound";
 import { Button } from "@/shared/ui/Button";
 import { Dialog } from "@/shared/ui/Dialog";
@@ -69,13 +70,6 @@ import {
   toastAtom,
 } from "@/features/cosmos/model/mistoStore";
 
-const DRAWER_TITLES = {
-  messages: "1 对 1 私聊",
-  contacts: "联系人",
-  notifications: "通知",
-  settings: "个人与偏好设置",
-} as const;
-
 interface SettingsDrawerProps {
   onOpenReport: (target: string) => void;
 }
@@ -83,6 +77,7 @@ interface SettingsDrawerProps {
 export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
   const router = useRouter();
   const { client, user, availability, latencyMs, configured, logout } = useMistoSdk();
+  const t = useMistoT();
   const [drawer, setDrawer] = useAtom(drawerAtom);
   const [theme, setTheme] = useAtom(themeAtom);
   const [locale, setLocale] = useAtom(localeAtom);
@@ -119,6 +114,11 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
   const [blacklistOpen, setBlacklistOpen] = useState(false);
   const [legalOpen, setLegalOpen] = useState(false);
   const [deleteAccountOpen, setDeleteAccountOpen] = useState(false);
+  const [remarkTarget, setRemarkTarget] = useState<{ id: string; name: string } | null>(null);
+  const [remarkDraft, setRemarkDraft] = useState("");
+  const [remarkSaving, setRemarkSaving] = useState(false);
+  const [deleteFriendTarget, setDeleteFriendTarget] = useState<{ id: string; name: string } | null>(null);
+  const [deletingFriend, setDeletingFriend] = useState(false);
   const dmScrollRef = useRef<HTMLDivElement | null>(null);
 
   const canApproveJoin = hasPermission(persona, "approve_join", roles);
@@ -512,7 +512,13 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
                 </div>
               ) : (
                 <span className="text-[15px] font-semibold tracking-tight text-[var(--e-ink)]">
-                  {DRAWER_TITLES[drawer]}
+                  {drawer === "messages"
+                    ? t.drawer.messages
+                    : drawer === "contacts"
+                      ? t.drawer.contacts
+                      : drawer === "notifications"
+                        ? t.drawer.notifications
+                        : t.drawer.settings}
                 </span>
               )}
             </div>
@@ -938,27 +944,10 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
                           <Button
                             variant="ghost"
                             size="sm"
-                            title="修改好友备注"
-                            onClick={async () => {
-                              const nextRemark = window.prompt(`修改 ${p.name} 的备注`, p.name);
-                              if (nextRemark === null) return;
-                              const trimmed = nextRemark.trim();
-                              if (client) {
-                                try {
-                                  await client.contact.updateRemark(p.id, trimmed);
-                                } catch (err) {
-                                  setToast(
-                                    err instanceof Error ? `改备注失败：${err.message}` : "改备注失败",
-                                  );
-                                  return;
-                                }
-                              }
-                              setPeers((prev) =>
-                                prev.map((item) =>
-                                  item.id === p.id ? { ...item, name: trimmed || item.id } : item,
-                                ),
-                              );
-                              setToast("好友备注已更新");
+                            title={t.drawer.editRemarkTitle}
+                            onClick={() => {
+                              setRemarkTarget({ id: p.id, name: p.name });
+                              setRemarkDraft(p.name);
                             }}
                           >
                             <Pencil className="h-3 w-3" />
@@ -966,23 +955,8 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
                           <Button
                             variant="ghost"
                             size="sm"
-                            title="删除好友"
-                            onClick={async () => {
-                              if (!window.confirm(`确认删除好友「${p.name}」吗？`)) return;
-                              if (client) {
-                                try {
-                                  await client.contact.removeContact(p.id);
-                                } catch (err) {
-                                  setToast(
-                                    err instanceof Error ? `删除失败：${err.message}` : "删除好友失败",
-                                  );
-                                  return;
-                                }
-                              }
-                              setPeers((prev) => prev.filter((item) => item.id !== p.id));
-                              if (activePeerId === p.id) setActivePeerId(null);
-                              setToast(`已删除好友 ${p.name}`);
-                            }}
+                            title={t.drawer.deleteFriendTitle}
+                            onClick={() => setDeleteFriendTarget({ id: p.id, name: p.name })}
                           >
                             <Trash2 className="h-3 w-3 text-[var(--e-danger)]" />
                           </Button>
@@ -994,7 +968,7 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
                               openPeerChat(p.id);
                             }}
                           >
-                            私聊
+                            {t.drawer.chatBtn}
                           </Button>
                         </div>
                       </div>
@@ -1010,7 +984,7 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
               {canApproveJoin && joinRequests.length > 0 ? (
                 <div className="rounded-[16px] bg-[var(--e-surface)] p-3.5 shadow-[0_4px_18px_rgba(20,22,31,0.04)]">
                   <div className="mb-2.5 text-[12px] font-semibold text-[var(--e-accent)]">
-                    宇宙入宇审批
+                    {t.drawer.joinApprovals}
                   </div>
                   <div className="space-y-2">
                     {joinRequests.map((req) => (
@@ -1019,15 +993,15 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
                         className="rounded-[12px] border border-[var(--e-border)] bg-[var(--e-bg)] p-3"
                       >
                         <div className="text-[13px] font-semibold text-[var(--e-ink)]">
-                          {req.name} 申请加入「{req.cosmosName}」
+                          {req.name} · {req.cosmosName}
                         </div>
                         <p className="mt-0.5 text-[12px] text-[var(--e-muted)]">{req.note}</p>
                         <div className="mt-2.5 flex justify-end gap-1.5">
                           <Button variant="ghost" size="sm" onClick={() => handleJoinRequest(req.id, false)}>
-                            忽略
+                            {t.drawer.ignore}
                           </Button>
                           <Button variant="primary" size="sm" onClick={() => handleJoinRequest(req.id, true)}>
-                            通过
+                            {t.drawer.approve}
                           </Button>
                         </div>
                       </div>
@@ -1036,9 +1010,11 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
                 </div>
               ) : (
                 <div className="flex flex-col items-center justify-center py-20 text-center">
-                  <p className="text-[13px] font-medium text-[var(--e-ink2)]">暂无新通知</p>
+                  <p className="text-[13px] font-medium text-[var(--e-ink2)]">
+                    {t.drawer.noNotifications}
+                  </p>
                   <p className="mt-1 text-[12px] text-[var(--e-muted)]">
-                    有新的 @提及、帖子回复或入宇申请时会实时出现在这里
+                    {t.drawer.noNotificationsHint}
                   </p>
                 </div>
               )}
@@ -1073,24 +1049,26 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
                     setEditProfileOpen(true);
                   }}
                 >
-                  编辑资料
+                  {t.drawer.editProfile}
                 </Button>
               </div>
 
               {/* 外观与连接 */}
               <div className="space-y-1.5">
-                <div className="px-2 text-[11.5px] font-medium text-[var(--e-muted)]">通用与外观</div>
+                <div className="px-2 text-[11.5px] font-medium text-[var(--e-muted)]">
+                  {t.drawer.appearanceAndLang}
+                </div>
                 <div className="divide-y divide-[var(--e-border)] rounded-[16px] bg-[var(--e-surface)] px-4 shadow-[0_4px_18px_rgba(20,22,31,0.04)]">
                   <div className="flex items-center justify-between py-3">
-                    <span>深色模式</span>
+                    <span>{t.drawer.themeMode}</span>
                     <Switch
                       checked={theme === "dark"}
                       onChange={(v) => setTheme(v ? "dark" : "light")}
-                      label="深色模式"
+                      label={t.drawer.themeMode}
                     />
                   </div>
                   <div className="flex items-center justify-between gap-2 py-3">
-                    <span>界面语言</span>
+                    <span>{t.drawer.language}</span>
                     <SegmentedControl<LocaleCode>
                       value={locale}
                       onChange={setLocale}
@@ -1135,10 +1113,12 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
 
               {/* 通知与提示音 */}
               <div className="space-y-1.5">
-                <div className="px-2 text-[11.5px] font-medium text-[var(--e-muted)]">通知与提示音</div>
+                <div className="px-2 text-[11.5px] font-medium text-[var(--e-muted)]">
+                  {t.drawer.notifSection}
+                </div>
                 <div className="divide-y divide-[var(--e-border)] rounded-[16px] bg-[var(--e-surface)] px-4 shadow-[0_4px_18px_rgba(20,22,31,0.04)]">
                   <div className="flex items-center justify-between py-3">
-                    <span>@提及与私聊提醒</span>
+                    <span>{t.drawer.mentionPush}</span>
                     <Switch
                       checked={notif.mentionPush}
                       onChange={(v) => {
@@ -1152,19 +1132,19 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
                             .catch(() => {});
                         }
                       }}
-                      label="提及提醒"
+                      label={t.drawer.mentionPush}
                     />
                   </div>
                   <div className="flex items-center justify-between py-3">
-                    <span>新消息提示音</span>
+                    <span>{t.drawer.soundEnabled}</span>
                     <Switch
                       checked={notif.soundEnabled}
                       onChange={(v) => setNotif((p) => ({ ...p, soundEnabled: v }))}
-                      label="消息提示音"
+                      label={t.drawer.soundEnabled}
                     />
                   </div>
                   <div className="flex items-center justify-between py-3">
-                    <span>免打扰模式</span>
+                    <span>{t.drawer.dndMode}</span>
                     <Switch
                       checked={notif.dnd}
                       onChange={(v) => {
@@ -1178,7 +1158,7 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
                             .catch(() => {});
                         }
                       }}
-                      label="免打扰"
+                      label={t.drawer.dndMode}
                     />
                   </div>
                   <div className="flex flex-wrap items-center justify-between gap-2 py-3">
@@ -1192,7 +1172,7 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
                     />
                     <Button variant="soft" size="sm" onClick={() => playMistoSound(notif.soundId, true)}>
                       <Volume2 className="h-3.5 w-3.5" />
-                      试听
+                      {t.drawer.previewSound}
                     </Button>
                   </div>
                 </div>
@@ -1452,6 +1432,124 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
       >
         <p className="text-[12.5px] leading-relaxed text-[var(--e-ink2)]">
           注销账号将解绑手机号、清空个人好友关系并退出所有已加入宇宙，请确认你已备份重要干货内容。
+        </p>
+      </Dialog>
+
+      {/* 修改好友备注弹窗（替代原生 window.prompt） */}
+      <Dialog
+        open={Boolean(remarkTarget)}
+        onClose={() => setRemarkTarget(null)}
+        title={t.drawer.editRemarkTitle}
+        subtitle={remarkTarget ? `${remarkTarget.name} (${remarkTarget.id})` : undefined}
+        size="sm"
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => setRemarkTarget(null)}>
+              {t.drawer.cancel}
+            </Button>
+            <Button
+              variant="primary"
+              disabled={remarkSaving}
+              onClick={async () => {
+                if (!remarkTarget) return;
+                const trimmed = remarkDraft.trim();
+                setRemarkSaving(true);
+                try {
+                  if (client) {
+                    await client.contact.updateRemark(remarkTarget.id, trimmed);
+                  }
+                  setPeers((prev) =>
+                    prev.map((item) =>
+                      item.id === remarkTarget.id ? { ...item, name: trimmed || item.id } : item,
+                    ),
+                  );
+                  setRemarkTarget(null);
+                  setToast("好友备注已更新");
+                } catch (err) {
+                  setToast(err instanceof Error ? `改备注失败：${err.message}` : "改备注失败");
+                } finally {
+                  setRemarkSaving(false);
+                }
+              }}
+            >
+              {t.drawer.save}
+            </Button>
+          </>
+        }
+      >
+        <input
+          value={remarkDraft}
+          onChange={(e) => setRemarkDraft(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && remarkTarget && !remarkSaving) {
+              e.preventDefault();
+              void (async () => {
+                const trimmed = remarkDraft.trim();
+                setRemarkSaving(true);
+                try {
+                  if (client) {
+                    await client.contact.updateRemark(remarkTarget.id, trimmed);
+                  }
+                  setPeers((prev) =>
+                    prev.map((item) =>
+                      item.id === remarkTarget.id ? { ...item, name: trimmed || item.id } : item,
+                    ),
+                  );
+                  setRemarkTarget(null);
+                  setToast("好友备注已更新");
+                } catch (err) {
+                  setToast(err instanceof Error ? `改备注失败：${err.message}` : "改备注失败");
+                } finally {
+                  setRemarkSaving(false);
+                }
+              })();
+            }
+          }}
+          autoFocus
+          placeholder={t.drawer.editRemarkPlaceholder}
+          className="h-10 w-full rounded-[10px] border border-[var(--e-border-strong)] bg-[var(--e-surface-soft)] px-3 text-[13px] text-[var(--e-ink)] outline-none focus:border-[var(--e-accent)]"
+        />
+      </Dialog>
+
+      {/* 删除好友确认弹窗（替代原生 window.confirm） */}
+      <Dialog
+        open={Boolean(deleteFriendTarget)}
+        onClose={() => setDeleteFriendTarget(null)}
+        title={t.drawer.deleteFriendTitle}
+        size="sm"
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => setDeleteFriendTarget(null)}>
+              {t.drawer.cancel}
+            </Button>
+            <Button
+              variant="danger"
+              disabled={deletingFriend}
+              onClick={async () => {
+                if (!deleteFriendTarget) return;
+                setDeletingFriend(true);
+                try {
+                  if (client) {
+                    await client.contact.removeContact(deleteFriendTarget.id);
+                  }
+                  setPeers((prev) => prev.filter((item) => item.id !== deleteFriendTarget.id));
+                  if (activePeerId === deleteFriendTarget.id) setActivePeerId(null);
+                  setToast(`已删除好友 ${deleteFriendTarget.name}`);
+                  setDeleteFriendTarget(null);
+                } catch (err) {
+                  setToast(err instanceof Error ? `删除失败：${err.message}` : "删除好友失败");
+                } finally {
+                  setDeletingFriend(false);
+                }
+              }}
+            >
+              {t.drawer.confirmDelete}
+            </Button>
+          </>
+        }
+      >
+        <p className="text-[13px] leading-relaxed text-[var(--e-ink2)]">
+          {deleteFriendTarget ? t.drawer.deleteFriendConfirm(deleteFriendTarget.name) : ""}
         </p>
       </Dialog>
     </>,

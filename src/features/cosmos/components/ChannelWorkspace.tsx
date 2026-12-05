@@ -46,6 +46,7 @@ import {
   hasPermission,
 } from "../permissions";
 import { activeSpaceTabAtom, drawerAtom, localeAtom } from "@/shared/state/appAtoms";
+import { useMistoT } from "@/shared/i18n/messages";
 import { featureFlags } from "@/shared/config/features";
 import { Button } from "@/shared/ui/Button";
 import { Dialog } from "@/shared/ui/Dialog";
@@ -70,6 +71,7 @@ export function ChannelWorkspace({
   onOpenManageChannels?: () => void;
 }) {
   const { client, user } = useMistoSdk();
+  const t = useMistoT();
   const { joinedRoom } = useVoiceRoom();
   const [groups] = useAtom(channelGroupsAtom);
   const [channels] = useAtom(channelsAtom);
@@ -381,15 +383,15 @@ export function ChannelWorkspace({
             type="text"
             value={chSearch}
             onChange={(e) => setChSearch(e.target.value)}
-            placeholder="筛选频道…"
+            placeholder={t.channel.filterPlaceholder}
             className="min-w-0 flex-1 h-8 px-3 rounded-lg text-xs outline-none bg-[var(--e-surface)] border border-[var(--e-border)] text-[var(--e-ink)]"
           />
           {canModChannels && onOpenManageChannels && (
             <button
               type="button"
               onClick={onOpenManageChannels}
-              title="频道与分组管理"
-              aria-label="频道与分组管理"
+              title={t.channel.manageChannelsTitle}
+              aria-label={t.channel.manageChannelsTitle}
               className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-[var(--e-border)] bg-[var(--e-surface)] text-[var(--e-muted)] transition hover:border-[var(--e-accent)]/50 hover:text-[var(--e-accent)]"
             >
               <Settings2 size={14} />
@@ -533,7 +535,7 @@ export function ChannelWorkspace({
           <div className="flex items-center gap-1.5 shrink-0">
             <Button size="sm" variant="glass" onClick={() => setSearchOpen(true)}>
               <Search size={12} />
-              <span>搜索</span>
+              <span>{t.channel.search}</span>
             </Button>
             {featureFlags.enableAi && (
               <Button
@@ -548,7 +550,7 @@ export function ChannelWorkspace({
                 }
               >
                 <Sparkles size={12} />
-                <span>{canModPosts ? "聊天转干货" : "AI 总结"}</span>
+                <span>{canModPosts ? t.channel.chatToPost : t.channel.aiSummary}</span>
               </Button>
             )}
             {(activeChannel?.articleEnabled ||
@@ -560,7 +562,7 @@ export function ChannelWorkspace({
               >
                 <FileText size={12} />
                 <span>
-                  帖子
+                  {t.channel.posts}
                   {(() => {
                     const cnt = forumPosts.filter((p) => p.channelId === activeChannel?.id).length;
                     return cnt > 0 ? ` ${cnt}` : "";
@@ -574,7 +576,7 @@ export function ChannelWorkspace({
               onClick={() => setRightRail((v) => (v === "members" ? null : "members"))}
             >
               <Users size={12} />
-              <span>成员</span>
+              <span>{t.channel.members}</span>
             </Button>
           </div>
         </div>
@@ -647,8 +649,8 @@ export function ChannelWorkspace({
         >
           <div className="flex justify-center">
             <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-[11px] bg-[rgba(217,119,6,0.07)] border border-[rgba(217,119,6,0.14)] text-[var(--e-ink2)]">
-              <strong className="text-[var(--e-amber)]">安全提醒</strong>
-              <span>文明交流，谨防站外转账与诈骗引流；发现违规可悬停消息一键举报</span>
+              <strong className="text-[var(--e-amber)]">{t.channel.safetyLabel}</strong>
+              <span>{t.channel.safetyText}</span>
             </span>
           </div>
 
@@ -661,10 +663,12 @@ export function ChannelWorkspace({
                   onClick={() => void loadOlderHistory()}
                   className="cursor-pointer rounded-full border border-[var(--e-border)] bg-[var(--e-surface)] px-3.5 py-1 text-[11.5px] font-medium text-[var(--e-accent)] transition hover:bg-[var(--e-active)] disabled:opacity-60"
                 >
-                  {loadingOlder ? "正在加载更早历史消息…" : "加载更早历史消息"}
+                  {loadingOlder ? t.channel.loadingOlder : t.channel.loadOlder}
                 </button>
               ) : (
-                <span className="text-[11px] text-[var(--e-muted)]">已加载全部历史消息</span>
+                <span className="text-[11px] text-[var(--e-muted)]">
+                  {t.channel.allHistoryLoaded}
+                </span>
               )}
             </div>
           )}
@@ -883,7 +887,7 @@ export function ChannelWorkspace({
                 onKeyDown={(e) => {
                   if (e.key === "Enter") handleSend();
                 }}
-                placeholder={`发消息到 #${activeChannel?.name ?? "频道"}…`}
+                placeholder={t.channel.sendPlaceholder(activeChannel?.name ?? "channel")}
                 className="flex-1 bg-transparent outline-none text-sm py-1 text-[var(--e-ink)]"
               />
               <input
@@ -943,7 +947,7 @@ export function ChannelWorkspace({
                 <ImageIcon size={15} />
               </button>
               <Button variant="primary" onClick={handleSend}>
-                发送
+                {t.channel.send}
               </Button>
             </div>
           ) : !activeChannel ? (
@@ -962,7 +966,7 @@ export function ChannelWorkspace({
       {rightRail === "members" && (
         <aside className="hidden xl:flex w-[208px] 2xl:w-[232px] shrink-0 rounded-[20px] bg-[var(--e-glass)] backdrop-blur-xl border border-[var(--e-border)] p-4 flex-col gap-3 overflow-y-auto text-xs">
           <div className="font-semibold flex items-center justify-between text-[var(--e-muted)]">
-            <span>在线成员 · {members.length}</span>
+            <span>{t.channel.onlineMembers(members.length)}</span>
             <button
               type="button"
               onClick={() => setRightRail(null)}
@@ -1011,7 +1015,7 @@ export function ChannelWorkspace({
               <>
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-semibold text-[var(--e-ink)]">
-                    本频道帖子 · {chPosts.length}
+                    {t.channel.channelPosts(chPosts.length)}
                   </span>
                   <div className="flex items-center gap-2">
                     <button
@@ -1024,7 +1028,7 @@ export function ChannelWorkspace({
                       }}
                       className="cursor-pointer text-[11px] font-medium text-[var(--e-accent)] hover:underline"
                     >
-                      去干货页
+                      {t.channel.goToForum}
                     </button>
                     <button
                       type="button"

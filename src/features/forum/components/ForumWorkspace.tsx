@@ -31,6 +31,7 @@ import { createRequestId } from "@/adapters/sdk/mistoBridge";
 import { formatShortTime, resolveUserNames } from "@/adapters/sdk/mistoSdkSync";
 import { ArticleBodyRenderer } from "./ArticleBodyRenderer";
 import { activeSpaceTabAtom } from "@/shared/state/appAtoms";
+import { useMistoT } from "@/shared/i18n/messages";
 import {
   activeChannelIdAtom,
   activeForumChannelIdAtom,
@@ -53,6 +54,7 @@ interface ForumWorkspaceProps {
 }
 
 export function ForumWorkspace({ onOpenManagePosts, onReportPost }: ForumWorkspaceProps) {
+  const t = useMistoT();
   const { client, user } = useMistoSdk();
   const activeChannelId = useAtomValue(activeChannelIdAtom);
   const channels = useAtomValue(channelsAtom);
@@ -569,7 +571,7 @@ export function ForumWorkspace({ onOpenManagePosts, onReportPost }: ForumWorkspa
             }}
           >
             <ChevronLeft className="h-4 w-4" />
-            {forumReturnTab === "channel" ? "返回频道" : "返回干货列表"}
+            {forumReturnTab === "channel" ? t.forum.backToChannel : t.forum.backToList}
           </Button>
           <div className="flex flex-wrap items-center gap-1.5">
             {canManagePosts && (
@@ -580,7 +582,7 @@ export function ForumWorkspace({ onOpenManagePosts, onReportPost }: ForumWorkspa
                   onClick={() => void togglePreviewApproval(activePost)}
                 >
                   <ShieldCheck className="h-3.5 w-3.5" />
-                  {activePost.previewApproved ? "撤销过审" : "通过审核"}
+                  {activePost.previewApproved ? t.forum.revokeApprove : t.forum.approve}
                 </Button>
                 <Button
                   variant="ghost"
@@ -588,7 +590,7 @@ export function ForumWorkspace({ onOpenManagePosts, onReportPost }: ForumWorkspa
                   onClick={() => toggleField(activePost.id, "pinned", "置顶")}
                 >
                   <Pin className="h-3.5 w-3.5" />
-                  {activePost.pinned ? "取消置顶" : "置顶"}
+                  {activePost.pinned ? t.forum.unpin : t.forum.pin}
                 </Button>
                 <Button
                   variant="ghost"
@@ -596,7 +598,7 @@ export function ForumWorkspace({ onOpenManagePosts, onReportPost }: ForumWorkspa
                   onClick={() => toggleField(activePost.id, "essence", "精华")}
                 >
                   <Sparkles className="h-3.5 w-3.5" />
-                  {activePost.essence ? "取消精华" : "设为精华"}
+                  {activePost.essence ? t.forum.unfeature : t.forum.feature}
                 </Button>
                 <Button
                   variant="ghost"
@@ -604,7 +606,7 @@ export function ForumWorkspace({ onOpenManagePosts, onReportPost }: ForumWorkspa
                   onClick={() => toggleField(activePost.id, "locked", "锁评")}
                 >
                   <Lock className="h-3.5 w-3.5" />
-                  {activePost.locked ? "解除锁评" : "锁定评论"}
+                  {activePost.locked ? t.forum.unlock : t.forum.lock}
                 </Button>
                 <Button
                   variant="danger"
@@ -612,13 +614,13 @@ export function ForumWorkspace({ onOpenManagePosts, onReportPost }: ForumWorkspa
                   onClick={() => setDeleteConfirmPost(activePost)}
                 >
                   <Trash2 className="h-3.5 w-3.5" />
-                  删除
+                  {t.forum.delete}
                 </Button>
               </>
             )}
             <Button variant="ghost" size="sm" onClick={() => onReportPost(activePost.title)}>
               <Flag className="h-3.5 w-3.5" />
-              举报此帖
+              {t.forum.report}
             </Button>
           </div>
         </div>
@@ -694,7 +696,7 @@ export function ForumWorkspace({ onOpenManagePosts, onReportPost }: ForumWorkspa
                     <Heart
                       className={`h-3.5 w-3.5 ${isLiked ? "fill-current text-[var(--e-accent)]" : ""}`}
                     />
-                    <span>{isLiked ? "已赞同" : "赞同"} {activePost.likes}</span>
+                    <span>{isLiked ? t.forum.liked : t.forum.like} {activePost.likes}</span>
                   </Button>
                   <Button
                     variant={isBookmarked ? "soft" : "ghost"}
@@ -704,21 +706,21 @@ export function ForumWorkspace({ onOpenManagePosts, onReportPost }: ForumWorkspa
                     <Bookmark
                       className={`h-3.5 w-3.5 ${isBookmarked ? "fill-current text-[var(--e-accent)]" : ""}`}
                     />
-                    <span>{isBookmarked ? "已收藏" : "收藏"}</span>
+                    <span>{isBookmarked ? t.forum.bookmarked : t.forum.bookmark}</span>
                   </Button>
                 </>
               );
             })()}
             <span className="inline-flex items-center gap-1.5 text-[12.5px] text-[var(--e-text-3)]">
               <MessageSquare className="h-3.5 w-3.5" />
-              {Math.max(activePost.commentCount ?? 0, activePost.comments.length)} 条评论
+              {t.forum.commentsCount(Math.max(activePost.commentCount ?? 0, activePost.comments.length))}
             </span>
           </div>
         </article>
 
         <section className="mt-4 rounded-[16px] border border-[var(--e-border)] bg-[var(--e-surface-solid)] p-5 shadow-[var(--e-shadow)]">
           <h2 className="mb-3 text-[13.5px] font-semibold text-[var(--e-text)]">
-            讨论与补充（{Math.max(activePost.commentCount ?? 0, activePost.comments.length)}）
+            {t.forum.discussionTitle(Math.max(activePost.commentCount ?? 0, activePost.comments.length))}
           </h2>
 
           {detailLoading && activePost.comments.length === 0 ? (
@@ -812,22 +814,20 @@ export function ForumWorkspace({ onOpenManagePosts, onReportPost }: ForumWorkspa
     <section className="mx-auto w-full max-w-[1120px] px-5 py-7">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-[20px] font-bold tracking-tight text-[var(--e-text)]">干货帖</h1>
+          <h1 className="text-[20px] font-bold tracking-tight text-[var(--e-text)]">
+            {t.forum.title}
+          </h1>
           <p className="mt-0.5 text-[12.5px] text-[var(--e-text-3)]">
             {articleChannels.length > 0
-              ? `共 ${articleChannels.length} 个帖子频道 · ${posts.length} 篇帖子${
-                  canManagePosts && pendingReviewCount > 0
-                    ? ` · ${pendingReviewCount} 篇待审核`
-                    : ""
-                }`
-              : "社群置顶公告、长文沉淀与专题讨论，支持管理员审核与精华推荐。"}
+              ? `${articleChannels.length} · ${t.brief.postsCount(posts.length)}`
+              : t.brief.noPostsHint}
           </p>
         </div>
         <div className="flex items-center gap-2">
           {canManagePosts && (
             <Button variant="ghost" size="md" onClick={onOpenManagePosts}>
               <Settings2 className="h-4 w-4" />
-              管理帖子
+              {t.forum.managePosts}
             </Button>
           )}
           <Button
@@ -843,7 +843,7 @@ export function ForumWorkspace({ onOpenManagePosts, onReportPost }: ForumWorkspa
             }}
           >
             <Plus className="h-4 w-4" />
-            发布帖子
+            {t.forum.publishPost}
           </Button>
         </div>
       </div>
@@ -863,7 +863,7 @@ export function ForumWorkspace({ onOpenManagePosts, onReportPost }: ForumWorkspa
                 : "border-[var(--e-border)] bg-[var(--e-glass)] text-[var(--e-ink2)] hover:bg-[var(--e-surface)]"
             }`}
           >
-            <span>全部帖子频道</span>
+            <span>{t.forum.allPostChannels}</span>
             <span className="tabular-nums opacity-75">{posts.length}</span>
           </button>
           {articleChannels.map((ch) => {
@@ -896,17 +896,17 @@ export function ForumWorkspace({ onOpenManagePosts, onReportPost }: ForumWorkspa
           value={filter}
           onChange={setFilter}
           options={[
-            { value: "all", label: "全部" },
-            { value: "essence", label: "精华" },
+            { value: "all", label: t.forum.filterAll },
+            { value: "essence", label: t.forum.filterEssence },
             ...(canManagePosts
               ? [
                   {
                     value: "pending_review",
-                    label: pendingReviewCount > 0 ? `待审核 (${pendingReviewCount})` : "待审核",
+                    label: t.forum.filterPending(pendingReviewCount),
                   },
                 ]
               : []),
-            ...dynamicTags.map((t) => ({ value: t, label: t })),
+            ...dynamicTags.map((tagItem) => ({ value: tagItem, label: tagItem })),
           ]}
         />
       </div>
