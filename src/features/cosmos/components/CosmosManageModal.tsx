@@ -26,6 +26,7 @@ import { Button } from "@/shared/ui/Button";
 import { Dialog } from "@/shared/ui/Dialog";
 import { SegmentedControl } from "@/shared/ui/SegmentedControl";
 import { Switch } from "@/shared/ui/Switch";
+import { useI18n } from "@/shared/i18n";
 import {
   hasPermission,
   type CosmosRole,
@@ -67,6 +68,7 @@ const PERMISSION_LABELS: { code: PermissionCode; label: string; desc: string }[]
 
 export function CosmosManageModal({ open, initialTab = "general", onClose }: CosmosManageModalProps) {
   const { client } = useMistoSdk();
+  const { t } = useI18n();
   const [cosmosList, setCosmosList] = useAtom(cosmosListAtom);
   const [activeKey, setActiveKey] = useAtom(activeCosmosKeyAtom);
   const persona = useAtomValue(personaAtom);
@@ -92,14 +94,14 @@ export function CosmosManageModal({ open, initialTab = "general", onClose }: Cos
 
   const availableTabs = useMemo(() => {
     const tabs: { value: ManageTab; label: string }[] = [];
-    if (canManageChannels || isOwner) tabs.push({ value: "general", label: "宇宙设置" });
-    if (canManageChannels) tabs.push({ value: "channels", label: "频道与分组" });
-    if (canManageRoles) tabs.push({ value: "roles", label: "角色权限" });
-    if (canManagePosts) tabs.push({ value: "posts", label: "帖子管理" });
-    if (canApproveJoin || canManageRoles) tabs.push({ value: "members", label: "成员与风控" });
-    if (canManageChannels || isOwner) tabs.push({ value: "invites", label: "邀请管理" });
+    if (canManageChannels || isOwner) tabs.push({ value: "general", label: t("manage_tab_general") });
+    if (canManageChannels) tabs.push({ value: "channels", label: t("manage_tab_channels") });
+    if (canManageRoles) tabs.push({ value: "roles", label: t("manage_tab_roles") });
+    if (canManagePosts) tabs.push({ value: "posts", label: t("manage_tab_posts") });
+    if (canApproveJoin || canManageRoles) tabs.push({ value: "members", label: t("manage_tab_members") });
+    if (canManageChannels || isOwner) tabs.push({ value: "invites", label: t("manage_tab_invites") });
     return tabs;
-  }, [canApproveJoin, canManageChannels, canManagePosts, canManageRoles, isOwner]);
+  }, [canApproveJoin, canManageChannels, canManagePosts, canManageRoles, isOwner, t]);
 
   const [tab, setTab] = useState<ManageTab>(initialTab);
 
@@ -662,8 +664,8 @@ export function CosmosManageModal({ open, initialTab = "general", onClose }: Cos
       <Dialog
         open={open}
         onClose={onClose}
-        title={`管理 · ${currentCosmos.name}`}
-        subtitle="支持编辑宇宙信息、频道分组与角色权限，变更实时同步"
+        title={t("manage_title", { name: currentCosmos.name })}
+        subtitle={t("manage_subtitle")}
         size="lg"
         footer={
           <Button
@@ -677,7 +679,7 @@ export function CosmosManageModal({ open, initialTab = "general", onClose }: Cos
               onClose();
             }}
           >
-            {savingGeneral ? "保存中…" : "完成"}
+            {savingGeneral ? t("common_saving") : t("common_done")}
           </Button>
         }
       >
@@ -692,7 +694,7 @@ export function CosmosManageModal({ open, initialTab = "general", onClose }: Cos
               <div className="grid gap-4 sm:grid-cols-2">
                 <label className="block">
                   <span className="mb-1.5 block text-[12px] font-medium text-[var(--e-text-2)]">
-                    宇宙名称
+                    {t("manage_cosmos_name")}
                   </span>
                   <input
                     value={cosmosNameDraft}
@@ -703,10 +705,12 @@ export function CosmosManageModal({ open, initialTab = "general", onClose }: Cos
 
                 <div>
                   <span className="mb-1.5 block text-[12px] font-medium text-[var(--e-text-2)]">
-                    可见范围（创建时确定）
+                    {t("manage_visibility")}
                   </span>
                   <div className="flex h-9 items-center rounded-[9px] border border-[var(--e-border)] bg-[var(--e-surface-soft)] px-3 text-[13px] text-[var(--e-text-2)]">
-                    {currentCosmos.vis === "私密" ? "私密社群" : "公开社群（可被发现）"}
+                    {currentCosmos.vis === "私密"
+                      ? t("manage_visibility_private")
+                      : t("manage_visibility_public")}
                   </div>
                 </div>
               </div>
@@ -754,13 +758,19 @@ export function CosmosManageModal({ open, initialTab = "general", onClose }: Cos
                   disabled={!isGeneralDirty || savingGeneral}
                   onClick={() => void saveGeneral()}
                 >
-                  {savingGeneral ? "保存中…" : isGeneralDirty ? "保存名称与简介" : "已同步"}
+                  {savingGeneral
+                    ? t("common_saving")
+                    : isGeneralDirty
+                      ? t("manage_save_basic")
+                      : t("common_synced")}
                 </Button>
               </div>
 
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-[var(--e-border)] bg-[var(--e-surface-soft)] px-3.5 py-2.5">
                 <div>
-                  <div className="text-[12.5px] font-medium text-[var(--e-text)]">入群方式</div>
+                  <div className="text-[12.5px] font-medium text-[var(--e-text)]">
+                    {t("manage_access_rule")}
+                  </div>
                   <div className="text-[11px] text-[var(--e-text-3)]">
                     点击即时生效，控制新成员加入该社群的准入规则
                   </div>
@@ -791,9 +801,9 @@ export function CosmosManageModal({ open, initialTab = "general", onClose }: Cos
                     setToast("入群方式已更新");
                   }}
                   options={[
-                    { value: "open", label: "开放加入" },
-                    { value: "apply", label: "需审批" },
-                    { value: "invite", label: "仅邀请" },
+                    { value: "open", label: t("manage_access_open") },
+                    { value: "apply", label: t("manage_access_apply") },
+                    { value: "invite", label: t("manage_access_invite") },
                   ]}
                 />
               </div>
@@ -801,7 +811,9 @@ export function CosmosManageModal({ open, initialTab = "general", onClose }: Cos
               <div className="divide-y divide-[var(--e-border-subtle)] rounded-[12px] border border-[var(--e-border)] bg-[var(--e-surface-soft)] px-4">
                 <div className="flex items-center justify-between gap-3 py-3">
                   <div>
-                    <div className="text-[13px] font-medium text-[var(--e-text)]">允许社群成员互加好友</div>
+                    <div className="text-[13px] font-medium text-[var(--e-text)]">
+                      {t("manage_allow_add_friend")}
+                    </div>
                     <div className="text-[11.5px] text-[var(--e-text-3)]">
                       关闭后，成员名片中的「加好友」按钮将被禁用
                     </div>
@@ -827,7 +839,9 @@ export function CosmosManageModal({ open, initialTab = "general", onClose }: Cos
                 </div>
                 <div className="flex items-center justify-between gap-3 py-3">
                   <div>
-                    <div className="text-[13px] font-medium text-[var(--e-text)]">允许社群成员发起私聊</div>
+                    <div className="text-[13px] font-medium text-[var(--e-text)]">
+                      {t("manage_allow_private_chat")}
+                    </div>
                     <div className="text-[11.5px] text-[var(--e-text-3)]">
                       关闭后，非好友成员无法从社群名片直接发起 1 对 1 对话
                     </div>

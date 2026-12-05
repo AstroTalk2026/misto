@@ -506,7 +506,7 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
                       {activePeer.name}
                     </div>
                     <div className="text-[11px] text-[var(--e-muted)]">
-                      {activePeer.online ? "在线 · 1 对 1 私聊" : "离线"}
+                      {activePeer.online ? t.drawer.onlineDm : t.drawer.offline}
                     </div>
                   </div>
                 </div>
@@ -1080,15 +1080,15 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
                     />
                   </div>
                   <div className="flex items-center justify-between py-3">
-                    <span>外语消息自动翻译</span>
+                    <span>{t.drawer.autoTranslate}</span>
                     <Switch
                       checked={autoTranslate}
                       onChange={setAutoTranslate}
-                      label="自动翻译"
+                      label={t.drawer.autoTranslate}
                     />
                   </div>
                   <div className="flex items-center justify-between py-3">
-                    <span>连接状态</span>
+                    <span>{t.drawer.connectionStatus}</span>
                     <span className="inline-flex items-center gap-1.5 text-[12.5px] font-medium text-[var(--e-ink2)]">
                       <span
                         className={`h-2 w-2 rounded-full ${
@@ -1100,12 +1100,12 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
                         }`}
                       />
                       {!configured || !user
-                        ? "未登录"
+                        ? t.drawer.statusLoggedOut
                         : availability === "online"
-                          ? `已连接${latencyMs ? ` · ${latencyMs}ms` : ""}`
+                          ? `${t.drawer.statusConnected}${latencyMs ? ` · ${latencyMs}ms` : ""}`
                           : availability === "connecting"
-                            ? "连接中…"
-                            : "已断开"}
+                            ? t.drawer.statusConnecting
+                            : t.drawer.statusDisconnected}
                     </span>
                   </div>
                 </div>
@@ -1168,7 +1168,10 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
                         setNotif((p) => ({ ...p, soundId: v }));
                         playMistoSound(v, true);
                       }}
-                      options={MISTO_SOUNDS.map((s) => ({ value: s.id, label: s.label }))}
+                      options={MISTO_SOUNDS.map((s) => ({
+                        value: s.id,
+                        label: t.drawer.soundLabel(s.id),
+                      }))}
                     />
                     <Button variant="soft" size="sm" onClick={() => playMistoSound(notif.soundId, true)}>
                       <Volume2 className="h-3.5 w-3.5" />
@@ -1180,27 +1183,29 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
 
               {/* 安全与账号 */}
               <div className="space-y-1.5">
-                <div className="px-2 text-[11.5px] font-medium text-[var(--e-muted)]">安全与账号</div>
+                <div className="px-2 text-[11.5px] font-medium text-[var(--e-muted)]">
+                  {t.drawer.accountSecurity}
+                </div>
                 <div className="divide-y divide-[var(--e-border)] overflow-hidden rounded-[16px] bg-[var(--e-surface)] shadow-[0_4px_18px_rgba(20,22,31,0.04)]">
                   <button
                     type="button"
                     onClick={() => setBlacklistOpen(true)}
                     className="flex w-full cursor-pointer items-center justify-between px-4 py-3 text-left transition hover:bg-[var(--e-hover)]"
                   >
-                    <span>黑名单管理</span>
+                    <span>{t.drawer.blacklist}</span>
                     <span className="inline-flex items-center gap-1 text-[12px] text-[var(--e-muted)]">
-                      {blockedUsers.length} 人
+                      {t.drawer.peopleCount(blockedUsers.length)}
                       <ChevronRight className="h-4 w-4" />
                     </span>
                   </button>
                   <button
                     type="button"
-                    onClick={() => onOpenReport("平台安全中心")}
+                    onClick={() => onOpenReport(t.drawer.report)}
                     className="flex w-full cursor-pointer items-center justify-between px-4 py-3 text-left transition hover:bg-[var(--e-hover)]"
                   >
                     <span className="inline-flex items-center gap-2">
                       <ShieldAlert className="h-4 w-4 text-[var(--e-amber)]" />
-                      反诈与内容举报
+                      {t.drawer.report}
                     </span>
                     <ChevronRight className="h-4 w-4 text-[var(--e-muted)]" />
                   </button>
@@ -1209,7 +1214,7 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
                     onClick={() => setLegalOpen(true)}
                     className="flex w-full cursor-pointer items-center justify-between px-4 py-3 text-left transition hover:bg-[var(--e-hover)]"
                   >
-                    <span>用户协议与隐私政策</span>
+                    <span>{t.drawer.legal}</span>
                     <ChevronRight className="h-4 w-4 text-[var(--e-muted)]" />
                   </button>
                   <button
@@ -1219,7 +1224,7 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
                   >
                     <span className="inline-flex items-center gap-2">
                       <Trash2 className="h-4 w-4" />
-                      申请注销账号
+                      {t.drawer.deactivate}
                     </span>
                     <ChevronRight className="h-4 w-4 opacity-60" />
                   </button>
@@ -1238,7 +1243,7 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
                   className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-[14px] bg-[var(--e-surface)] py-3 text-[13px] font-medium text-[var(--e-danger)] shadow-[0_4px_18px_rgba(20,22,31,0.04)] transition hover:bg-[var(--e-danger-soft)]"
                 >
                   <LogOut className="h-4 w-4" />
-                  退出登录
+                  {t.drawer.logout}
                 </button>
               )}
             </div>
