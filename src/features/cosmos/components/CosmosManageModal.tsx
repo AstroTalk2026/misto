@@ -109,11 +109,18 @@ export function CosmosManageModal({ open, initialTab = "general", onClose }: Cos
     if (!open || !client || !currentCosmos) return;
     let cancelled = false;
     void client.cmty
-      .privacySettings(currentCosmos.key)
+      .getSettingsList(currentCosmos.key)
       .then((res) => {
         if (cancelled) return;
-        setAllowAddFriend(res.allowAddFriend !== false);
-        setAllowPrivateChat(res.allowPrivateChat !== false);
+        const list = res.settings ?? [];
+        const addFriend = list.find((s) => s.settingKey === "allow_add_friend");
+        const privChat = list.find((s) => s.settingKey === "allow_private_chat");
+        if (addFriend) {
+          setAllowAddFriend(addFriend.settingValue.trim().toLowerCase() !== "false" && addFriend.settingValue.trim() !== "0");
+        }
+        if (privChat) {
+          setAllowPrivateChat(privChat.settingValue.trim().toLowerCase() !== "false" && privChat.settingValue.trim() !== "0");
+        }
       })
       .catch(() => {});
     return () => {
@@ -642,11 +649,10 @@ export function CosmosManageModal({ open, initialTab = "general", onClose }: Cos
                       setAllowAddFriend(next);
                       if (client) {
                         try {
-                          await client.cmty.updatePrivacySettings({
-                            communityId: currentCosmos.key,
-                            allowAddFriend: next,
-                          });
-                          setToast(next ? "已允许成员互加好友" : "已关闭成员互加好友");
+                          await client.cmty.updateSettingsList(currentCosmos.key, [
+                            { settingKey: "allow_add_friend", settingValue: String(next) },
+                          ]);
+                          setToast(next ? "已允许社群成员互加好友" : "已关闭社群成员互加好友");
                         } catch (err) {
                           setAllowAddFriend(!next);
                           setToast(err instanceof Error ? `设置失败：${err.message}` : "更新失败");
@@ -669,11 +675,10 @@ export function CosmosManageModal({ open, initialTab = "general", onClose }: Cos
                       setAllowPrivateChat(next);
                       if (client) {
                         try {
-                          await client.cmty.updatePrivacySettings({
-                            communityId: currentCosmos.key,
-                            allowPrivateChat: next,
-                          });
-                          setToast(next ? "已允许成员发起私聊" : "已关闭成员直接私聊");
+                          await client.cmty.updateSettingsList(currentCosmos.key, [
+                            { settingKey: "allow_private_chat", settingValue: String(next) },
+                          ]);
+                          setToast(next ? "已允许社群成员发起私聊" : "已关闭社群成员直接私聊");
                         } catch (err) {
                           setAllowPrivateChat(!next);
                           setToast(err instanceof Error ? `设置失败：${err.message}` : "更新失败");
