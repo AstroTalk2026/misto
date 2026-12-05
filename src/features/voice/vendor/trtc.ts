@@ -1,0 +1,95 @@
+import TRTC from "trtc-sdk-v5";
+import type { CallSurface, MediaOwner, VendorRoom, VoiceCredential, VoiceMediaEvents } from "./createVendorRoom";
+
+export async function joinTrtc(c: VoiceCredential, userId: string, events: VoiceMediaEvents,
+  owner: MediaOwner, call?: CallSurface): Promise<VendorRoom> {
+  const sdkAppId = Number(c.sdkAppId);
+  if (!Number.isSafeInteger(sdkAppId) || sdkAppId <= 0) throw new Error("Invalid RTC app ID");
+  const client = TRTC.create();
+  const captured = new Map<"audio" | "video", MediaStreamTrack>();
+  const status = { audio: 0, video: 0 };
+  const leave = async () => {
+    for (const track of captured.values()) track.stop();
+    captured.clear();
+    try { await client.exitRoom(); } finally { client.destroy(); }
+  };
+  owner.cleanup(leave);
+  client.on(TRTC.EVENT.AUTOPLAY_FAILED, ({ resume }) => events.playbackBlocked(resume));
+  client.on(TRTC.EVENT.REMOTE_USER_ENTER, events.participantsChanged);
+  client.on(TRTC.EVENT.REMOTE_USER_EXIT, event => {
+    events.participantsChanged();
+    if (call && event.userId === call.peerId) {
+      status.audio++; status.video++;
+      call.remoteTrack("audio", false);
+      call.remoteTrack("video", false);
+    }
+  });
+  if (call) {
+    client.on(TRTC.EVENT.KICKED_OUT, () => call.onError("connection"));
+    client.on(TRTC.EVENT.CONNECTION_STATE_CHANGED, event => {
+      if (!owner.closed() && event.state === "DISCONNECTED" && !event.isReconnecting) call.onError("connection");
+    });
+    client.on(TRTC.EVENT.REMOTE_AUDIO_AVAILABLE, async event => {
+      if (event.userId !== call.peerId || owner.closed()) return;
+      const revision = ++status.audio;
+      try {
+        await client.muteRemoteAudio(call.peerId, false);
+        if (!owner.closed() && revision === status.audio) call.remoteTrack("audio", true);
+      } catch { if (!owner.closed()) events.playbackFailed(); }
+    });
+    client.on(TRTC.EVENT.REMOTE_AUDIO_UNAVAILABLE, event => {
+      if (event.userId === call.peerId) { status.audio++; call.remoteTrack("audio", false); }
+    });
+    client.on(TRTC.EVENT.REMOTE_VIDEO_AVAILABLE, async event => {
+      if (owner.closed() || !call.video || !call.remoteView || event.userId !== call.peerId ||
+          event.streamType !== TRTC.TYPE.STREAM_TYPE_MAIN) return;
+      const revision = ++status.video;
+      try {
+        await client.startRemoteVideo({ ...event, view: call.remoteView });
+        if (!owner.closed() && revision === status.video) call.remoteTrack("video", true);
+      } catch { if (!owner.closed()) events.playbackFailed(); }
+    });
+    client.on(TRTC.EVENT.REMOTE_VIDEO_UNAVAILABLE, event => {
+      if (event.userId === call.peerId && event.streamType === TRTC.TYPE.STREAM_TYPE_MAIN) {
+        status.video++; call.remoteTrack("video", false);
+      }
+    });
+  }
+  const privateMapKey = call?.privateMapKey ?? c.privateMapKey;
+  // The signing service encodes decimal room IDs as uint32 in the permission ticket.
+  let room: { roomId: number } | { strRoomId: string } = { strRoomId: c.roomId };
+  if (privateMapKey && /^[+-]?\d+$/.test(c.roomId)) {
+    const numeric = BigInt(c.roomId);
+    if (numeric >= -(1n << 63n) && numeric < (1n << 63n)) {
+      if (numeric < 1n || numeric > 0xffffffffn) throw new Error("Invalid numeric RTC room");
+      room = { roomId: Number(numeric) };
+    }
+  }
+  await client.enterRoom({ sdkAppId, ...room, userId, userSig: c.userSig,
+    ...(privateMapKey && { privateMapKey }), autoReceiveAudio: !call });
+  const toggle = async (kind: "audio" | "video", on: boolean) => {
+    const previous = captured.get(kind);
+    if (owner.closed()) throw new Error("Room left");
+    if (!on) {
+      if (!previous) return;
+      await (kind === "audio" ? client.stopLocalAudio() : client.stopLocalVideo());
+      previous.stop();
+      captured.delete(kind);
+      return;
+    }
+    if (previous) return;
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: kind === "audio", video: kind === "video" });
+    const [track] = stream.getTracks();
+    if (owner.closed() || !track) {
+      stream.getTracks().forEach(t => t.stop());
+      throw new Error("Capture unavailable");
+    }
+    captured.set(kind, track);
+    track.onended = () => { if (!owner.closed()) call?.onError("capture"); };
+    try {
+      if (kind === "audio") await client.startLocalAudio({ option: { audioTrack: track } });
+      else await client.startLocalVideo({ view: call?.localView, option: { videoTrack: track } });
+    } catch (error) { captured.delete(kind); track.stop(); throw error; }
+  };
+  return { setPublishing: on => toggle("audio", on), setCamera: on => toggle("video", on), leave };
+}
