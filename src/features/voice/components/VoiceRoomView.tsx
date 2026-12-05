@@ -1,8 +1,9 @@
 "use client";
-/** 语音房视图：完整接入 @astro/sdk 信令 + rtcSig + TRTC/Agora/Zego 真实音频推拉流、多房切换与管理员控麦。 */
-import { useCallback, useEffect, useRef, useState } from "react";
-import { useAtom, useAtomValue, useSetAtom } from "jotai";
+/** 语音房视图：消费壳体级 VoiceRoomProvider 持久会话，切走页面不掉线，支持多房切换与管理员控麦。 */
+import { useCallback, useEffect, useState } from "react";
+import { useAtom, useAtomValue } from "jotai";
 import {
+  ArrowUpRight,
   Headphones,
   LogOut,
   Mic,
@@ -25,12 +26,14 @@ import {
   personaAtom,
   profileInfoAtom,
   rolesAtom,
-  toastAtom,
 } from "@/features/cosmos/model/mistoStore";
-import { getRoomCredential } from "../vendor/roomCredential";
-import { createVendorRoom, type VendorRoom } from "../vendor/createVendorRoom";
+import { useVoiceRoom } from "../model/VoiceRoomProvider";
 
-export function VoiceRoomView() {
+interface VoiceRoomViewProps {
+  onReturnToVoice?: (cosmosKey: string, channelId: string) => void;
+}
+
+export function VoiceRoomView({ onReturnToVoice }: VoiceRoomViewProps) {
   const { client, user } = useMistoSdk();
   const [activeChannelId, setActiveChannelId] = useAtom(activeChannelIdAtom);
   const channels = useAtomValue(channelsAtom);
@@ -40,200 +43,82 @@ export function VoiceRoomView() {
   const persona = useAtomValue(personaAtom);
   const roles = useAtomValue(rolesAtom);
   const profile = useAtomValue(profileInfoAtom);
-  const setToast = useSetAtom(toastAtom);
+
+  const {
+    joinedRoom,
+    joining,
+    publishing,
+    rtcProvider,
+    mediaNotice,
+    resumeAudioFn,
+    joinedOnlineUserIds,
+    joinedProfiles,
+    joinRoom,
+    leaveRoom,
+    toggleMicrophone,
+    muteParticipant,
+    resumeAudio,
+  } = useVoiceRoom();
 
   const voiceChannels = channels.filter((c) => c.channelType === "voice");
   const activeVoiceChannel =
-    voiceChannels.find((c) => c.id === activeChannelId) ?? voiceChannels[0] ?? null;
+    voiceChannels.find((c) => c.id === activeChannelId) ??
+    (joinedRoom ? voiceChannels.find((c) => c.id === joinedRoom.channelId) : undefined) ??
+    voiceChannels[0] ??
+    null;
   const targetChId = activeVoiceChannel?.id || activeChannelId;
   const currentCosmos = cosmosList.find((c) => c.key === activeKey) ?? cosmosList[0];
   const canMuteOthers =
     persona === "owner" || hasPermission(persona, "manage_channels", roles);
 
-  const [onlineUserIds, setOnlineUserIds] = useState<string[]>([]);
-  const [resolvedProfiles, setResolvedProfiles] = useState<
+  const isJoinedCurrent = Boolean(targetChId && joinedRoom?.channelId === targetChId);
+  const isJoinedElsewhere = Boolean(joinedRoom && joinedRoom.channelId !== targetChId);
+
+  // 浏览未加入的语音频道时单独拉取该频道在线名单
+  const [previewOnlineIds, setPreviewOnlineIds] = useState<string[]>([]);
+  const [previewProfiles, setPreviewProfiles] = useState<
     Record<string, { nickname: string; avatar?: string }>
   >({});
 
-  const [joinedChannelId, setJoinedChannelId] = useState<string | null>(null);
-  const [joining, setJoining] = useState(false);
-  const [publishing, setPublishing] = useState(false);
-  const [rtcProvider, setRtcProvider] = useState<string | null>(null);
-  const [mediaNotice, setMediaNotice] = useState<string | null>(null);
-  const [resumeAudioFn, setResumeAudioFn] = useState<(() => Promise<void>) | null>(null);
-
-  const vendorRoomRef = useRef<VendorRoom | null>(null);
-  const abortRef = useRef<AbortController | null>(null);
-  const joinedIdRef = useRef<string | null>(null);
-
-  const isJoinedCurrent = Boolean(targetChId && joinedChannelId === targetChId);
-
-  const refreshRoster = useCallback(
+  const fetchPreviewRoster = useCallback(
     async (channelId: string) => {
       if (!client || !channelId) {
-        setOnlineUserIds([]);
+        setPreviewOnlineIds([]);
         return;
       }
       try {
         const res = await client.cmch.getOnlineUsers(channelId);
         const ids = res.userIds ?? [];
-        setOnlineUserIds(ids);
+        setPreviewOnlineIds(ids);
         if (ids.length > 0) {
           const map = await resolveUserProfiles(client, ids);
-          setResolvedProfiles(Object.fromEntries(map.entries()));
+          setPreviewProfiles(Object.fromEntries(map.entries()));
         }
       } catch {
-        setOnlineUserIds([]);
+        setPreviewOnlineIds([]);
       }
     },
     [client],
   );
 
-  // 拉取当前语音频道在线名单，进房后每 8 秒刷新一次
   useEffect(() => {
-    if (!targetChId) {
-      setOnlineUserIds([]);
-      return;
-    }
-    void refreshRoster(targetChId);
-    if (!isJoinedCurrent) return;
-    const timer = window.setInterval(() => {
-      void refreshRoster(targetChId);
-    }, 8000);
-    return () => window.clearInterval(timer);
-  }, [targetChId, isJoinedCurrent, refreshRoster]);
+    if (!targetChId || isJoinedCurrent) return;
+    void fetchPreviewRoster(targetChId);
+  }, [targetChId, isJoinedCurrent, fetchPreviewRoster]);
 
-  // 监听管理员强制闭麦推送 voice:muteOthers
-  useEffect(() => {
-    if (!client || !user) return;
-    const handler = (evt: { channelId: string; userId: string; muted: boolean }) => {
-      if (evt.channelId !== joinedIdRef.current) return;
-      if (evt.userId === user.userId && evt.muted) {
-        setPublishing(false);
-        void vendorRoomRef.current?.setPublishing(false).catch(() => {});
-        setToast("管理员已将你的麦克风静音");
-      }
-    };
-    client.cmch.on("voice:muteOthers", handler);
-    return () => {
-      client.cmch.off("voice:muteOthers", handler);
-    };
-  }, [client, user, setToast]);
-
-  const leaveVoiceRoom = useCallback(async () => {
-    abortRef.current?.abort();
-    abortRef.current = null;
-
-    const room = vendorRoomRef.current;
-    vendorRoomRef.current = null;
-    if (room) {
-      await room.leave().catch(() => {});
-    }
-
-    const prevCh = joinedIdRef.current;
-    joinedIdRef.current = null;
-    setJoinedChannelId(null);
-    setPublishing(false);
-    setRtcProvider(null);
-    setMediaNotice(null);
-    setResumeAudioFn(null);
-
-    if (client && prevCh) {
-      await client.cmch.leaveChannel(prevCh).catch(() => {});
-      void refreshRoster(prevCh);
-    }
-  }, [client, refreshRoster]);
-
-  // 组件卸载时自动释放麦克风与房间连接
-  useEffect(() => {
-    return () => {
-      abortRef.current?.abort();
-      const room = vendorRoomRef.current;
-      vendorRoomRef.current = null;
-      if (room) void room.leave().catch(() => {});
-      const prevCh = joinedIdRef.current;
-      joinedIdRef.current = null;
-      if (client && prevCh) void client.cmch.leaveChannel(prevCh).catch(() => {});
-    };
-  }, [client]);
-
-  const joinVoiceRoom = async (channelId: string) => {
-    if (!client || !user || !channelId || joining) return;
-    if (joinedIdRef.current && joinedIdRef.current !== channelId) {
-      await leaveVoiceRoom();
-    }
-    setJoining(true);
-    setMediaNotice(null);
-    setResumeAudioFn(null);
-
-    const abort = new AbortController();
-    abortRef.current = abort;
-
-    try {
-      await client.cmch.enterChannel(channelId);
-      joinedIdRef.current = channelId;
-      setJoinedChannelId(channelId);
-      void refreshRoster(channelId);
-
-      // 尝试拉取真实 RTC 媒体凭证并接入 TRTC/Agora/Zego 音频流
-      try {
-        const credential = await getRoomCredential(client.rtc, channelId, false, abort.signal);
-        const mediaRoom = await createVendorRoom(
-          credential,
-          user.userId,
-          {
-            playbackBlocked: (resume) => setResumeAudioFn(() => resume),
-            playbackFailed: () => setToast("远端音频播放受阻，请检查浏览器音频权限"),
-            participantsChanged: () => void refreshRoster(channelId),
-          },
-          abort.signal,
-        );
-        vendorRoomRef.current = mediaRoom;
-        setRtcProvider(credential.channelType.toUpperCase());
-        setToast(`已进入语音房（${credential.channelType.toUpperCase()} 实时音频已连接）`);
-      } catch (rtcErr) {
-        const msg = rtcErr instanceof Error ? rtcErr.message : String(rtcErr);
-        if (msg.includes("rtc_config") || msg.includes("current_channel") || msg.includes("9009010")) {
-          setMediaNotice(
-            "语音房信令已连接；当前应用后台尚未配置 rtc_config.current_channel（TRTC / Agora / Zego），后台配齐后即可实时出声连麦。",
-          );
-        } else {
-          setMediaNotice(`信令已进入房间，但音频流未就绪：${msg}`);
-        }
-      }
-    } catch (err) {
-      setToast(err instanceof Error ? `进入语音房失败：${err.message}` : "进入语音房失败");
-    } finally {
-      setJoining(false);
-    }
+  const handleJoinTarget = (channelId: string) => {
+    const ch = voiceChannels.find((c) => c.id === channelId);
+    void joinRoom({
+      channelId,
+      channelName: ch?.name ?? currentCosmos?.voiceTitle ?? "主题语音交流房",
+      cosmosKey: activeKey,
+      cosmosName: currentCosmos?.name ?? "当前社群",
+      description: ch?.description,
+    });
   };
 
-  const toggleMicrophone = async () => {
-    if (!client || !targetChId || !isJoinedCurrent) return;
-    const next = !publishing;
-    try {
-      if (next) {
-        await client.cmch.speak(targetChId);
-      }
-      if (vendorRoomRef.current) {
-        await vendorRoomRef.current.setPublishing(next);
-      }
-      setPublishing(next);
-      setToast(next ? "已开启麦克风发言" : "已静音麦克风");
-    } catch (err) {
-      setToast(err instanceof Error ? `麦克风切换失败：${err.message}` : "麦克风切换失败");
-    }
-  };
-
-  const handleMuteParticipant = async (targetUserId: string, targetName: string) => {
-    if (!client || !targetChId || !canMuteOthers) return;
-    try {
-      await client.cmch.muteOthers(targetChId, targetUserId, true);
-      setToast(`已将 ${targetName} 静音`);
-    } catch (err) {
-      setToast(err instanceof Error ? `静音操作失败：${err.message}` : "静音操作失败");
-    }
-  };
+  const onlineUserIds = isJoinedCurrent ? joinedOnlineUserIds : previewOnlineIds;
+  const resolvedProfiles = isJoinedCurrent ? joinedProfiles : previewProfiles;
 
   const participants = onlineUserIds
     .filter((id) => id !== user?.userId)
@@ -271,21 +156,46 @@ export function VoiceRoomView() {
 
   return (
     <section className="mx-auto w-full max-w-[1080px] space-y-4 px-5 py-7">
+      {/* 若用户正在其他语音房通话中，顶部提示并支持一键跳回 */}
+      {isJoinedElsewhere && joinedRoom && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-[14px] border border-[var(--e-success)]/25 bg-[var(--e-success-soft)] px-4 py-2.5 text-[12.5px]">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="h-2 w-2 shrink-0 rounded-full bg-[var(--e-online)]" />
+            <span className="truncate font-medium text-[var(--e-ink)]">
+              你当前正在「{joinedRoom.cosmosName} · {joinedRoom.channelName}」语音房中
+            </span>
+          </div>
+          <div className="flex shrink-0 items-center gap-2">
+            {onReturnToVoice && (
+              <Button
+                variant="glass"
+                size="sm"
+                onClick={() => onReturnToVoice(joinedRoom.cosmosKey, joinedRoom.channelId)}
+              >
+                <ArrowUpRight className="h-3.5 w-3.5" />
+                <span>回到该房间</span>
+              </Button>
+            )}
+            <Button variant="danger" size="sm" onClick={() => void leaveRoom()}>
+              <LogOut className="h-3.5 w-3.5" />
+              <span>退出</span>
+            </Button>
+          </div>
+        </div>
+      )}
+
       {/* 多语音频道快速切换条 */}
       {voiceChannels.length > 1 && (
         <div className="flex flex-wrap items-center gap-2">
           {voiceChannels.map((vc) => {
             const active = vc.id === targetChId;
-            const liveHere = vc.id === joinedChannelId;
+            const liveHere = vc.id === joinedRoom?.channelId;
             return (
               <button
                 key={vc.id}
                 type="button"
                 onClick={() => {
                   setActiveChannelId(vc.id);
-                  if (joinedChannelId && joinedChannelId !== vc.id) {
-                    void joinVoiceRoom(vc.id);
-                  }
                 }}
                 className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-[12.5px] font-medium transition ${
                   active
@@ -312,9 +222,14 @@ export function VoiceRoomView() {
                 <Radio className="h-3.5 w-3.5" />
                 {isJoinedCurrent ? "已连接语音房" : "语音交流房"} · {speakers.length} 人在房
               </span>
-              {rtcProvider && (
+              {isJoinedCurrent && rtcProvider && (
                 <span className="rounded-full bg-[var(--e-active)] px-2 py-0.5 text-[11px] font-medium text-[var(--e-accent)]">
                   {rtcProvider} 实时音频
+                </span>
+              )}
+              {isJoinedCurrent && (
+                <span className="text-[11px] text-[var(--e-muted)]">
+                  切换其他页面时会自动收起为左下角悬浮窗，不会断开通话
                 </span>
               )}
             </div>
@@ -334,10 +249,12 @@ export function VoiceRoomView() {
                 variant="primary"
                 size="md"
                 disabled={joining || !targetChId}
-                onClick={() => targetChId && void joinVoiceRoom(targetChId)}
+                onClick={() => targetChId && handleJoinTarget(targetChId)}
               >
                 <Headphones className="h-4 w-4" />
-                <span>{joining ? "正在进入…" : "进入语音房"}</span>
+                <span>
+                  {joining ? "正在进入…" : isJoinedElsewhere ? "切换到此语音房" : "进入语音房"}
+                </span>
               </Button>
             ) : (
               <>
@@ -349,7 +266,7 @@ export function VoiceRoomView() {
                   {publishing ? <Mic className="h-4 w-4" /> : <MicOff className="h-4 w-4" />}
                   <span>{publishing ? "麦克风：发言中" : "开麦发言"}</span>
                 </Button>
-                <Button variant="danger" size="md" onClick={() => void leaveVoiceRoom()}>
+                <Button variant="danger" size="md" onClick={() => void leaveRoom()}>
                   <LogOut className="h-4 w-4" />
                   <span>退出房间</span>
                 </Button>
@@ -358,24 +275,17 @@ export function VoiceRoomView() {
           </div>
         </div>
 
-        {resumeAudioFn && (
+        {isJoinedCurrent && resumeAudioFn && (
           <div className="mt-4 flex items-center justify-between gap-3 rounded-[12px] border border-[var(--e-accent)]/30 bg-[var(--e-active)] px-4 py-2.5 text-[12.5px]">
             <span className="text-[var(--e-ink)]">浏览器拦截了自动播放，点击恢复远端语音声音。</span>
-            <Button
-              variant="primary"
-              size="sm"
-              onClick={async () => {
-                await resumeAudioFn().catch(() => {});
-                setResumeAudioFn(null);
-              }}
-            >
+            <Button variant="primary" size="sm" onClick={() => void resumeAudio()}>
               <Volume2 className="h-3.5 w-3.5" />
               恢复声音
             </Button>
           </div>
         )}
 
-        {mediaNotice && (
+        {isJoinedCurrent && mediaNotice && (
           <div className="mt-4 rounded-[12px] border border-[rgba(217,119,6,0.22)] bg-[rgba(217,119,6,0.08)] px-4 py-2.5 text-[12.5px] leading-relaxed text-[var(--e-ink2)]">
             {mediaNotice}
           </div>
@@ -412,7 +322,7 @@ export function VoiceRoomView() {
                 {canMuteOthers && !s.isMe && isJoinedCurrent && (
                   <button
                     type="button"
-                    onClick={() => void handleMuteParticipant(s.id, s.name)}
+                    onClick={() => void muteParticipant(s.id, s.name)}
                     title={`将 ${s.name} 静音`}
                     className="mt-2.5 inline-flex cursor-pointer items-center gap-1 rounded-[7px] border border-[var(--e-border)] bg-[var(--e-surface-soft)] px-2 py-0.5 text-[11px] text-[var(--e-text-2)] transition hover:border-[var(--e-danger)] hover:text-[var(--e-danger)]"
                   >

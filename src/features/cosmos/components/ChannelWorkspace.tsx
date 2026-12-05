@@ -44,6 +44,7 @@ import { MistoAvatar } from "@/shared/ui/MistoAvatar";
 import { useMistoSdk } from "@/adapters/sdk/MistoSdkProvider";
 import { bridgeTranslate } from "@/adapters/sdk/mistoBridge";
 import { pickAvatarColor } from "@/adapters/sdk/mistoSdkSync";
+import { useVoiceRoom } from "@/features/voice/model/VoiceRoomProvider";
 
 export function ChannelWorkspace({
   onOpenReport,
@@ -53,6 +54,7 @@ export function ChannelWorkspace({
   onOpenAi: (prefill?: string) => void;
 }) {
   const { client, user } = useMistoSdk();
+  const { joinedRoom } = useVoiceRoom();
   const [groups] = useAtom(channelGroupsAtom);
   const [channels] = useAtom(channelsAtom);
   const [activeId, setActiveId] = useAtom(activeChannelIdAtom);
@@ -365,6 +367,12 @@ export function ChannelWorkspace({
                             )}
                           </span>
                           <span className="flex-1 truncate">{ch.name}</span>
+                          {ch.channelType === "voice" && joinedRoom?.channelId === ch.id && (
+                            <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[var(--e-success-soft)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--e-success)]">
+                              <span className="h-1.5 w-1.5 rounded-full bg-[var(--e-online)]" />
+                              通话中
+                            </span>
+                          )}
                           {ch.speakMode === "admin_only" && (
                             <span className="text-[10px] text-[var(--e-muted)]">公告</span>
                           )}

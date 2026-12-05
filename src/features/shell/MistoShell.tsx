@@ -27,8 +27,10 @@ import { useMistoSdkSync } from "@/adapters/sdk/mistoSdkSync";
 import { hasPermission } from "@/features/cosmos/permissions";
 import {
   activeCallAtom,
+  activeChannelIdAtom,
   activeCosmosKeyAtom,
   blockedUsersAtom,
+  channelsAtom,
   coldStartModeAtom,
   dmPeersAtom,
   joinRequestsAtom,
@@ -44,6 +46,8 @@ import { ChannelWorkspace } from "@/features/cosmos/components/ChannelWorkspace"
 import { CosmosManageModal, type ManageTab } from "@/features/cosmos/components/CosmosManageModal";
 import { ForumWorkspace } from "@/features/forum/components/ForumWorkspace";
 import { VoiceRoomView } from "@/features/voice/components/VoiceRoomView";
+import { FloatingVoiceDock } from "@/features/voice/components/FloatingVoiceDock";
+import { VoiceRoomProvider, useVoiceRoom } from "@/features/voice/model/VoiceRoomProvider";
 import { ColdStartSpace } from "@/features/ai/components/ColdStartSpace";
 import { FloatingAiOrb } from "@/features/ai/components/FloatingAiOrb";
 import { ReportDialog } from "@/features/safety/ReportDialog";
@@ -56,17 +60,28 @@ const NAV_LABELS = {
 } as const;
 
 export function MistoShell() {
+  return (
+    <VoiceRoomProvider>
+      <MistoShellInner />
+    </VoiceRoomProvider>
+  );
+}
+
+function MistoShellInner() {
   useMistoSdkSync();
   const router = useRouter();
   const { client, user, restoring } = useMistoSdk();
+  const { joinedRoom } = useVoiceRoom();
   const [spaceTab, setSpaceTab] = useAtom(activeSpaceTabAtom);
   const locale = useAtomValue(localeAtom);
   const setDrawer = useSetAtom(drawerAtom);
 
   const persona = useAtomValue(personaAtom);
   const roles = useAtomValue(rolesAtom);
+  const channels = useAtomValue(channelsAtom);
   const [coldStart, setColdStart] = useAtom(coldStartModeAtom);
-  const setActiveCosmosKey = useSetAtom(activeCosmosKeyAtom);
+  const [activeCosmosKey, setActiveCosmosKey] = useAtom(activeCosmosKeyAtom);
+  const [activeChannelId, setActiveChannelId] = useAtom(activeChannelIdAtom);
   const peers = useAtomValue(dmPeersAtom);
   const joinRequests = useAtomValue(joinRequestsAtom);
   const profile = useAtomValue(profileInfoAtom);
@@ -116,6 +131,24 @@ export function MistoShell() {
     setManageTab(tab);
     setManageOpen(true);
   }
+
+  function returnToVoiceRoom(cosmosKey: string, channelId: string) {
+    if (cosmosKey) setActiveCosmosKey(cosmosKey);
+    if (channelId) setActiveChannelId(channelId);
+    setColdStart(false);
+    setHubOpen(false);
+    setSpaceTab("voice");
+  }
+
+  const isViewingJoinedVoiceRoom = Boolean(
+    joinedRoom &&
+      !hubOpen &&
+      !coldStart &&
+      spaceTab === "voice" &&
+      activeCosmosKey === joinedRoom.cosmosKey &&
+      (activeChannelId === joinedRoom.channelId ||
+        !channels.some((c) => c.channelType === "voice" && c.id === activeChannelId)),
+  );
 
   async function handleReportSubmit(reason: string, alsoBlock: boolean) {
     const target = reportTarget ?? "目标内容";
@@ -196,13 +229,22 @@ export function MistoShell() {
                     setHubOpen(false);
                     setSpaceTab(t.key);
                   }}
-                  className={`h-8 cursor-pointer whitespace-nowrap rounded-full px-3 text-xs transition sm:px-3.5 ${
+                  className={`inline-flex h-8 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full px-3 text-xs transition sm:px-3.5 ${
                     active
                       ? "bg-[var(--e-surface)] font-semibold text-[var(--e-ink)] shadow-[0_1px_4px_rgba(0,0,0,0.06)]"
                       : "text-[var(--e-muted)] hover:text-[var(--e-ink)]"
                   }`}
                 >
-                  {t.label}
+                  <span>{t.label}</span>
+                  {t.key === "voice" && joinedRoom && (
+                    <span
+                      className="relative flex h-2 w-2"
+                      title={`正在语音房：${joinedRoom.channelName}`}
+                    >
+                      <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[var(--e-online)] opacity-75" />
+                      <span className="relative inline-flex h-2 w-2 rounded-full bg-[var(--e-online)]" />
+                    </span>
+                  )}
                 </button>
               );
             })}
@@ -374,9 +416,14 @@ export function MistoShell() {
             onReportPost={(title) => setReportTarget(`干货帖：${title}`)}
           />
         ) : (
-          <VoiceRoomView />
+          <VoiceRoomView onReturnToVoice={returnToVoiceRoom} />
         )}
       </main>
+
+      <FloatingVoiceDock
+        visible={Boolean(joinedRoom && !isViewingJoinedVoiceRoom)}
+        onReturnToVoice={returnToVoiceRoom}
+      />
 
       <FloatingAiOrb />
 

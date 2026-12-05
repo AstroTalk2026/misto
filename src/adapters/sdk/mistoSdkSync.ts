@@ -622,7 +622,9 @@ export function useMistoSdkSync() {
         setChannels(mappedChannels);
         const firstText = mappedChannels.find((c) => c.channelType !== "voice") ?? mappedChannels[0];
         const firstChId = firstText?.id ?? "";
-        setActiveChannelId(firstChId);
+        setActiveChannelId((prev) =>
+          mappedChannels.some((c) => c.id === prev) ? prev : firstChId,
+        );
 
         if (membersRes.status === "fulfilled") {
           const rawMembers = membersRes.value.members ?? [];
