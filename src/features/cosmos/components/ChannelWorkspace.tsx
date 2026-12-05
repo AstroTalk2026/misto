@@ -101,6 +101,7 @@ export function ChannelWorkspace({
   const [replyTarget, setReplyTarget] = useState<string | null>(null);
   const [rightRail, setRightRail] = useState<"members" | "posts" | null>("members");
   const [dismissedPostStrip, setDismissedPostStrip] = useState<Record<string, boolean>>({});
+  const [safetyBannerVisible, setSafetyBannerVisible] = useState(true);
   const [uploadingImg, setUploadingImg] = useState(false);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const imageInputRef = useRef<HTMLInputElement | null>(null);
@@ -658,6 +659,24 @@ export function ChannelWorkspace({
           );
         })()}
 
+        {/* 固定在消息流上方的安全提示条（可随时关闭，无需上翻历史消息） */}
+        {safetyBannerVisible && (
+          <div className="shrink-0 flex items-center justify-between gap-2 px-5 py-2 border-b border-[rgba(217,119,6,0.16)] bg-[rgba(217,119,6,0.07)] text-[11.5px] text-[var(--e-ink2)]">
+            <div className="flex min-w-0 items-center gap-1.5">
+              <strong className="shrink-0 text-[var(--e-amber)]">{t.channel.safetyLabel}</strong>
+              <span className="truncate">{t.channel.safetyText}</span>
+            </div>
+            <button
+              type="button"
+              aria-label="关闭安全提示"
+              onClick={() => setSafetyBannerVisible(false)}
+              className="shrink-0 cursor-pointer rounded p-0.5 text-[var(--e-muted)] transition hover:bg-[rgba(217,119,6,0.12)] hover:text-[var(--e-ink)]"
+            >
+              <X size={13} />
+            </button>
+          </div>
+        )}
+
         {/* 消息流 */}
         <div
           ref={msgListRef}
@@ -668,12 +687,6 @@ export function ChannelWorkspace({
           }}
           className="flex-1 overflow-y-auto px-5 py-4 space-y-4"
         >
-          <div className="flex justify-center">
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-[11px] bg-[rgba(217,119,6,0.07)] border border-[rgba(217,119,6,0.14)] text-[var(--e-ink2)]">
-              <strong className="text-[var(--e-amber)]">{t.channel.safetyLabel}</strong>
-              <span>{t.channel.safetyText}</span>
-            </span>
-          </div>
 
           {messages.length > 0 && (
             <div className="flex justify-center">

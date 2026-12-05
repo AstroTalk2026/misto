@@ -713,20 +713,20 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
           {/* 1 对 1 私聊对话流 */}
           {drawer === "messages" && activePeer && (
             <div className="flex flex-1 flex-col overflow-hidden bg-[var(--e-bg)]">
+              {antiFraudVisible && (
+                <div className="shrink-0 flex items-center justify-between gap-2 border-b border-[rgba(217,119,6,0.18)] bg-[rgba(217,119,6,0.07)] px-4 py-2 text-[11.5px] text-[var(--e-ink2)]">
+                  <span>安全提示：请勿向对方转账、汇款或泄露验证码。</span>
+                  <button
+                    type="button"
+                    onClick={() => setAntiFraudVisible(false)}
+                    aria-label="关闭提醒"
+                    className="shrink-0 cursor-pointer rounded p-0.5 text-[var(--e-muted)] transition hover:bg-[rgba(217,119,6,0.12)] hover:text-[var(--e-ink)]"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              )}
               <div ref={dmScrollRef} className="flex-1 space-y-4 overflow-y-auto px-4 py-4">
-                {antiFraudVisible && (
-                  <div className="flex items-center justify-between gap-2 rounded-[11px] border border-[rgba(217,119,6,0.18)] bg-[rgba(217,119,6,0.07)] px-3 py-2 text-[11.5px] text-[var(--e-ink2)]">
-                    <span>安全提示：请勿向对方转账、汇款或泄露验证码。</span>
-                    <button
-                      type="button"
-                      onClick={() => setAntiFraudVisible(false)}
-                      aria-label="关闭提醒"
-                      className="shrink-0 cursor-pointer text-[var(--e-muted)] hover:text-[var(--e-ink)]"
-                    >
-                      <X className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                )}
 
                 {activePeer.msgs.length > 0 && dmHasMore[activePeer.id] && (
                   <div className="flex justify-center">
