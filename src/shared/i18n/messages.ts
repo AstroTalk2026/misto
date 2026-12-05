@@ -178,7 +178,11 @@ export function useMistoT() {
         dndMode: t("settings_dnd_mode"),
         previewSound: t("settings_preview_sound"),
         soundLabel: (id: string) =>
-          id === "dew" ? t("sound_dew") : id === "star" ? t("sound_star") : t("sound_wood"),
+          id === "dewdrop"
+            ? t("sound_dew")
+            : id === "starlight"
+              ? t("sound_star")
+              : t("sound_wood"),
         accountSecurity: t("settings_security_section"),
         blacklist: t("settings_blacklist"),
         peopleCount: (count: number) => t("settings_people_count", { count }),
