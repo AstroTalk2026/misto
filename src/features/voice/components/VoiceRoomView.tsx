@@ -292,8 +292,8 @@ export function VoiceRoomView({ onReturnToVoice }: VoiceRoomViewProps) {
           </div>
         )}
 
-        {isJoinedCurrent && mediaNotice && (
-          <div className="mt-4 rounded-[12px] border border-[rgba(217,119,6,0.22)] bg-[rgba(217,119,6,0.08)] px-4 py-2.5 text-[12.5px] leading-relaxed text-[var(--e-ink2)]">
+        {mediaNotice && (
+          <div className="mt-4 rounded-[12px] border border-[rgba(239,68,68,0.28)] bg-[var(--e-danger-soft)] px-4 py-2.5 text-[12.5px] leading-relaxed text-[var(--e-danger)]">
             {mediaNotice}
           </div>
         )}

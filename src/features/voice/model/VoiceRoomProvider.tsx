@@ -44,6 +44,38 @@ interface VoiceRoomContextValue {
 
 const VoiceRoomContext = createContext<VoiceRoomContextValue | null>(null);
 
+function withTimeout<T>(promise: Promise<T>, ms: number, timeoutMessage: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = window.setTimeout(() => {
+      reject(new Error(timeoutMessage));
+    }, ms);
+    promise.then(
+      (val) => {
+        window.clearTimeout(timer);
+        resolve(val);
+      },
+      (err) => {
+        window.clearTimeout(timer);
+        reject(err);
+      },
+    );
+  });
+}
+
+function formatVoiceUnavailableReason(err: unknown): string {
+  const msg = err instanceof Error ? err.message : String(err);
+  if (
+    msg.includes("rtc_config") ||
+    msg.includes("current_channel") ||
+    msg.includes("9009010") ||
+    msg.includes("Invalid room credential") ||
+    msg.includes("Unsupported RTC provider")
+  ) {
+    return "语音房暂不可用：服务端尚未配置音视频通道（RTC），完成后台配置后即可实时连麦。";
+  }
+  return `语音房暂不可用：${msg}`;
+}
+
 export function VoiceRoomProvider({ children }: { children: ReactNode }) {
   const { client, user } = useMistoSdk();
   const setToast = useSetAtom(toastAtom);
@@ -187,24 +219,17 @@ export function VoiceRoomProvider({ children }: { children: ReactNode }) {
       abortRef.current = abort;
 
       try {
-        await c.cmch.enterChannel(target.channelId);
-        if (abort.signal.aborted || joinEpochRef.current !== epoch) {
-          void c.cmch.leaveChannel(target.channelId).catch(() => {});
-          return;
-        }
-        joinedRoomRef.current = target;
-        setJoinedRoom(target);
-        void fetchRoster(target.channelId);
+        // 1. 先校验服务端 RTC 凭证（带超时），未配置或不可用时直接拦住，绝不假装已进房
+        const credential = await withTimeout(
+          getRoomCredential(c.rtc, target.channelId, false, abort.signal),
+          8000,
+          "获取音视频凭证超时，服务端可能未开启 RTC 服务",
+        );
+        if (abort.signal.aborted || joinEpochRef.current !== epoch) return;
 
-        try {
-          const credential = await getRoomCredential(
-            c.rtc,
-            target.channelId,
-            false,
-            abort.signal,
-          );
-          if (abort.signal.aborted || joinEpochRef.current !== epoch) return;
-          const mediaRoom = await createVendorRoom(
+        // 2. 建立真实 RTC 音频连接（带超时）
+        const mediaRoom = await withTimeout(
+          createVendorRoom(
             credential,
             user.userId,
             {
@@ -213,32 +238,39 @@ export function VoiceRoomProvider({ children }: { children: ReactNode }) {
               participantsChanged: () => void fetchRoster(target.channelId),
             },
             abort.signal,
-          );
-          if (abort.signal.aborted || joinEpochRef.current !== epoch) {
-            void mediaRoom.leave().catch(() => {});
-            return;
-          }
-          vendorRoomRef.current = mediaRoom;
-          setRtcProvider(credential.channelType.toUpperCase());
-          setToast(`已进入语音房（${credential.channelType.toUpperCase()} 实时音频已连接）`);
-        } catch (rtcErr) {
-          if (abort.signal.aborted || joinEpochRef.current !== epoch) return;
-          const msg = rtcErr instanceof Error ? rtcErr.message : String(rtcErr);
-          if (
-            msg.includes("rtc_config") ||
-            msg.includes("current_channel") ||
-            msg.includes("9009010")
-          ) {
-            setMediaNotice(
-              "语音房信令已连接；当前应用后台尚未配置 rtc_config.current_channel（TRTC / Agora / Zego），后台配齐后即可实时出声连麦。",
-            );
-          } else {
-            setMediaNotice(`信令已进入房间，但音频流未就绪：${msg}`);
-          }
+          ),
+          12000,
+          "音视频媒体连接超时，请检查网络或服务端 RTC 配置",
+        );
+        if (abort.signal.aborted || joinEpochRef.current !== epoch) {
+          void mediaRoom.leave().catch(() => {});
+          return;
         }
+
+        // 3. 媒体连接就绪后再进入 IM 语音频道信令，失败则回滚媒体连接
+        try {
+          await c.cmch.enterChannel(target.channelId);
+        } catch (enterErr) {
+          void mediaRoom.leave().catch(() => {});
+          throw enterErr;
+        }
+        if (abort.signal.aborted || joinEpochRef.current !== epoch) {
+          void mediaRoom.leave().catch(() => {});
+          void c.cmch.leaveChannel(target.channelId).catch(() => {});
+          return;
+        }
+
+        vendorRoomRef.current = mediaRoom;
+        joinedRoomRef.current = target;
+        setJoinedRoom(target);
+        setRtcProvider(credential.channelType.toUpperCase());
+        void fetchRoster(target.channelId);
+        setToast(`已进入语音房（${credential.channelType.toUpperCase()} 实时音频已连接）`);
       } catch (err) {
         if (abort.signal.aborted || joinEpochRef.current !== epoch) return;
-        setToast(err instanceof Error ? `进入语音房失败：${err.message}` : "进入语音房失败");
+        const reason = formatVoiceUnavailableReason(err);
+        setMediaNotice(reason);
+        setToast("语音房暂不可用");
       } finally {
         if (joinEpochRef.current === epoch) {
           setJoining(false);
