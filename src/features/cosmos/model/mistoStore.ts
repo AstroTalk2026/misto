@@ -37,6 +37,7 @@ export interface ChannelMessage {
   id: string;
   serverMsgId?: string;
   seq?: number;
+  sentAtMs?: number;
   authorId?: string;
   author: string;
   avatar: string;
@@ -102,6 +103,7 @@ export interface DmMessage {
   id: string;
   serverMsgId?: string;
   seq?: number;
+  sentAtMs?: number;
   from: "me" | "peer";
   text: string;
   trans?: string | null;

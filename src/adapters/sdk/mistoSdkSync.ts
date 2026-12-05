@@ -63,6 +63,27 @@ export function formatShortTime(tsMs?: number): string {
   return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 }
 
+export function getDateKey(tsMs?: number): string {
+  const d = tsMs ? new Date(tsMs) : new Date();
+  if (Number.isNaN(d.getTime())) return "";
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+export function formatDateDivider(tsMs?: number): string {
+  const d = tsMs ? new Date(tsMs) : new Date();
+  if (Number.isNaN(d.getTime())) return "今天";
+  const now = new Date();
+  const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const targetStart = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const diffDays = Math.round((todayStart - targetStart) / 86_400_000);
+  if (diffDays === 0) return "今天";
+  if (diffDays === 1) return "昨天";
+  if (d.getFullYear() === now.getFullYear()) {
+    return `${d.getMonth() + 1}月${d.getDate()}日`;
+  }
+  return `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日`;
+}
+
 export function extractPayloadText(payload?: Record<string, unknown>, fallback = ""): string {
   if (!payload) return fallback;
   const content = payload.content ?? payload.text ?? payload.preview;
@@ -317,6 +338,7 @@ export async function syncChannelHistory(
         id: m.serverMsgId || m.clientMsgId || `cm_${m.conversationSeq}`,
         serverMsgId: m.serverMsgId,
         seq: m.conversationSeq,
+        sentAtMs: m.sendTime || undefined,
         authorId: m.from,
         author: authorName,
         avatar: Array.from(authorName.trim())[0] || "M",
@@ -940,6 +962,7 @@ export function useMistoSdkSync() {
             {
               id,
               serverMsgId: msg.serverMsgId,
+              sentAtMs: msg.sendTime || Date.now(),
               authorId: msg.from,
               author,
               avatar: Array.from(author.trim())[0] || "M",
@@ -957,6 +980,7 @@ export function useMistoSdkSync() {
           const nextMsg = {
             id: msg.serverMsgId || `dm_${Date.now()}`,
             serverMsgId: msg.serverMsgId,
+            sentAtMs: msg.sendTime || Date.now(),
             from: "peer" as const,
             text,
             time,

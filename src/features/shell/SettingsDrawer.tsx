@@ -1,6 +1,6 @@
 "use client";
 /** 右侧全功能滑出抽屉：1v1 私聊（仅私聊支持加宽）、联系人（仅好友）、通知（按角色权限隔离）与设置。 */
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
@@ -47,7 +47,12 @@ import {
   bridgeUpdateNickname,
   createRequestId,
 } from "@/adapters/sdk/mistoBridge";
-import { extractPayloadText, formatShortTime } from "@/adapters/sdk/mistoSdkSync";
+import {
+  extractPayloadText,
+  formatDateDivider,
+  formatShortTime,
+  getDateKey,
+} from "@/adapters/sdk/mistoSdkSync";
 import { hasPermission } from "@/features/cosmos/permissions";
 import {
   activeCallAtom,
@@ -189,6 +194,7 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
         id: m.serverMsgId || m.messageId,
         serverMsgId: m.serverMsgId,
         seq: m.conversationSeq,
+        sentAtMs: m.sentTimeMs || undefined,
         from: (m.senderUserId === user.userId ? "me" : "peer") as "me" | "peer",
         text: m.recalled ? "消息已撤回" : extractPayloadText(m.payload, m.preview),
         time: formatShortTime(m.sentTimeMs),
@@ -225,6 +231,7 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
         id: m.serverMsgId || m.messageId,
         serverMsgId: m.serverMsgId,
         seq: m.conversationSeq,
+        sentAtMs: m.sentTimeMs || undefined,
         from: (m.senderUserId === user.userId ? "me" : "peer") as "me" | "peer",
         text: m.recalled ? "消息已撤回" : extractPayloadText(m.payload, m.preview),
         time: formatShortTime(m.sentTimeMs),
@@ -708,13 +715,27 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
                     还没有聊天记录，发一句问候吧
                   </div>
                 ) : (
-                  activePeer.msgs.map((m) => {
+                  activePeer.msgs.map((m, idx) => {
                     const isMe = m.from === "me";
+                    const prevMsg = idx > 0 ? activePeer.msgs[idx - 1] : null;
+                    const curDateKey = getDateKey(m.sentAtMs);
+                    const showDateDivider =
+                      Boolean(curDateKey) &&
+                      (!prevMsg || getDateKey(prevMsg.sentAtMs) !== curDateKey);
                     return (
-                      <div
-                        key={m.id}
-                        className={`group flex items-end gap-2.5 ${isMe ? "flex-row-reverse" : "flex-row"}`}
-                      >
+                      <Fragment key={m.id}>
+                        {showDateDivider && (
+                          <div className="flex items-center gap-2.5 py-0.5">
+                            <span className="h-px flex-1 bg-[var(--e-border)]" />
+                            <span className="shrink-0 rounded-full bg-[var(--e-subtle)] px-2.5 py-0.5 text-[10.5px] font-medium text-[var(--e-muted)]">
+                              {formatDateDivider(m.sentAtMs)}
+                            </span>
+                            <span className="h-px flex-1 bg-[var(--e-border)]" />
+                          </div>
+                        )}
+                        <div
+                          className={`group flex items-end gap-2.5 ${isMe ? "flex-row-reverse" : "flex-row"}`}
+                        >
                         {!isMe && (
                           <span
                             className="mb-5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[12px] font-semibold text-white shadow-sm"
@@ -801,6 +822,7 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
                           </div>
                         </div>
                       </div>
+                      </Fragment>
                     );
                   })
                 )}

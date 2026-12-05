@@ -1,6 +1,6 @@
 "use client";
 /** 频道 IM 工作区：支持频道搜索与折叠分组、私有频道严格隐藏、引用回复、翻译、撤回、举报、历史搜索与在线成员栏。 */
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { useAtom, useSetAtom } from "jotai";
 import {
   ChevronDown,
@@ -52,7 +52,12 @@ import { Dialog } from "@/shared/ui/Dialog";
 import { MistoAvatar } from "@/shared/ui/MistoAvatar";
 import { useMistoSdk } from "@/adapters/sdk/MistoSdkProvider";
 import { bridgeTranslate } from "@/adapters/sdk/mistoBridge";
-import { pickAvatarColor, syncChannelHistory } from "@/adapters/sdk/mistoSdkSync";
+import {
+  formatDateDivider,
+  getDateKey,
+  pickAvatarColor,
+  syncChannelHistory,
+} from "@/adapters/sdk/mistoSdkSync";
 import { useVoiceRoom } from "@/features/voice/model/VoiceRoomProvider";
 
 export function ChannelWorkspace({
@@ -664,22 +669,38 @@ export function ChannelWorkspace({
             </div>
           )}
 
-          {messages.map((m) => {
+          {messages.map((m, idx) => {
+            const prevMsg = idx > 0 ? messages[idx - 1] : null;
+            const curDateKey = getDateKey(m.sentAtMs);
+            const showDateDivider =
+              Boolean(curDateKey) && (!prevMsg || getDateKey(prevMsg.sentAtMs) !== curDateKey);
+            const dateDivider = showDateDivider ? (
+              <div className="flex items-center gap-3 py-1">
+                <span className="h-px flex-1 bg-[var(--e-border)]" />
+                <span className="shrink-0 rounded-full bg-[var(--e-subtle)] px-3 py-0.5 text-[11px] font-medium text-[var(--e-muted)]">
+                  {formatDateDivider(m.sentAtMs)}
+                </span>
+                <span className="h-px flex-1 bg-[var(--e-border)]" />
+              </div>
+            ) : null;
+
             if (m.recalled) {
               return (
-                <div key={m.id} className="flex justify-center py-1">
-                  <span className="text-[11px] px-3 py-0.5 rounded-md bg-[var(--e-subtle)] text-[var(--e-muted)]">
-                    {m.author} 撤回了一条消息
-                  </span>
-                </div>
+                <Fragment key={m.id}>
+                  {dateDivider}
+                  <div className="flex justify-center py-1">
+                    <span className="text-[11px] px-3 py-0.5 rounded-md bg-[var(--e-subtle)] text-[var(--e-muted)]">
+                      {m.author} 撤回了一条消息
+                    </span>
+                  </div>
+                </Fragment>
               );
             }
             const isMine = m.author === senderMeta.author;
             return (
-              <div
-                key={m.id}
-                className="group relative flex items-start gap-3 p-2 -mx-2 rounded-xl hover:bg-[var(--e-hover)] transition"
-              >
+              <Fragment key={m.id}>
+                {dateDivider}
+                <div className="group relative flex items-start gap-3 p-2 -mx-2 rounded-xl hover:bg-[var(--e-hover)] transition">
                 <MistoAvatar
                   src={m.avatarUrl}
                   fallback={m.avatar}
@@ -821,6 +842,7 @@ export function ChannelWorkspace({
                   )}
                 </div>
               </div>
+              </Fragment>
             );
           })}
           <div ref={messagesEndRef} />
@@ -891,6 +913,7 @@ export function ChannelWorkspace({
                       {
                         id: res.serverMsgId || res.clientMsgId || `img_${Date.now()}`,
                         serverMsgId: res.serverMsgId,
+                        sentAtMs: Date.now(),
                         authorId: currentUserId || undefined,
                         author: senderMeta.author,
                         avatar: senderMeta.avatar,
