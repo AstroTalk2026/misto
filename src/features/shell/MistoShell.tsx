@@ -243,6 +243,12 @@ function MistoShellInner() {
           <CosmosSwitcher
             onOpenDiscoverRef={openDiscoverRef}
             onOpenCreateRef={openCreateRef}
+            onEnterCosmos={(key) => {
+              setActiveCosmosKey(key);
+              setColdStart(false);
+              setHubOpen(false);
+              setSpaceTab("brief");
+            }}
           />
           {!coldStart && !hubOpen && currentCosmos && (
             <Button variant="glass" size="sm" onClick={() => setInviteOpen(true)}>

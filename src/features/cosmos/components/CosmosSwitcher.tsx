@@ -27,9 +27,11 @@ const ACCESS_RULE_LABEL: Record<"open" | "apply" | "invite", string> = {
 export function CosmosSwitcher({
   onOpenDiscoverRef,
   onOpenCreateRef,
+  onEnterCosmos,
 }: {
   onOpenDiscoverRef?: { current: () => void };
   onOpenCreateRef?: { current: () => void };
+  onEnterCosmos?: (key: string) => void;
 }) {
   const { client } = useMistoSdk();
   const [cosmosList, setCosmosList] = useAtom(cosmosListAtom);
@@ -63,6 +65,15 @@ export function CosmosSwitcher({
   const notify = (msg: string) => {
     setToast(msg);
     window.setTimeout(() => setToast(""), 2300);
+  };
+
+  const enterCosmos = (key: string) => {
+    if (onEnterCosmos) {
+      onEnterCosmos(key);
+    } else {
+      setActiveKey(key);
+      setColdStart(false);
+    }
   };
 
   const filteredDiscover = cosmosList.filter(
@@ -108,8 +119,7 @@ export function CosmosSwitcher({
         const mapped = mapCommunityToCosmos(created, true, 0);
         setCosmosList((prev) => [mapped, ...prev]);
         setPersona("owner");
-        setActiveKey(mapped.key);
-        setColdStart(false);
+        enterCosmos(mapped.key);
         setCreatePrompt("");
         setCreateOpen(false);
         notify(`已创建${createVis}社群「${mapped.name}」`);
@@ -138,8 +148,7 @@ export function CosmosSwitcher({
       },
       ...prev,
     ]);
-    setActiveKey(key);
-    setColdStart(false);
+    enterCosmos(key);
     setCreatePrompt("");
     setCreateOpen(false);
     notify(`已创建${createVis}社群「${name}」`);
@@ -192,8 +201,7 @@ export function CosmosSwitcher({
                 key={item.key}
                 type="button"
                 onClick={() => {
-                  setActiveKey(item.key);
-                  setColdStart(false);
+                  enterCosmos(item.key);
                   setMenuOpen(false);
                   notify(`已进入「${item.name}」`);
                 }}
@@ -333,8 +341,7 @@ export function CosmosSwitcher({
                   size="sm"
                   variant="glass"
                   onClick={() => {
-                    setActiveKey(item.key);
-                    setColdStart(false);
+                    enterCosmos(item.key);
                     setDiscoverOpen(false);
                   }}
                 >
