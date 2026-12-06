@@ -610,6 +610,7 @@ export function useMistoSdkSync() {
               if (c.key !== activeCosmosKey) return c;
               return {
                 ...c,
+                ownerId: infoData?.ownerId || c.ownerId,
                 avatarUrl: infoData?.communityAvatar?.trim() || c.avatarUrl,
                 bannerUrl: infoData?.appearance?.banner?.trim() || c.bannerUrl,
                 themeColor: infoData?.appearance?.themeColor?.trim() || c.themeColor,
@@ -813,11 +814,13 @@ export function useMistoSdkSync() {
             if (r.code) myRoleCodes.push(r.code);
           }
         }
+        let meMemberRoleEnum: number | undefined;
         if (membersRes.status === "fulfilled") {
           const meInMembers = (membersRes.value.members ?? []).find(
             (m) => m.userId === user.userId,
           );
           if (meInMembers) {
+            meMemberRoleEnum = meInMembers.role;
             for (const r of meInMembers.roles ?? []) {
               if (r.code) myRoleCodes.push(r.code);
             }
@@ -827,9 +830,13 @@ export function useMistoSdkSync() {
           }
         }
         const resolvedRoles = myRoleCodes.map((c) => mapRoleCode(c));
-        if ((ownerId && ownerId === user.userId) || resolvedRoles.includes("owner")) {
+        if (
+          (ownerId && ownerId === user.userId) ||
+          meMemberRoleEnum === 2 ||
+          resolvedRoles.includes("owner")
+        ) {
           setPersona("owner");
-        } else if (resolvedRoles.includes("admin")) {
+        } else if (meMemberRoleEnum === 1 || resolvedRoles.includes("admin")) {
           setPersona("admin");
         } else {
           setPersona("member");

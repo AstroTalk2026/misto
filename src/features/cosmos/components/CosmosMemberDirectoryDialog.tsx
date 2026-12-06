@@ -39,17 +39,29 @@ function formatJoinedDate(ts?: number): string | null {
   return `${d.getFullYear()}/${String(d.getMonth() + 1).padStart(2, "0")}/${String(d.getDate()).padStart(2, "0")}`;
 }
 
-function resolveRoleCode(m: CmtyMemberRow, roles: readonly CosmosRole[]): string {
+function resolveRoleCode(
+  m: CmtyMemberRow,
+  roles: readonly CosmosRole[],
+  ownerId?: string,
+): string {
   const candidates = [...(m.roleCodes ?? []), ...(m.roles ?? []).map((r) => r.code)];
-  if (m.role === 2 || candidates.some((c) => c === "cmty_owner" || c === "owner")) {
+  if (
+    (ownerId && m.userId === ownerId) ||
+    m.role === 2 ||
+    candidates.some((c) => c === "cmty_owner" || c === "owner")
+  ) {
     return "owner";
-  }
-  for (const code of candidates) {
-    const matched = roles.find((r) => r.code === code || r.serverCode === code);
-    if (matched) return matched.code;
   }
   if (m.role === 1 || candidates.some((c) => c === "cmty_admin" || c === "admin")) {
     return "admin";
+  }
+  const customMatches = candidates
+    .filter((c) => c !== "cmty_member" && c !== "member")
+    .map((code) => roles.find((r) => r.code === code || r.serverCode === code))
+    .filter((r): r is CosmosRole => Boolean(r))
+    .sort((a, b) => (b.priority ?? 0) - (a.priority ?? 0));
+  if (customMatches[0]) {
+    return customMatches[0].code;
   }
   return "member";
 }
@@ -255,11 +267,7 @@ export function CosmosMemberDirectoryDialog({
             <div className="space-y-2">
               {rows.map((m) => {
                 const displayName = m.nickname?.trim() || m.userId;
-                const resolvedCode = resolveRoleCode(m, roles);
-                const roleCode =
-                  resolvedCode === "owner" || (Boolean(ownerId) && m.userId === ownerId)
-                    ? "owner"
-                    : resolvedCode;
+                const roleCode = resolveRoleCode(m, roles, ownerId);
                 const roleLabel = resolveCommunityRoleName(roles, roleCode);
                 const joinedDate = formatJoinedDate(m.joinedAt);
                 const isSelf = user?.userId === m.userId;

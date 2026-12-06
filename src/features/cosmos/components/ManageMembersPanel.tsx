@@ -53,20 +53,33 @@ function formatDateShort(ts?: number): string | null {
   return `${d.getFullYear()}/${String(d.getMonth() + 1).padStart(2, "0")}/${String(d.getDate()).padStart(2, "0")}`;
 }
 
-function resolveMemberRoleCode(m: CmtyMemberRow, roles: CosmosRole[]): string {
+function resolveMemberRoleCode(
+  m: CmtyMemberRow,
+  roles: CosmosRole[],
+  ownerId?: string,
+): string {
   const candidates = [
     ...(m.roleCodes ?? []),
     ...(m.roles ?? []).map((r) => r.code),
   ];
-  if (m.role === 2 || candidates.some((c) => c === "cmty_owner" || c === "owner")) {
+  if (
+    (ownerId && m.userId === ownerId) ||
+    m.role === 2 ||
+    candidates.some((c) => c === "cmty_owner" || c === "owner")
+  ) {
     return "owner";
-  }
-  for (const code of candidates) {
-    const matched = roles.find((r) => r.code === code || r.serverCode === code);
-    if (matched) return matched.code;
   }
   if (m.role === 1 || candidates.some((c) => c === "cmty_admin" || c === "admin")) {
     return "admin";
+  }
+  // 优先匹配非默认普通成员的最高优先级自定义角色（避免被数组第一项 cmty_member 抢先截断）
+  const customMatches = candidates
+    .filter((c) => c !== "cmty_member" && c !== "member")
+    .map((code) => roles.find((r) => r.code === code || r.serverCode === code))
+    .filter((r): r is CosmosRole => Boolean(r))
+    .sort((a, b) => (b.priority ?? 0) - (a.priority ?? 0));
+  if (customMatches[0]) {
+    return customMatches[0].code;
   }
   return "member";
 }
@@ -108,7 +121,7 @@ export function ManageMembersPanel({
   canManageRoles,
   canModerate,
 }: ManageMembersPanelProps) {
-  const { client } = useMistoSdk();
+  const { client, user } = useMistoSdk();
   const [cachedMembers, setCachedMembers] = useAtom(cosmosMembersAtom);
   const setToast = useSetAtom(toastAtom);
 
@@ -361,19 +374,18 @@ export function ManageMembersPanel({
         ) : (
           rows.map((m) => {
             const displayName = m.nickname?.trim() || m.userId;
-            const resolvedCode = resolveMemberRoleCode(m, roles);
-            const isOwnerRow =
-              resolvedCode === "owner" || (Boolean(ownerId) && m.userId === ownerId);
-            const roleCode = isOwnerRow ? "owner" : resolvedCode;
+            const roleCode = resolveMemberRoleCode(m, roles, ownerId);
+            const isOwnerRow = roleCode === "owner";
             const isAdminRow = roleCode === "admin" || roleCode === "cmty_admin";
+            const isSelfRow = Boolean(user?.userId && m.userId === user.userId);
             const matchedRole = roles.find((r) => r.code === roleCode || r.serverCode === roleCode);
             const roleName = resolveCommunityRoleName(roles, roleCode, matchedRole?.name);
             const joinedDate = formatDateShort(m.joinedAt);
             const muteUntilStr = formatDateShort(m.muteUntil);
             const canChangeThisRole =
-              canManageRoles && !isOwnerRow && (!isAdminRow || isOwner);
+              canManageRoles && !isOwnerRow && !isSelfRow && (!isAdminRow || isOwner);
             const canModerateThisMember =
-              canModerate && !isOwnerRow && (!isAdminRow || isOwner);
+              canModerate && !isOwnerRow && !isSelfRow && (!isAdminRow || isOwner);
 
             return (
               <div
