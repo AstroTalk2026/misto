@@ -13,6 +13,7 @@ import {
   Image as ImageIcon,
   Lock,
   MessageSquare,
+  Pencil,
   Pin,
   Plus,
   Settings2,
@@ -34,6 +35,7 @@ import { activeSpaceTabAtom } from "@/shared/state/appAtoms";
 import { useMistoT } from "@/shared/i18n/messages";
 import {
   activeChannelIdAtom,
+  activeCosmosKeyAtom,
   activeForumChannelIdAtom,
   activeForumPostIdAtom,
   channelsAtom,
@@ -57,6 +59,7 @@ export function ForumWorkspace({ onOpenManagePosts, onReportPost }: ForumWorkspa
   const t = useMistoT();
   const { client, user } = useMistoSdk();
   const activeChannelId = useAtomValue(activeChannelIdAtom);
+  const activeCosmosKey = useAtomValue(activeCosmosKeyAtom);
   const channels = useAtomValue(channelsAtom);
   const [selectedChannelId, setSelectedChannelId] = useAtom(activeForumChannelIdAtom);
   const [activePostId, setActivePostId] = useAtom(activeForumPostIdAtom);
@@ -75,6 +78,13 @@ export function ForumWorkspace({ onOpenManagePosts, onReportPost }: ForumWorkspa
   const [likedIds, setLikedIds] = useState<Record<string, boolean>>({});
   const [bookmarkedIds, setBookmarkedIds] = useState<Record<string, boolean>>({});
   const [publishOpen, setPublishOpen] = useState(false);
+  const [editPostOpen, setEditPostOpen] = useState(false);
+  const [editTitle, setEditTitle] = useState("");
+  const [editBody, setEditBody] = useState("");
+  const [editTag, setEditTag] = useState("");
+  const [savingEdit, setSavingEdit] = useState(false);
+  const [myCollectionPosts, setMyCollectionPosts] = useState<ForumPost[]>([]);
+  const [myCollectionLoading, setMyCollectionLoading] = useState(false);
   const [deleteConfirmPost, setDeleteConfirmPost] = useState<ForumPost | null>(null);
   const [imageUrlInput, setImageUrlInput] = useState("");
   const [imageBarOpen, setImageBarOpen] = useState(false);
@@ -88,7 +98,72 @@ export function ForumWorkspace({ onOpenManagePosts, onReportPost }: ForumWorkspa
   const [draftPreviewable, setDraftPreviewable] = useState(true);
 
   const canManagePosts = hasPermission(persona, "manage_posts", roles);
-  const activePost = activePostId ? posts.find((p) => p.id === activePostId) ?? null : null;
+  const allKnownPosts =
+    filter === "my_posts" || filter === "my_bookmarks" ? myCollectionPosts : posts;
+  const activePost = activePostId
+    ? posts.find((p) => p.id === activePostId) ??
+      myCollectionPosts.find((p) => p.id === activePostId) ??
+      null
+    : null;
+
+  // 切换到「我的帖子 / 我的收藏」时拉取服务端真实列表（listMyArticles / listMyBookmarks）
+  useEffect(() => {
+    if ((filter !== "my_posts" && filter !== "my_bookmarks") || !client) return;
+    let cancelled = false;
+    setMyCollectionLoading(true);
+    const req =
+      filter === "my_posts"
+        ? client.cmch.listMyArticles({ communityId: activeCosmosKey || undefined, limit: 30 })
+        : client.cmch.listMyBookmarks({ communityId: activeCosmosKey || undefined, limit: 30 });
+    void req
+      .then(async (page) => {
+        if (cancelled) return;
+        const items = page.items ?? [];
+        const authorIds = Array.from(new Set(items.map((a) => a.authorId).filter(Boolean)));
+        const nameMap =
+          authorIds.length > 0 ? await resolveUserNames(client, authorIds) : new Map<string, string>();
+        if (cancelled) return;
+        setMyCollectionPosts(
+          items.map((a) => {
+            const ch = channels.find((c) => c.id === a.channelId);
+            return {
+              id: a.articleId,
+              channelId: a.channelId,
+              channelName: ch?.name,
+              version: a.version,
+              contentVersion: a.contentVersion,
+              tag: a.tags?.[0] || ch?.name || "干货帖",
+              tags: a.tags ?? [],
+              title: a.title,
+              author: nameMap.get(a.authorId) || a.authorId,
+              authorId: a.authorId,
+              time: formatShortTime(a.createdAt),
+              aiSummary: a.excerpt || "",
+              body: a.excerpt || "",
+              pinned: Boolean(a.pinned),
+              essence: Boolean(a.featured),
+              locked: Boolean(a.moderatorClosed || a.authorClosed),
+              previewable: Boolean(a.previewable),
+              previewApproved: Boolean(a.previewApproved),
+              likes: a.reactionCount ?? 0,
+              commentCount: a.commentCount ?? 0,
+              reactedByMe: Boolean(a.reactedByMe),
+              bookmarkedByMe: Boolean(a.bookmarkedByMe),
+              comments: [],
+            };
+          }),
+        );
+      })
+      .catch(() => {
+        if (!cancelled) setMyCollectionPosts([]);
+      })
+      .finally(() => {
+        if (!cancelled) setMyCollectionLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeCosmosKey, channels, client, filter]);
 
   const effectiveChannelId =
     selectedChannelId === "all" || articleChannels.some((c) => c.id === selectedChannelId)
@@ -97,24 +172,24 @@ export function ForumWorkspace({ onOpenManagePosts, onReportPost }: ForumWorkspa
 
   const channelScopedPosts =
     effectiveChannelId === "all"
-      ? posts
-      : posts.filter((p) => p.channelId === effectiveChannelId);
+      ? allKnownPosts
+      : allKnownPosts.filter((p) => p.channelId === effectiveChannelId);
 
   const dynamicTags = Array.from(
     new Set(
-      channelScopedPosts
+      posts
         .flatMap((p) => (p.tags && p.tags.length > 0 ? p.tags : p.tag ? [p.tag] : []))
         .filter(Boolean),
     ),
   ).slice(0, 6);
 
-  const pendingReviewCount = channelScopedPosts.filter(
+  const pendingReviewCount = posts.filter(
     (p) => p.previewable && !p.previewApproved,
   ).length;
 
   const visiblePosts = channelScopedPosts
     .filter((p) => {
-      if (filter === "all") return true;
+      if (filter === "all" || filter === "my_posts" || filter === "my_bookmarks") return true;
       if (filter === "essence") return p.essence;
       if (filter === "pending_review") return Boolean(p.previewable && !p.previewApproved);
       return p.tag === filter || Boolean(p.tags?.includes(filter));
@@ -555,7 +630,80 @@ export function ForumWorkspace({ onOpenManagePosts, onReportPost }: ForumWorkspa
     setToast("干货帖已发布");
   }
 
+  async function handleSaveArticleEdit() {
+    if (!activePost) return;
+    const nextTitle = editTitle.trim();
+    const nextBody = editBody.trim();
+    if (!nextTitle || !nextBody) {
+      setToast("标题与正文不能为空");
+      return;
+    }
+    const chId = activePost.channelId || activeChannelId;
+    const nextTags = editTag.trim() ? [editTag.trim()] : [];
+    setSavingEdit(true);
+    try {
+      if (client && chId) {
+        const updated = await client.cmch.updateArticle(chId, {
+          articleId: activePost.id,
+          requestId: createRequestId("upd_art"),
+          expectedVersion: activePost.version ?? 1,
+          title: nextTitle,
+          body: nextBody,
+          tags: nextTags,
+        });
+        const patch = (item: ForumPost): ForumPost =>
+          item.id === activePost.id
+            ? {
+                ...item,
+                title: updated.title || nextTitle,
+                body: updated.body || nextBody,
+                tags: updated.tags ?? nextTags,
+                tag: updated.tags?.[0] || nextTags[0] || item.tag,
+                version: updated.version ?? item.version,
+                contentVersion: updated.contentVersion ?? item.contentVersion,
+              }
+            : item;
+        setPosts((prev) => prev.map(patch));
+        setMyCollectionPosts((prev) => prev.map(patch));
+      }
+      setEditPostOpen(false);
+      setToast("帖子已更新");
+    } catch (err) {
+      setToast(err instanceof Error ? `更新失败：${err.message}` : "更新帖子失败");
+    } finally {
+      setSavingEdit(false);
+    }
+  }
+
+  async function toggleAuthorReplyAllowed(post: ForumPost) {
+    const chId = post.channelId || activeChannelId;
+    if (!client || !chId) return;
+    const nextAllowed = Boolean(post.locked);
+    try {
+      const res = await client.cmch.setReplyAllowed(chId, {
+        articleId: post.id,
+        requestId: createRequestId("reply_allow"),
+        expectedVersion: post.version ?? 1,
+        allowed: nextAllowed,
+      });
+      const patch = (item: ForumPost): ForumPost =>
+        item.id === post.id
+          ? {
+              ...item,
+              locked: Boolean(res.authorClosed || res.moderatorClosed),
+              version: res.version,
+            }
+          : item;
+      setPosts((prev) => prev.map(patch));
+      setMyCollectionPosts((prev) => prev.map(patch));
+      setToast(nextAllowed ? "已开启帖子评论" : "已关闭帖子评论");
+    } catch (err) {
+      setToast(err instanceof Error ? `操作失败：${err.message}` : "切换评论权限失败");
+    }
+  }
+
   if (activePost) {
+    const isAuthor = Boolean(user?.userId && activePost.authorId === user.userId);
     return (
       <section className="mx-auto w-full max-w-[960px] px-5 py-7">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
@@ -574,6 +722,33 @@ export function ForumWorkspace({ onOpenManagePosts, onReportPost }: ForumWorkspa
             {forumReturnTab === "channel" ? t.forum.backToChannel : t.forum.backToList}
           </Button>
           <div className="flex flex-wrap items-center gap-1.5">
+            {isAuthor && (
+              <>
+                <Button
+                  variant="soft"
+                  size="sm"
+                  onClick={() => {
+                    setEditTitle(activePost.title);
+                    setEditBody(activePost.body);
+                    setEditTag(activePost.tags?.[0] || "");
+                    setEditPostOpen(true);
+                  }}
+                >
+                  <Pencil className="h-3.5 w-3.5" />
+                  编辑
+                </Button>
+                {!canManagePosts && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => void toggleAuthorReplyAllowed(activePost)}
+                  >
+                    <Lock className="h-3.5 w-3.5" />
+                    {activePost.locked ? "开启评论" : "关闭评论"}
+                  </Button>
+                )}
+              </>
+            )}
             {canManagePosts && (
               <>
                 <Button
@@ -786,6 +961,59 @@ export function ForumWorkspace({ onOpenManagePosts, onReportPost }: ForumWorkspa
         </section>
 
         <Dialog
+          open={editPostOpen}
+          onClose={() => !savingEdit && setEditPostOpen(false)}
+          title="编辑帖子"
+          subtitle="修改后的内容将实时同步给社群成员"
+          size="lg"
+          footer={
+            <>
+              <Button variant="ghost" disabled={savingEdit} onClick={() => setEditPostOpen(false)}>
+                取消
+              </Button>
+              <Button
+                variant="primary"
+                disabled={savingEdit || !editTitle.trim() || !editBody.trim()}
+                onClick={() => void handleSaveArticleEdit()}
+              >
+                {savingEdit ? "保存中…" : "保存修改"}
+              </Button>
+            </>
+          }
+        >
+          <div className="space-y-3">
+            <label className="block">
+              <span className="mb-1 block text-[12px] font-medium text-[var(--e-text-2)]">标题</span>
+              <input
+                value={editTitle}
+                onChange={(e) => setEditTitle(e.target.value)}
+                className="h-9.5 w-full rounded-[10px] border border-[var(--e-border)] bg-[var(--e-surface-soft)] px-3 text-[13px] text-[var(--e-text)]"
+              />
+            </label>
+            <label className="block">
+              <span className="mb-1 block text-[12px] font-medium text-[var(--e-text-2)]">
+                标签（选填）
+              </span>
+              <input
+                value={editTag}
+                onChange={(e) => setEditTag(e.target.value)}
+                placeholder="例如：攻略 / 复盘"
+                className="h-9 w-full rounded-[10px] border border-[var(--e-border)] bg-[var(--e-surface-soft)] px-3 text-[12.5px] text-[var(--e-text)]"
+              />
+            </label>
+            <label className="block">
+              <span className="mb-1 block text-[12px] font-medium text-[var(--e-text-2)]">正文</span>
+              <textarea
+                rows={8}
+                value={editBody}
+                onChange={(e) => setEditBody(e.target.value)}
+                className="w-full resize-y rounded-[10px] border border-[var(--e-border)] bg-[var(--e-surface-soft)] p-3 text-[13px] leading-relaxed text-[var(--e-text)]"
+              />
+            </label>
+          </div>
+        </Dialog>
+
+        <Dialog
           open={Boolean(deleteConfirmPost)}
           onClose={() => setDeleteConfirmPost(null)}
           title="删除干货帖"
@@ -898,6 +1126,8 @@ export function ForumWorkspace({ onOpenManagePosts, onReportPost }: ForumWorkspa
           options={[
             { value: "all", label: t.forum.filterAll },
             { value: "essence", label: t.forum.filterEssence },
+            { value: "my_posts", label: "我的帖子" },
+            { value: "my_bookmarks", label: "我的收藏" },
             ...(canManagePosts
               ? [
                   {
@@ -912,7 +1142,11 @@ export function ForumWorkspace({ onOpenManagePosts, onReportPost }: ForumWorkspa
       </div>
 
       <div className="overflow-hidden rounded-[20px] border border-[var(--e-border)] bg-[var(--e-glass)] backdrop-blur-xl shadow-[var(--e-shadow)]">
-        {visiblePosts.length === 0 ? (
+        {myCollectionLoading && (filter === "my_posts" || filter === "my_bookmarks") ? (
+          <div className="px-6 py-14 text-center text-[13px] text-[var(--e-text-3)]">
+            正在加载列表…
+          </div>
+        ) : visiblePosts.length === 0 ? (
           <div className="px-6 py-14 text-center text-[13px] text-[var(--e-text-3)]">
             当前分类下还没有干货帖，点击右上角「发布干货」分享第一篇吧。
           </div>
