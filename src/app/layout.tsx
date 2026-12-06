@@ -1,9 +1,15 @@
 /** Misto · 奇点俱乐部根布局：挂载 Jotai 与长生命周期 @astro/sdk 会话。 */
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 import { Provider } from "jotai";
 import { MistoSdkProvider } from "@/adapters/sdk/MistoSdkProvider";
 import "./globals.css";
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
+};
 
 export const metadata: Metadata = {
   title: "Misto · 奇点俱乐部",

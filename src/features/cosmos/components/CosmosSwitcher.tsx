@@ -172,7 +172,7 @@ export function CosmosSwitcher({
         ) : (
           <span className="w-2 h-2 ml-1.5 rounded-full bg-[var(--e-online)] shrink-0" />
         )}
-        <span className="truncate max-w-[140px] sm:max-w-[180px]">{current?.name ?? "我的社群"}</span>
+        <span className="truncate max-w-[104px] sm:max-w-[150px] lg:max-w-[180px]">{current?.name ?? "我的社群"}</span>
         {current && (
           <span
             className={`hidden md:inline text-[10px] px-1.5 py-0.5 rounded-full font-medium shrink-0 ${
@@ -190,7 +190,7 @@ export function CosmosSwitcher({
       {menuOpen && (
         <>
           <div className="fixed inset-0 z-40" onClick={() => setMenuOpen(false)} />
-          <div className="absolute left-0 top-11 w-80 z-50 rounded-[14px] bg-[var(--e-surface)] border border-[var(--e-border-strong)] shadow-[var(--e-dialog-shadow)] p-2 space-y-1">
+          <div className="fixed left-3 right-3 top-14 z-50 rounded-[14px] bg-[var(--e-surface)] border border-[var(--e-border-strong)] shadow-[var(--e-dialog-shadow)] p-2 space-y-1 sm:absolute sm:left-0 sm:right-auto sm:top-11 sm:w-80">
             <div className="px-2.5 py-1 text-[11px] font-medium text-[var(--e-muted)] flex justify-between">
               <span>我的社群</span>
               <span className="tabular-nums">{joined.length} 个</span>

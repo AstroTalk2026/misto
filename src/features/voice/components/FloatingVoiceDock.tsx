@@ -20,8 +20,6 @@ interface FloatingVoiceDockProps {
 }
 
 const MARGIN = 12;
-const DEFAULT_OFFSET_X = 20;
-const DEFAULT_OFFSET_BOTTOM = 20;
 
 export function FloatingVoiceDock({
   visible,
@@ -144,7 +142,7 @@ export function FloatingVoiceDock({
 
   const positionStyle = pos
     ? { left: `${pos.x}px`, top: `${pos.y}px` }
-    : { left: `${DEFAULT_OFFSET_X}px`, bottom: `${DEFAULT_OFFSET_BOTTOM}px` };
+    : undefined;
 
   return createPortal(
     <div
@@ -157,6 +155,8 @@ export function FloatingVoiceDock({
       onPointerUp={handlePointerUp}
       onPointerCancel={handlePointerUp}
       className={`fixed z-[50] w-[308px] max-w-[calc(100vw-24px)] select-none rounded-[16px] border border-[var(--e-border-strong)] bg-[var(--e-glass)] backdrop-blur-xl shadow-[var(--e-dialog-shadow)] transition-shadow ${
+        pos ? "" : "left-3 bottom-[76px] md:left-5 md:bottom-5"
+      } ${
         dragging ? "cursor-grabbing shadow-2xl" : "cursor-grab hover:border-[var(--e-accent)]/40"
       }`}
     >

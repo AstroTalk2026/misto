@@ -7,7 +7,11 @@ import { useRouter } from "next/navigation";
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import {
   Bell,
+  Compass,
+  FileText,
+  Hash,
   MessageSquare,
+  Radio,
   Settings2,
   UserPlus,
   Users,
@@ -214,7 +218,7 @@ function MistoShellInner() {
   }
 
   return (
-    <div className="relative flex h-screen flex-col overflow-hidden bg-[var(--e-bg)] text-[var(--e-ink)]">
+    <div className="relative flex h-dvh flex-col overflow-hidden bg-[var(--e-bg)] text-[var(--e-ink)]">
       {/* 晨雾双柔光晕 */}
       <div
         className="pointer-events-none absolute -top-24 right-8 h-[560px] w-[560px] rounded-full opacity-90 blur-2xl"
@@ -225,14 +229,14 @@ function MistoShellInner() {
         style={{ background: "var(--e-aura-2)" }}
       />
 
-      {/* 纯顶部极简导航（无左侧主轨，1280~2560px 全分辨率居中对称） */}
-      <header className="relative z-20 flex h-16 shrink-0 items-center justify-between gap-3 border-b border-[var(--e-border)] bg-[var(--e-glass)] px-4 backdrop-blur-xl sm:px-6 md:grid md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
-        <div className="flex min-w-0 items-center gap-2">
+      {/* 纯顶部极简导航（桌面端居中三栏，移动端精简顶栏 + 底部导航栏） */}
+      <header className="relative z-20 flex h-14 shrink-0 items-center justify-between gap-2 border-b border-[var(--e-border)] bg-[var(--e-glass)] px-3 backdrop-blur-xl sm:px-5 md:grid md:h-16 md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] md:gap-3 md:px-6">
+        <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">
           <button
             type="button"
             onClick={() => setHubOpen((v) => !v)}
             title={t.nav.cosmosListTitle}
-            className="flex shrink-0 cursor-pointer items-center gap-2 rounded-[10px] px-1.5 py-1 transition hover:bg-[var(--e-hover)]"
+            className="flex shrink-0 cursor-pointer items-center gap-2 rounded-[10px] px-1 py-1 transition hover:bg-[var(--e-hover)] sm:px-1.5"
           >
             <span className="misto-orb h-7 w-7 shrink-0 rounded-full" />
             <span className="hidden shrink-0 text-[15px] font-semibold tracking-tight sm:inline">
@@ -251,21 +255,33 @@ function MistoShellInner() {
             }}
           />
           {!coldStart && !hubOpen && currentCosmos && (
-            <Button variant="glass" size="sm" onClick={() => setInviteOpen(true)}>
+            <Button
+              variant="glass"
+              size="sm"
+              onClick={() => setInviteOpen(true)}
+              aria-label={t.nav.invite}
+              className="shrink-0 px-2 sm:px-2.5"
+            >
               <UserPlus className="h-3.5 w-3.5" />
-              <span className="hidden lg:inline">{t.nav.invite}</span>
+              <span className="hidden xl:inline">{t.nav.invite}</span>
             </Button>
           )}
           {!coldStart && !hubOpen && canManageAny && (
-            <Button variant="glass" size="sm" onClick={() => openManage("general")}>
+            <Button
+              variant="glass"
+              size="sm"
+              onClick={() => openManage("general")}
+              aria-label={t.nav.manage}
+              className="shrink-0 px-2 sm:px-2.5"
+            >
               <Settings2 className="h-3.5 w-3.5" />
-              <span className="hidden lg:inline">{t.nav.manage}</span>
+              <span className="hidden xl:inline">{t.nav.manage}</span>
             </Button>
           )}
         </div>
 
         {!coldStart && !hubOpen ? (
-          <nav className="flex items-center justify-self-center gap-1 rounded-full bg-[var(--e-subtle)] p-1">
+          <nav className="hidden md:flex items-center justify-self-center gap-1 rounded-full bg-[var(--e-subtle)] p-1">
             {tabs.map((t) => {
               const active = spaceTab === t.key;
               return (
@@ -297,19 +313,19 @@ function MistoShellInner() {
             })}
           </nav>
         ) : (
-          <div />
+          <div className="hidden md:block" />
         )}
 
-        <div className="flex items-center justify-self-end gap-1">
+        <div className="flex shrink-0 items-center justify-self-end gap-0.5 sm:gap-1">
           <button
             type="button"
             onClick={() => setDrawer("messages")}
             aria-label={t.nav.dmAria}
-            className="relative inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-full text-[var(--e-ink2)] hover:bg-[var(--e-hover)]"
+            className="relative inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-[var(--e-ink2)] hover:bg-[var(--e-hover)] sm:h-9 sm:w-9"
           >
             <MessageSquare size={17} strokeWidth={1.9} />
             {totalUnreadDm > 0 && (
-              <span className="absolute top-1 right-1 inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[var(--e-accent)] px-1 text-[10px] font-semibold text-white">
+              <span className="absolute top-0.5 right-0.5 inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[var(--e-accent)] px-1 text-[10px] font-semibold text-white sm:top-1 sm:right-1">
                 {totalUnreadDm}
               </span>
             )}
@@ -319,7 +335,7 @@ function MistoShellInner() {
             type="button"
             onClick={() => setDrawer("contacts")}
             aria-label={t.nav.contactsAria}
-            className="inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-full text-[var(--e-ink2)] hover:bg-[var(--e-hover)]"
+            className="hidden sm:inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-full text-[var(--e-ink2)] hover:bg-[var(--e-hover)]"
           >
             <Users size={17} strokeWidth={1.9} />
           </button>
@@ -328,11 +344,11 @@ function MistoShellInner() {
             type="button"
             onClick={() => setDrawer("notifications")}
             aria-label={t.nav.notificationsAria}
-            className="relative inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-full text-[var(--e-ink2)] hover:bg-[var(--e-hover)]"
+            className="relative inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-[var(--e-ink2)] hover:bg-[var(--e-hover)] sm:h-9 sm:w-9"
           >
             <Bell size={17} strokeWidth={1.9} />
             {canApproveJoin && joinRequests.length > 0 && (
-              <span className="absolute top-2 right-2 h-2 w-2 rounded-full bg-[var(--e-danger)]" />
+              <span className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-[var(--e-danger)] sm:top-2 sm:right-2" />
             )}
           </button>
 
@@ -340,7 +356,7 @@ function MistoShellInner() {
             <button
               type="button"
               onClick={() => setDrawer("settings")}
-              className="ml-1 flex h-9 cursor-pointer items-center gap-2 rounded-full bg-[var(--e-subtle)] pr-2.5 pl-1 hover:bg-[var(--e-hover)]"
+              className="ml-0.5 flex h-8 cursor-pointer items-center gap-2 rounded-full bg-[var(--e-subtle)] p-0.5 hover:bg-[var(--e-hover)] sm:ml-1 sm:h-9 sm:pr-2.5 sm:pl-1"
             >
               <MistoAvatar
                 src={user.avatar}
@@ -416,6 +432,52 @@ function MistoShellInner() {
           <VoiceRoomView onReturnToVoice={returnToVoiceRoom} />
         )}
       </main>
+
+      {/* 移动端底部主导航栏（< md 显示，支持 iOS 安全区） */}
+      {!coldStart && !hubOpen && (
+        <nav
+          aria-label="主导航"
+          className="relative z-20 flex shrink-0 items-center justify-around border-t border-[var(--e-border)] bg-[var(--e-glass)] px-2 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] backdrop-blur-xl md:hidden"
+        >
+          {tabs.map((item) => {
+            const active = spaceTab === item.key;
+            const Icon =
+              item.key === "brief"
+                ? Compass
+                : item.key === "channel"
+                  ? Hash
+                  : item.key === "forum"
+                    ? FileText
+                    : Radio;
+            return (
+              <button
+                key={item.key}
+                type="button"
+                onClick={() => {
+                  setHubOpen(false);
+                  setSpaceTab(item.key);
+                }}
+                className={`relative flex min-w-[60px] cursor-pointer flex-col items-center gap-0.5 rounded-xl px-3 py-1 text-[11px] transition ${
+                  active
+                    ? "font-semibold text-[var(--e-accent)]"
+                    : "font-medium text-[var(--e-muted)]"
+                }`}
+              >
+                <span className="relative inline-flex items-center justify-center">
+                  <Icon className="h-[18px] w-[18px]" strokeWidth={active ? 2.2 : 1.8} />
+                  {item.key === "voice" && joinedRoom && (
+                    <span className="absolute -top-0.5 -right-1.5 flex h-2 w-2">
+                      <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[var(--e-online)] opacity-75" />
+                      <span className="relative inline-flex h-2 w-2 rounded-full bg-[var(--e-online)]" />
+                    </span>
+                  )}
+                </span>
+                <span>{item.label}</span>
+              </button>
+            );
+          })}
+        </nav>
+      )}
 
       <FloatingVoiceDock
         visible={Boolean(joinedRoom && !isViewingJoinedVoiceRoom)}

@@ -10,6 +10,7 @@ import {
   Heart,
   Image as ImageIcon,
   Lock,
+  Menu,
   MessageSquare,
   Mic,
   Pin,
@@ -102,6 +103,7 @@ export function ChannelWorkspace({
   const [rightRail, setRightRail] = useState<"members" | "posts" | null>("members");
   const [dismissedPostStrip, setDismissedPostStrip] = useState<Record<string, boolean>>({});
   const [safetyBannerVisible, setSafetyBannerVisible] = useState(true);
+  const [mobileChannelsOpen, setMobileChannelsOpen] = useState(false);
   const [uploadingImg, setUploadingImg] = useState(false);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const imageInputRef = useRef<HTMLInputElement | null>(null);
@@ -396,173 +398,227 @@ export function ChannelWorkspace({
         m.author.toLowerCase().includes(searchQuery.toLowerCase())),
   );
 
-  return (
-    <section className="h-full max-w-[1600px] w-full mx-auto px-4 sm:px-6 py-4 flex gap-4 xl:gap-5 min-h-0">
-      {/* 左侧可搜索、可折叠分组频道目录 */}
-      <aside className="w-[212px] xl:w-[232px] 2xl:w-[252px] shrink-0 hidden md:flex flex-col min-h-0 gap-2.5">
-        <div className="flex items-center gap-1.5">
-          <input
-            type="text"
-            value={chSearch}
-            onChange={(e) => setChSearch(e.target.value)}
-            placeholder={t.channel.filterPlaceholder}
-            className="min-w-0 flex-1 h-8 px-3 rounded-lg text-xs outline-none bg-[var(--e-surface)] border border-[var(--e-border)] text-[var(--e-ink)]"
-          />
-          {canModChannels && onOpenManageChannels && (
-            <button
-              type="button"
-              onClick={onOpenManageChannels}
-              title={t.channel.manageChannelsTitle}
-              aria-label={t.channel.manageChannelsTitle}
-              className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-[var(--e-border)] bg-[var(--e-surface)] text-[var(--e-muted)] transition hover:border-[var(--e-accent)]/50 hover:text-[var(--e-accent)]"
-            >
-              <Settings2 size={14} />
-            </button>
-          )}
-        </div>
-        <div className="flex-1 space-y-3 overflow-y-auto pr-1">
-          {groups.map((g) => {
-            const list = visibleChannels.filter(
-              (c) =>
-                c.groupId === g.id &&
-                (!chSearch.trim() || c.name.toLowerCase().includes(chSearch.toLowerCase())),
-            );
-            if (chSearch.trim() && list.length === 0) return null;
-            const isCollapsed = !chSearch.trim() && Boolean(collapsed[g.id]);
-            return (
-              <div key={g.id} className="space-y-0.5">
-                <button
-                  type="button"
-                  onClick={() => setCollapsed((prev) => ({ ...prev, [g.id]: !prev[g.id] }))}
-                  className="w-full px-2 py-1 text-[11px] font-medium text-[var(--e-muted)] flex items-center justify-between cursor-pointer rounded-md hover:bg-[var(--e-hover)]"
-                >
-                  <span className="flex items-center gap-1 min-w-0">
-                    {isCollapsed ? <ChevronRight size={12} /> : <ChevronDown size={12} />}
-                    <span className="truncate">{g.name}</span>
-                  </span>
-                  <span className="tabular-nums shrink-0">{list.length}</span>
-                </button>
-                {!isCollapsed &&
-                  (list.length === 0 ? (
-                    <div className="px-3 py-1 text-[11px] text-[var(--e-muted)]/70">暂无频道</div>
-                  ) : (
-                    list.map((ch) => {
-                      const active = activeChannel?.id === ch.id;
-                      return (
-                        <button
-                          key={ch.id}
-                          type="button"
-                          onClick={() => {
-                            setActiveId(ch.id);
-                            if (ch.channelType === "voice") {
-                              setSpaceTab("voice");
-                            }
-                          }}
-                          className={`w-full h-8 px-2.5 rounded-lg text-left text-[13px] flex items-center gap-2 cursor-pointer transition ${
-                            active
-                              ? "bg-[var(--e-active)] text-[var(--e-accent)] font-semibold"
-                              : "text-[var(--e-ink2)] hover:bg-[var(--e-hover)]"
-                          }`}
-                        >
-                          <span className="opacity-70 shrink-0">
-                            {ch.channelType === "voice" ? (
-                              <Mic size={13} />
-                            ) : ch.isPrivate ? (
-                              <Lock size={13} />
-                            ) : (
-                              <Hash size={13} />
-                            )}
+  const channelDirectoryContent = (
+    <>
+      <div className="flex items-center gap-1.5">
+        <input
+          type="text"
+          value={chSearch}
+          onChange={(e) => setChSearch(e.target.value)}
+          placeholder={t.channel.filterPlaceholder}
+          className="min-w-0 flex-1 h-8 px-3 rounded-lg text-xs outline-none bg-[var(--e-surface)] border border-[var(--e-border)] text-[var(--e-ink)]"
+        />
+        {canModChannels && onOpenManageChannels && (
+          <button
+            type="button"
+            onClick={() => {
+              setMobileChannelsOpen(false);
+              onOpenManageChannels();
+            }}
+            title={t.channel.manageChannelsTitle}
+            aria-label={t.channel.manageChannelsTitle}
+            className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-[var(--e-border)] bg-[var(--e-surface)] text-[var(--e-muted)] transition hover:border-[var(--e-accent)]/50 hover:text-[var(--e-accent)]"
+          >
+            <Settings2 size={14} />
+          </button>
+        )}
+      </div>
+      <div className="flex-1 space-y-3 overflow-y-auto pr-1">
+        {groups.map((g) => {
+          const list = visibleChannels.filter(
+            (c) =>
+              c.groupId === g.id &&
+              (!chSearch.trim() || c.name.toLowerCase().includes(chSearch.toLowerCase())),
+          );
+          if (chSearch.trim() && list.length === 0) return null;
+          const isCollapsed = !chSearch.trim() && Boolean(collapsed[g.id]);
+          return (
+            <div key={g.id} className="space-y-0.5">
+              <button
+                type="button"
+                onClick={() => setCollapsed((prev) => ({ ...prev, [g.id]: !prev[g.id] }))}
+                className="w-full px-2 py-1 text-[11px] font-medium text-[var(--e-muted)] flex items-center justify-between cursor-pointer rounded-md hover:bg-[var(--e-hover)]"
+              >
+                <span className="flex items-center gap-1 min-w-0">
+                  {isCollapsed ? <ChevronRight size={12} /> : <ChevronDown size={12} />}
+                  <span className="truncate">{g.name}</span>
+                </span>
+                <span className="tabular-nums shrink-0">{list.length}</span>
+              </button>
+              {!isCollapsed &&
+                (list.length === 0 ? (
+                  <div className="px-3 py-1 text-[11px] text-[var(--e-muted)]/70">暂无频道</div>
+                ) : (
+                  list.map((ch) => {
+                    const active = activeChannel?.id === ch.id;
+                    return (
+                      <button
+                        key={ch.id}
+                        type="button"
+                        onClick={() => {
+                          setActiveId(ch.id);
+                          setMobileChannelsOpen(false);
+                          if (ch.channelType === "voice") {
+                            setSpaceTab("voice");
+                          }
+                        }}
+                        className={`w-full h-9 md:h-8 px-2.5 rounded-lg text-left text-[13px] flex items-center gap-2 cursor-pointer transition ${
+                          active
+                            ? "bg-[var(--e-active)] text-[var(--e-accent)] font-semibold"
+                            : "text-[var(--e-ink2)] hover:bg-[var(--e-hover)]"
+                        }`}
+                      >
+                        <span className="opacity-70 shrink-0">
+                          {ch.channelType === "voice" ? (
+                            <Mic size={13} />
+                          ) : ch.isPrivate ? (
+                            <Lock size={13} />
+                          ) : (
+                            <Hash size={13} />
+                          )}
+                        </span>
+                        <span className="flex-1 truncate">{ch.name}</span>
+                        {ch.channelType === "voice" && joinedRoom?.channelId === ch.id && (
+                          <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[var(--e-success-soft)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--e-success)]">
+                            <span className="h-1.5 w-1.5 rounded-full bg-[var(--e-online)]" />
+                            通话中
                           </span>
-                          <span className="flex-1 truncate">{ch.name}</span>
-                          {ch.channelType === "voice" && joinedRoom?.channelId === ch.id && (
-                            <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[var(--e-success-soft)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--e-success)]">
-                              <span className="h-1.5 w-1.5 rounded-full bg-[var(--e-online)]" />
-                              通话中
-                            </span>
-                          )}
-                          {ch.speakMode === "admin_only" && (
-                            <span className="text-[10px] text-[var(--e-muted)]">公告</span>
-                          )}
-                        </button>
-                      );
-                    })
-                  ))}
-              </div>
-            );
-          })}
+                        )}
+                        {ch.speakMode === "admin_only" && (
+                          <span className="text-[10px] text-[var(--e-muted)]">公告</span>
+                        )}
+                      </button>
+                    );
+                  })
+                ))}
+            </div>
+          );
+        })}
 
-          {(() => {
-            const groupIds = new Set(groups.map((g) => g.id));
-            const ungrouped = visibleChannels.filter(
-              (c) =>
-                !groupIds.has(c.groupId) &&
-                (!chSearch.trim() || c.name.toLowerCase().includes(chSearch.toLowerCase())),
-            );
-            if (ungrouped.length === 0) return null;
-            return (
-              <div className="space-y-0.5">
-                <div className="px-2 py-1 text-[11px] font-medium text-[var(--e-muted)] flex items-center justify-between">
-                  <span>未分组频道</span>
-                  <span className="tabular-nums">{ungrouped.length}</span>
-                </div>
-                {ungrouped.map((ch) => {
-                  const active = activeChannel?.id === ch.id;
-                  return (
-                    <button
-                      key={ch.id}
-                      type="button"
-                      onClick={() => setActiveId(ch.id)}
-                      className={`w-full h-8 px-2.5 rounded-lg text-left text-[13px] flex items-center gap-2 cursor-pointer transition ${
-                        active
-                          ? "bg-[var(--e-active)] text-[var(--e-accent)] font-semibold"
-                          : "text-[var(--e-ink2)] hover:bg-[var(--e-hover)]"
-                      }`}
-                    >
-                      <span className="opacity-70 shrink-0">
-                        {ch.isPrivate ? <Lock size={13} /> : <Hash size={13} />}
-                      </span>
-                      <span className="flex-1 truncate">{ch.name}</span>
-                    </button>
-                  );
-                })}
+        {(() => {
+          const groupIds = new Set(groups.map((g) => g.id));
+          const ungrouped = visibleChannels.filter(
+            (c) =>
+              !groupIds.has(c.groupId) &&
+              (!chSearch.trim() || c.name.toLowerCase().includes(chSearch.toLowerCase())),
+          );
+          if (ungrouped.length === 0) return null;
+          return (
+            <div className="space-y-0.5">
+              <div className="px-2 py-1 text-[11px] font-medium text-[var(--e-muted)] flex items-center justify-between">
+                <span>未分组频道</span>
+                <span className="tabular-nums">{ungrouped.length}</span>
               </div>
-            );
-          })()}
+              {ungrouped.map((ch) => {
+                const active = activeChannel?.id === ch.id;
+                return (
+                  <button
+                    key={ch.id}
+                    type="button"
+                    onClick={() => {
+                      setActiveId(ch.id);
+                      setMobileChannelsOpen(false);
+                    }}
+                    className={`w-full h-9 md:h-8 px-2.5 rounded-lg text-left text-[13px] flex items-center gap-2 cursor-pointer transition ${
+                      active
+                        ? "bg-[var(--e-active)] text-[var(--e-accent)] font-semibold"
+                        : "text-[var(--e-ink2)] hover:bg-[var(--e-hover)]"
+                    }`}
+                  >
+                    <span className="opacity-70 shrink-0">
+                      {ch.isPrivate ? <Lock size={13} /> : <Hash size={13} />}
+                    </span>
+                    <span className="flex-1 truncate">{ch.name}</span>
+                  </button>
+                );
+              })}
+            </div>
+          );
+        })()}
+      </div>
+    </>
+  );
+
+  return (
+    <section className="h-full max-w-[1600px] w-full mx-auto px-0 py-0 md:px-6 md:py-4 flex gap-4 xl:gap-5 min-h-0">
+      {/* 移动端左侧滑出频道抽屉 */}
+      {mobileChannelsOpen && (
+        <div className="fixed inset-0 z-40 flex md:hidden">
+          <div
+            className="fixed inset-0 bg-[rgba(15,18,30,0.32)] backdrop-blur-[4px]"
+            onClick={() => setMobileChannelsOpen(false)}
+          />
+          <aside className="relative z-10 flex h-full w-[min(82vw,288px)] flex-col gap-2.5 border-r border-[var(--e-border-strong)] bg-[var(--e-surface)] p-3.5 shadow-2xl">
+            <div className="flex items-center justify-between pb-1">
+              <span className="text-[13px] font-semibold text-[var(--e-ink)]">频道列表</span>
+              <button
+                type="button"
+                aria-label="关闭频道列表"
+                onClick={() => setMobileChannelsOpen(false)}
+                className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-[var(--e-muted)] hover:bg-[var(--e-hover)] hover:text-[var(--e-ink)]"
+              >
+                <X size={15} />
+              </button>
+            </div>
+            {channelDirectoryContent}
+          </aside>
         </div>
+      )}
+
+      {/* 桌面端左侧可搜索、可折叠分组频道目录 */}
+      <aside className="w-[212px] xl:w-[232px] 2xl:w-[252px] shrink-0 hidden md:flex flex-col min-h-0 gap-2.5">
+        {channelDirectoryContent}
       </aside>
 
       {/* 中间频道主聊天卡 */}
-      <div className="flex-1 min-w-0 min-h-0 rounded-[20px] bg-[var(--e-glass)] backdrop-blur-xl border border-[var(--e-border)] shadow-[var(--e-shadow)] flex flex-col overflow-hidden">
-        <div className="px-6 py-3.5 border-b border-[var(--e-border)] flex items-center justify-between gap-2 shrink-0">
-          <div className="min-w-0">
-            <div className="flex items-center gap-2 min-w-0">
-              <span className="text-[var(--e-muted)]">
-                {activeChannel?.isPrivate ? <Lock size={14} /> : <Hash size={14} />}
-              </span>
-              <span className="font-semibold text-[15px] truncate">
-                {activeChannel?.name ?? "频道"}
-              </span>
-              {activeChannel?.isPrivate && (
-                <span className="text-[10px] px-2 py-0.5 rounded-full font-medium bg-[var(--e-active)] text-[var(--e-accent)] shrink-0">
-                  私有 · {activeChannel.access.length} 条授权
+      <div className="flex-1 min-w-0 min-h-0 rounded-none md:rounded-[20px] bg-[var(--e-glass)] backdrop-blur-xl border-0 md:border md:border-[var(--e-border)] shadow-none md:shadow-[var(--e-shadow)] flex flex-col overflow-hidden">
+        <div className="px-3 sm:px-6 py-2.5 sm:py-3.5 border-b border-[var(--e-border)] flex items-center justify-between gap-2 shrink-0">
+          <div className="flex items-center gap-2 min-w-0">
+            <button
+              type="button"
+              onClick={() => setMobileChannelsOpen(true)}
+              aria-label="展开频道列表"
+              className="inline-flex md:hidden h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-[var(--e-border)] bg-[var(--e-surface)] text-[var(--e-ink2)]"
+            >
+              <Menu size={15} />
+            </button>
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+                <span className="text-[var(--e-muted)] shrink-0">
+                  {activeChannel?.isPrivate ? <Lock size={14} /> : <Hash size={14} />}
                 </span>
+                <span className="font-semibold text-[14.5px] sm:text-[15px] truncate">
+                  {activeChannel?.name ?? "频道"}
+                </span>
+                {activeChannel?.isPrivate && (
+                  <span className="hidden sm:inline text-[10px] px-2 py-0.5 rounded-full font-medium bg-[var(--e-active)] text-[var(--e-accent)] shrink-0">
+                    私有 · {activeChannel.access.length} 条授权
+                  </span>
+                )}
+              </div>
+              {activeChannel?.description && (
+                <p className="mt-0.5 truncate text-[11px] sm:text-[11.5px] text-[var(--e-muted)]">
+                  {activeChannel.description}
+                </p>
               )}
             </div>
-            {activeChannel?.description && (
-              <p className="mt-0.5 truncate text-[11.5px] text-[var(--e-muted)]">
-                {activeChannel.description}
-              </p>
-            )}
           </div>
-          <div className="flex items-center gap-1.5 shrink-0">
-            <Button size="sm" variant="glass" onClick={() => setSearchOpen(true)}>
-              <Search size={12} />
-              <span>{t.channel.search}</span>
+          <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+            <Button
+              size="sm"
+              variant="glass"
+              aria-label={t.channel.search}
+              onClick={() => setSearchOpen(true)}
+              className="px-2 sm:px-2.5"
+            >
+              <Search size={13} />
+              <span className="hidden sm:inline">{t.channel.search}</span>
             </Button>
             {featureFlags.enableAi && (
               <Button
                 size="sm"
                 variant="ai"
+                aria-label={canModPosts ? t.channel.chatToPost : t.channel.aiSummary}
                 onClick={() =>
                   onOpenAi(
                     canModPosts
@@ -570,9 +626,12 @@ export function ChannelWorkspace({
                       : "帮我总结当前频道刚才聊了啥",
                   )
                 }
+                className="px-2 sm:px-2.5"
               >
-                <Sparkles size={12} />
-                <span>{canModPosts ? t.channel.chatToPost : t.channel.aiSummary}</span>
+                <Sparkles size={13} />
+                <span className="hidden sm:inline">
+                  {canModPosts ? t.channel.chatToPost : t.channel.aiSummary}
+                </span>
               </Button>
             )}
             {(activeChannel?.articleEnabled ||
@@ -580,10 +639,12 @@ export function ChannelWorkspace({
               <Button
                 size="sm"
                 variant={rightRail === "posts" ? "soft" : "glass"}
+                aria-label={t.channel.posts}
                 onClick={() => setRightRail((v) => (v === "posts" ? null : "posts"))}
+                className="px-2 sm:px-2.5"
               >
-                <FileText size={12} />
-                <span>
+                <FileText size={13} />
+                <span className="hidden sm:inline">
                   {t.channel.posts}
                   {(() => {
                     const cnt = forumPosts.filter((p) => p.channelId === activeChannel?.id).length;
@@ -595,10 +656,12 @@ export function ChannelWorkspace({
             <Button
               size="sm"
               variant={rightRail === "members" ? "soft" : "glass"}
+              aria-label={t.channel.members}
               onClick={() => setRightRail((v) => (v === "members" ? null : "members"))}
+              className="px-2 sm:px-2.5"
             >
-              <Users size={12} />
-              <span>{t.channel.members}</span>
+              <Users size={13} />
+              <span className="hidden sm:inline">{t.channel.members}</span>
             </Button>
           </div>
         </div>
@@ -996,9 +1059,14 @@ export function ChannelWorkspace({
         </div>
       </div>
 
-      {/* 可折叠右侧栏：在线成员 / 本频道帖子列表 */}
+      {/* 可折叠右侧栏：在线成员 / 本频道帖子列表（小屏自动变为右侧滑出抽屉） */}
       {rightRail === "members" && (
-        <aside className="hidden xl:flex w-[208px] 2xl:w-[232px] shrink-0 rounded-[20px] bg-[var(--e-glass)] backdrop-blur-xl border border-[var(--e-border)] p-4 flex-col gap-3 overflow-y-auto text-xs">
+        <>
+          <div
+            className="fixed inset-0 z-30 bg-[rgba(15,18,30,0.28)] backdrop-blur-[3px] xl:hidden"
+            onClick={() => setRightRail(null)}
+          />
+          <aside className="fixed inset-y-0 right-0 z-40 flex w-[min(84vw,296px)] shrink-0 flex-col gap-3 overflow-y-auto border-l border-[var(--e-border-strong)] bg-[var(--e-surface)] p-4 text-xs shadow-2xl xl:static xl:z-auto xl:w-[208px] xl:rounded-[20px] xl:border xl:border-[var(--e-border)] xl:bg-[var(--e-glass)] xl:shadow-none xl:backdrop-blur-xl 2xl:w-[232px]">
           <div className="font-semibold flex items-center justify-between text-[var(--e-muted)]">
             <span>{t.channel.onlineMembers(members.length)}</span>
             <button
@@ -1034,10 +1102,16 @@ export function ChannelWorkspace({
             ))}
           </div>
         </aside>
+        </>
       )}
 
       {rightRail === "posts" && activeChannel && (
-        <aside className="hidden md:flex w-[264px] 2xl:w-[296px] shrink-0 rounded-[20px] bg-[var(--e-glass)] backdrop-blur-xl border border-[var(--e-border)] p-4 flex-col gap-3 overflow-y-auto text-xs">
+        <>
+          <div
+            className="fixed inset-0 z-30 bg-[rgba(15,18,30,0.28)] backdrop-blur-[3px] md:hidden"
+            onClick={() => setRightRail(null)}
+          />
+          <aside className="fixed inset-y-0 right-0 z-40 flex w-[min(88vw,320px)] shrink-0 flex-col gap-3 overflow-y-auto border-l border-[var(--e-border-strong)] bg-[var(--e-surface)] p-4 text-xs shadow-2xl md:static md:z-auto md:w-[264px] md:rounded-[20px] md:border md:border-[var(--e-border)] md:bg-[var(--e-glass)] md:shadow-none md:backdrop-blur-xl 2xl:w-[296px]">
           {(() => {
             const chPosts = forumPosts
               .filter((p) => p.channelId === activeChannel.id)
@@ -1153,6 +1227,7 @@ export function ChannelWorkspace({
             );
           })()}
         </aside>
+        </>
       )}
 
       {/* 成员资料预览弹窗（按社群设置校验加好友与发起私聊权限） */}
