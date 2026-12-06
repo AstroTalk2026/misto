@@ -107,6 +107,8 @@ export function ChannelWorkspace({
   const [mobileChannelsOpen, setMobileChannelsOpen] = useState(false);
   const [uploadingImg, setUploadingImg] = useState(false);
   const [loadingOlder, setLoadingOlder] = useState(false);
+  const [selfMuted, setSelfMuted] = useState(false);
+  const [channelSpeakOverride, setChannelSpeakOverride] = useState<boolean | null>(null);
   const imageInputRef = useRef<HTMLInputElement | null>(null);
   const msgListRef = useRef<HTMLDivElement | null>(null);
   const skipAutoScrollRef = useRef(false);
@@ -330,14 +332,96 @@ export function ChannelWorkspace({
   };
 
   // 普通成员视角严格过滤未授权私有频道
-  const visibleChannels = channels.filter((c) => canAccessChannel(c, currentUserId, persona));
+  const effectiveRoleCode = meMember?.roleCode || persona;
+  const effectiveRoleObj = roles.find(
+    (r) => r.code === effectiveRoleCode || r.serverCode === effectiveRoleCode,
+  );
+  const visibleChannels = channels.filter(
+    (c) => canAccessChannel(c, currentUserId, effectiveRoleCode) || canAccessChannel(c, currentUserId, persona),
+  );
   const activeChannel =
     visibleChannels.find((c) => c.id === activeId) ?? visibleChannels[0] ?? null;
-  const canSpeak = activeChannel ? canSpeakInChannel(activeChannel, persona, roles) : false;
-  const canModPosts = hasPermission(persona, "manage_posts", roles);
-  const canModChannels = hasPermission(persona, "manage_channels", roles);
+
+  // 拉取当前用户在社群内的个人禁言状态
+  useEffect(() => {
+    if (!client || !activeCosmosKey || !currentUserId) {
+      setSelfMuted(false);
+      return;
+    }
+    let cancelled = false;
+    void client.cmty
+      .getMember(activeCosmosKey, currentUserId)
+      .then((m) => {
+        if (!cancelled) setSelfMuted(Boolean(m.isMuted));
+      })
+      .catch(() => {
+        if (!cancelled) setSelfMuted(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [client, activeCosmosKey, currentUserId]);
+
+  // 拉取当前频道的角色级权限覆盖（post_in_readonly）
+  useEffect(() => {
+    if (!client || !activeChannel?.id || effectiveRoleCode === "owner" || effectiveRoleCode === "cmty_owner") {
+      setChannelSpeakOverride(null);
+      return;
+    }
+    let cancelled = false;
+    const roleKeys = new Set(
+      [effectiveRoleCode, effectiveRoleObj?.serverCode, persona].filter(Boolean) as string[],
+    );
+    void client.cmch
+      .getPermissions(activeChannel.id)
+      .then((overlay) => {
+        if (cancelled) return;
+        const matchedCfg = (overlay.roleConfigs ?? []).find((rc) => roleKeys.has(rc.roleCode));
+        if (!matchedCfg) {
+          setChannelSpeakOverride(null);
+          return;
+        }
+        const perm = (matchedCfg.permissions ?? []).find(
+          (p) => p.permissionKey === "post_in_readonly",
+        );
+        setChannelSpeakOverride(perm ? perm.defaultEnabled !== false : null);
+      })
+      .catch(() => {
+        if (!cancelled) setChannelSpeakOverride(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [client, activeChannel?.id, effectiveRoleCode, effectiveRoleObj?.serverCode, persona]);
+
+  const roleCanSpeakBase = activeChannel
+    ? canSpeakInChannel(activeChannel, effectiveRoleCode, roles) ||
+      canSpeakInChannel(activeChannel, persona, roles)
+    : false;
+  const roleCanSpeak =
+    activeChannel?.speakMode === "admin_only" && channelSpeakOverride !== null
+      ? channelSpeakOverride
+      : roleCanSpeakBase;
+  const canSpeak = Boolean(activeChannel) && !selfMuted && roleCanSpeak;
+  const speakBlockReason = !activeChannel
+    ? null
+    : selfMuted
+      ? "你当前已被社群禁言，暂时无法发言"
+      : !roleCanSpeak
+        ? `当前身份「${myRoleLabel}」在禁言频道不可发言`
+        : null;
+  const canModPosts =
+    hasPermission(effectiveRoleCode, "manage_posts", roles) ||
+    hasPermission(persona, "manage_posts", roles);
+  const canModChannels =
+    hasPermission(effectiveRoleCode, "manage_channels", roles) ||
+    hasPermission(persona, "manage_channels", roles);
 
   const handleSend = async () => {
+    if (!canSpeak) {
+      if (speakBlockReason) notify(speakBlockReason);
+      return;
+    }
     const text = draft.trim();
     if (!text) return;
     const composedText = replyTarget ? `> ${replyTarget}\n${text}` : text;
@@ -1033,29 +1117,51 @@ export function ChannelWorkspace({
           </div>
         )}
 
-        {/* 输入区 */}
+        {/* 输入区（角色不可发言或个人被禁言时，输入框与发送键均保留并显式给出禁用态与原因提示） */}
         <div className="p-3 border-t border-[var(--e-border)] shrink-0">
-          {canSpeak ? (
-            <div className="rounded-xl p-1.5 pl-2.5 bg-[var(--e-bg)] border border-[var(--e-border)] flex items-center gap-2">
+          {!activeChannel ? (
+            <div className="rounded-lg py-2 text-center text-xs bg-[var(--e-subtle)] text-[var(--e-muted)]">
+              当前社群暂无可用频道，管理员可在顶栏「管理」中新建频道
+            </div>
+          ) : (
+            <div
+              className={`rounded-xl p-1.5 pl-2.5 border flex items-center gap-2 transition ${
+                canSpeak
+                  ? "bg-[var(--e-bg)] border-[var(--e-border)]"
+                  : "bg-[rgba(217,119,6,0.06)] border-[rgba(217,119,6,0.28)]"
+              }`}
+            >
               {featureFlags.enableAi && (
                 <Button
                   size="sm"
                   variant="ai"
+                  disabled={!canSpeak}
                   onClick={() => setDraft((d) => `@奇点 ${d}`)}
                 >
                   <Sparkles size={12} />
                   <span>@奇点</span>
                 </Button>
               )}
+              {!canSpeak && (
+                <VolumeX size={15} className="shrink-0 text-[#b45309]" />
+              )}
               <input
                 type="text"
-                value={draft}
+                value={canSpeak ? draft : ""}
+                disabled={!canSpeak}
+                title={speakBlockReason ?? undefined}
                 onChange={(e) => setDraft(e.target.value)}
                 onKeyDown={(e) => {
-                  if (e.key === "Enter") handleSend();
+                  if (e.key === "Enter" && canSpeak) void handleSend();
                 }}
-                placeholder={t.channel.sendPlaceholder(activeChannel?.name ?? "channel")}
-                className="flex-1 bg-transparent outline-none text-sm py-1 text-[var(--e-ink)]"
+                placeholder={
+                  speakBlockReason ?? t.channel.sendPlaceholder(activeChannel.name)
+                }
+                className={`min-w-0 flex-1 bg-transparent outline-none text-sm py-1 ${
+                  canSpeak
+                    ? "text-[var(--e-ink)]"
+                    : "cursor-not-allowed text-[#b45309] placeholder:text-[#b45309]/85 placeholder:font-medium"
+                }`}
               />
               <input
                 ref={imageInputRef}
@@ -1065,7 +1171,7 @@ export function ChannelWorkspace({
                 onChange={async (e) => {
                   const file = e.target.files?.[0];
                   e.target.value = "";
-                  if (!file || !client || !activeChannel?.id) return;
+                  if (!canSpeak || !file || !client || !activeChannel?.id) return;
                   setUploadingImg(true);
                   try {
                     const uploaded = await client.attachment.uploadFile(file, {
@@ -1106,25 +1212,30 @@ export function ChannelWorkspace({
               />
               <button
                 type="button"
-                aria-label="上传并发送图片"
-                disabled={uploadingImg}
+                aria-label={speakBlockReason ?? "上传并发送图片"}
+                title={speakBlockReason ?? "上传并发送图片"}
+                disabled={!canSpeak || uploadingImg}
                 onClick={() => imageInputRef.current?.click()}
-                className="w-8 h-8 rounded-lg inline-flex items-center justify-center text-[var(--e-muted)] hover:bg-[var(--e-hover)] cursor-pointer disabled:opacity-50"
+                className="w-8 h-8 rounded-lg inline-flex items-center justify-center text-[var(--e-muted)] hover:bg-[var(--e-hover)] cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"
               >
                 <ImageIcon size={15} />
               </button>
-              <Button variant="primary" onClick={handleSend}>
-                {t.channel.send}
+              <Button
+                variant={canSpeak ? "primary" : "soft"}
+                disabled={!canSpeak || !draft.trim()}
+                title={speakBlockReason ?? t.channel.send}
+                onClick={() => void handleSend()}
+                className={!canSpeak ? "cursor-not-allowed text-[#b45309] opacity-85" : undefined}
+              >
+                {canSpeak ? (
+                  t.channel.send
+                ) : (
+                  <>
+                    <VolumeX size={13} />
+                    <span>{selfMuted ? "已禁言" : "不可发言"}</span>
+                  </>
+                )}
               </Button>
-            </div>
-          ) : !activeChannel ? (
-            <div className="rounded-lg py-2 text-center text-xs bg-[var(--e-subtle)] text-[var(--e-muted)]">
-              当前社群暂无可用频道，管理员可在顶栏「管理」中新建频道
-            </div>
-          ) : (
-            <div className="flex items-center justify-center gap-1.5 rounded-lg border border-[rgba(217,119,6,0.22)] bg-[rgba(217,119,6,0.08)] py-2.5 text-center text-xs font-medium text-[#b45309]">
-              <VolumeX size={14} className="shrink-0" />
-              <span>当前频道已开启全员禁言，仅管理员可发言</span>
             </div>
           )}
         </div>

@@ -80,7 +80,8 @@ export function hasPermission(
   perm: PermissionCode,
   roles: readonly CosmosRole[] = DEFAULT_ROLES,
 ): boolean {
-  const role = roles.find((r) => r.code === roleCode);
+  if (roleCode === "owner" || roleCode === "cmty_owner") return true;
+  const role = roles.find((r) => r.code === roleCode || r.serverCode === roleCode);
   return role ? role.permissions.includes(perm) : false;
 }
 
