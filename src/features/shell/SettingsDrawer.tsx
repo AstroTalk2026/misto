@@ -6,10 +6,12 @@ import { useRouter } from "next/navigation";
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import {
   Check,
+  CheckCheck,
   ChevronLeft,
   ChevronRight,
   Copy,
   Flag,
+  Image as ImageIcon,
   Languages,
   LogOut,
   Maximize2,
@@ -17,6 +19,7 @@ import {
   Pencil,
   Phone,
   Pin,
+  RefreshCw,
   Search,
   Send,
   ShieldAlert,
@@ -99,10 +102,19 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
   const [dmSearch, setDmSearch] = useState("");
   const [activePeerId, setActivePeerId] = useAtom(activeDmPeerIdAtom);
   const [dmDraft, setDmDraft] = useState("");
+  const [dmUploadingImg, setDmUploadingImg] = useState(false);
+  const dmImageInputRef = useRef<HTMLInputElement | null>(null);
   const [dmHasMore, setDmHasMore] = useState<Record<string, boolean>>({});
   const [dmLoadingOlder, setDmLoadingOlder] = useState(false);
   const skipDmAutoScrollRef = useRef(false);
   const [antiFraudVisible, setAntiFraudVisible] = useState(true);
+
+  type NotifItem = Awaited<
+    ReturnType<NonNullable<ReturnType<typeof useMistoSdk>["client"]>["notification"]["pull"]>
+  >["notifications"][number];
+  const [notifItems, setNotifItems] = useState<NotifItem[]>([]);
+  const [notifUnreadCount, setNotifUnreadCount] = useState(0);
+  const [notifLoading, setNotifLoading] = useState(false);
 
   const [addFriendOpen, setAddFriendOpen] = useState(false);
   const [friendInput, setFriendInput] = useState("");
@@ -228,6 +240,26 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
     });
     return () => window.cancelAnimationFrame(raf);
   }, [drawer, activePeerId, activeMsgCount]);
+
+  useEffect(() => {
+    if (drawer !== "notifications" || !client) return;
+    let cancelled = false;
+    setNotifLoading(true);
+    void client.notification
+      .pull({ page: 1, size: 30 })
+      .then((res) => {
+        if (cancelled) return;
+        setNotifItems(res.notifications ?? []);
+        setNotifUnreadCount(res.unreadCount ?? 0);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setNotifLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [drawer, client]);
 
   if (!drawer) return null;
 
@@ -788,7 +820,30 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
                                   : "rounded-tl-[5px] border border-[var(--e-border)] bg-[var(--e-surface)] text-[var(--e-ink)]"
                             }`}
                           >
-                            <div className="whitespace-pre-wrap break-words">{m.text}</div>
+                            {(() => {
+                              const imgMatch =
+                                !m.recalled &&
+                                m.text
+                                  .trim()
+                                  .match(/^!\[([^\]]*)\]\((https?:\/\/[^)\s]+|\/[^)\s]+)\)$/);
+                              if (imgMatch) {
+                                return (
+                                  <a
+                                    href={imgMatch[2]}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="block overflow-hidden rounded-[10px]"
+                                  >
+                                    <img
+                                      src={imgMatch[2]}
+                                      alt={imgMatch[1] || "图片消息"}
+                                      className="max-h-[240px] max-w-[220px] rounded-[10px] object-cover"
+                                    />
+                                  </a>
+                                );
+                              }
+                              return <div className="whitespace-pre-wrap break-words">{m.text}</div>;
+                            })()}
                             {m.trans && !m.hideTrans && !m.recalled && (
                               <div
                                 className={`mt-2 border-t pt-1.5 text-[12px] leading-relaxed ${
@@ -860,7 +915,79 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
               </div>
 
               <div className="shrink-0 border-t border-[var(--e-border)] bg-[var(--e-surface)] p-3.5">
-                <div className="flex items-center gap-2 rounded-[13px] border border-[var(--e-border-strong)] bg-[var(--e-bg)] p-1.5 pl-3.5 transition focus-within:border-[var(--e-accent)] focus-within:bg-[var(--e-surface)]">
+                <div className="flex items-center gap-1.5 rounded-[13px] border border-[var(--e-border-strong)] bg-[var(--e-bg)] p-1.5 pl-2.5 transition focus-within:border-[var(--e-accent)] focus-within:bg-[var(--e-surface)]">
+                  <input
+                    ref={dmImageInputRef}
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={async (e) => {
+                      const file = e.target.files?.[0];
+                      e.target.value = "";
+                      if (!file || !activePeer) return;
+                      if (!client) {
+                        setToast("请先登录后再发送图片");
+                        return;
+                      }
+                      setDmUploadingImg(true);
+                      try {
+                        const up = await client.attachment.uploadFile(file, {
+                          scene: "dm_image",
+                          fileName: file.name,
+                          mimeType: file.type,
+                        });
+                        const url =
+                          up.url ||
+                          up.previewUrl ||
+                          (await client.attachment.getPreviewUrl(up.attachmentId));
+                        const content = `![${file.name}](${url})`;
+                        const res = await client.message.sendTextMessage({
+                          to: activePeer.id,
+                          content,
+                          conversationId: activePeer.conversationId,
+                          conversationType: 0 as never,
+                        });
+                        const msgId = res.serverMsgId || `dm_img_${Date.now()}`;
+                        const nextConvId = res.convId || activePeer.conversationId;
+                        setPeers((prev) =>
+                          prev.map((p) =>
+                            p.id === activePeer.id
+                              ? {
+                                  ...p,
+                                  conversationId: nextConvId,
+                                  preview: "[图片]",
+                                  time: "刚刚",
+                                  msgs: [
+                                    ...p.msgs,
+                                    {
+                                      id: msgId,
+                                      serverMsgId: res.serverMsgId,
+                                      sentAtMs: Date.now(),
+                                      from: "me",
+                                      text: content,
+                                      time: "刚刚",
+                                    },
+                                  ],
+                                }
+                              : p,
+                          ),
+                        );
+                      } catch (err) {
+                        setToast(err instanceof Error ? `图片发送失败：${err.message}` : "图片发送失败");
+                      } finally {
+                        setDmUploadingImg(false);
+                      }
+                    }}
+                  />
+                  <button
+                    type="button"
+                    aria-label="发送图片"
+                    disabled={dmUploadingImg}
+                    onClick={() => dmImageInputRef.current?.click()}
+                    className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-[var(--e-muted)] transition hover:bg-[var(--e-hover)] hover:text-[var(--e-ink)] disabled:opacity-50"
+                  >
+                    <ImageIcon className="h-4 w-4" />
+                  </button>
                   <input
                     value={dmDraft}
                     onChange={(e) => setDmDraft(e.target.value)}
@@ -871,14 +998,14 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
                       }
                     }}
                     placeholder={`发消息给 ${activePeer.name}…`}
-                    className="h-9 flex-1 bg-transparent text-[13.5px] text-[var(--e-ink)] outline-none placeholder:text-[var(--e-muted)]"
+                    className="h-9 min-w-0 flex-1 bg-transparent text-[13.5px] text-[var(--e-ink)] outline-none placeholder:text-[var(--e-muted)]"
                   />
                   <Button
                     variant="primary"
                     size="md"
-                    disabled={!dmDraft.trim()}
+                    disabled={!dmDraft.trim() || dmUploadingImg}
                     onClick={() => void sendDm()}
-                    className="h-9 rounded-[10px] px-3.5"
+                    className="h-9 shrink-0 rounded-[10px] px-3.5"
                   >
                     <Send className="h-3.5 w-3.5" />
                     <span>发送</span>
@@ -1033,16 +1160,164 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
                     ))}
                   </div>
                 </div>
-              ) : (
-                <div className="flex flex-col items-center justify-center py-20 text-center">
-                  <p className="text-[13px] font-medium text-[var(--e-ink2)]">
-                    {t.drawer.noNotifications}
-                  </p>
-                  <p className="mt-1 text-[12px] text-[var(--e-muted)]">
-                    {t.drawer.noNotificationsHint}
-                  </p>
+              ) : null}
+
+              {/* 服务端通知收件箱（接入 client.notification.pull / markRead / markAllRead / delete） */}
+              <div className="rounded-[16px] bg-[var(--e-surface)] p-3.5 shadow-[0_4px_18px_rgba(20,22,31,0.04)]">
+                <div className="mb-2.5 flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 text-[12px] font-semibold text-[var(--e-ink)]">
+                    <span>站内通知</span>
+                    {notifUnreadCount > 0 && (
+                      <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-[var(--e-accent)] px-1 text-[10px] font-semibold text-white">
+                        {notifUnreadCount}
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-1">
+                    {notifUnreadCount > 0 && client && (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={async () => {
+                          try {
+                            await client.notification.markAllRead();
+                            setNotifItems((prev) => prev.map((n) => ({ ...n, read: true })));
+                            setNotifUnreadCount(0);
+                            setToast("已将全部通知标为已读");
+                          } catch {
+                            setToast("标记已读失败");
+                          }
+                        }}
+                      >
+                        <CheckCheck className="h-3.5 w-3.5" />
+                        <span>全部已读</span>
+                      </Button>
+                    )}
+                    {client && (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        disabled={notifLoading}
+                        aria-label="刷新通知"
+                        onClick={async () => {
+                          setNotifLoading(true);
+                          try {
+                            const res = await client.notification.pull({ page: 1, size: 30 });
+                            setNotifItems(res.notifications ?? []);
+                            setNotifUnreadCount(res.unreadCount ?? 0);
+                          } finally {
+                            setNotifLoading(false);
+                          }
+                        }}
+                      >
+                        <RefreshCw className={`h-3.5 w-3.5 ${notifLoading ? "animate-spin" : ""}`} />
+                      </Button>
+                    )}
+                  </div>
                 </div>
-              )}
+
+                {notifLoading && notifItems.length === 0 ? (
+                  <div className="py-10 text-center text-[12px] text-[var(--e-muted)]">
+                    正在同步通知…
+                  </div>
+                ) : notifItems.length === 0 ? (
+                  <div className="flex flex-col items-center justify-center py-10 text-center">
+                    <p className="text-[13px] font-medium text-[var(--e-ink2)]">
+                      {t.drawer.noNotifications}
+                    </p>
+                    <p className="mt-1 text-[12px] text-[var(--e-muted)]">
+                      {t.drawer.noNotificationsHint}
+                    </p>
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    {notifItems.map((item) => {
+                      const kindLabel =
+                        item.kind === "cmty"
+                          ? "社群"
+                          : item.kind === "contact"
+                            ? "联系人"
+                            : "群组";
+                      const actorName = item.actor?.nickname || item.actor?.userId || "系统";
+                      const summaryText =
+                        item.templateArgs?.message ||
+                        item.templateArgs?.content ||
+                        item.templateArgs?.title ||
+                        item.templateArgs?.communityName ||
+                        item.operation ||
+                        item.templateKey;
+                      return (
+                        <div
+                          key={item.eventId}
+                          onClick={async () => {
+                            if (item.read || !client) return;
+                            try {
+                              await client.notification.markRead([item.eventId]);
+                              setNotifItems((prev) =>
+                                prev.map((n) =>
+                                  n.eventId === item.eventId ? { ...n, read: true } : n,
+                                ),
+                              );
+                              setNotifUnreadCount((c) => Math.max(0, c - 1));
+                            } catch {
+                              /* 忽略单条已读失败 */
+                            }
+                          }}
+                          className={`group relative cursor-pointer rounded-[12px] border p-3 transition ${
+                            item.read
+                              ? "border-[var(--e-border)] bg-[var(--e-bg)]"
+                              : "border-[var(--e-accent)]/30 bg-[var(--e-active)]/50"
+                          }`}
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="flex min-w-0 items-center gap-1.5">
+                              {!item.read && (
+                                <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--e-accent)]" />
+                              )}
+                              <span className="rounded bg-[var(--e-subtle)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--e-ink2)]">
+                                {kindLabel}
+                              </span>
+                              <span className="truncate text-[12.5px] font-semibold text-[var(--e-ink)]">
+                                {actorName}
+                              </span>
+                            </div>
+                            <div className="flex shrink-0 items-center gap-1.5">
+                              <span className="text-[10.5px] text-[var(--e-muted)]">
+                                {formatShortTime(item.occurredAt)}
+                              </span>
+                              <button
+                                type="button"
+                                aria-label="删除通知"
+                                onClick={async (e) => {
+                                  e.stopPropagation();
+                                  if (!client) return;
+                                  try {
+                                    await client.notification.delete([item.eventId]);
+                                    setNotifItems((prev) =>
+                                      prev.filter((n) => n.eventId !== item.eventId),
+                                    );
+                                    if (!item.read) {
+                                      setNotifUnreadCount((c) => Math.max(0, c - 1));
+                                    }
+                                  } catch {
+                                    setToast("删除通知失败");
+                                  }
+                                }}
+                                className="cursor-pointer rounded p-0.5 text-[var(--e-muted)] opacity-0 transition hover:bg-[var(--e-hover)] hover:text-[var(--e-danger)] group-hover:opacity-100"
+                              >
+                                <X className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                          </div>
+                          <p className="mt-1 line-clamp-2 text-[12px] leading-relaxed text-[var(--e-ink2)]">
+                            {summaryText}
+                          </p>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
             </div>
           )}
 
