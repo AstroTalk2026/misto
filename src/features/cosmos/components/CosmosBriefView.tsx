@@ -1,5 +1,6 @@
 "use client";
 /** 今日宇宙简报（Bento 仪表盘）：全量基于 @astro/sdk 真实封面、在线人数、置顶/精华帖、语音大厅、成员头衔、频道导航与私聊动态。 */
+import { useState } from "react";
 import { useAtomValue, useSetAtom } from "jotai";
 import {
   ArrowRight,
@@ -39,6 +40,7 @@ import {
   resolveCommunityRoleName,
 } from "../permissions";
 import type { ManageTab } from "./CosmosManageModal";
+import { CosmosMemberDirectoryDialog } from "./CosmosMemberDirectoryDialog";
 import { activeSpaceTabAtom } from "@/shared/state/appAtoms";
 import { useI18n } from "@/shared/i18n";
 import { Button } from "@/shared/ui/Button";
@@ -79,6 +81,7 @@ export function CosmosBriefView({ onOpenInvite, onOpenManage }: CosmosBriefViewP
   const setForumReturnTab = useSetAtom(forumReturnTabAtom);
   const setToast = useSetAtom(toastAtom);
   const { joinedRoom } = useVoiceRoom();
+  const [memberDirOpen, setMemberDirOpen] = useState(false);
 
   const current = cosmosList.find((c) => c.key === activeKey) ?? cosmosList[0];
   if (!current) return null;
@@ -107,11 +110,6 @@ export function CosmosBriefView({ onOpenInvite, onOpenManage }: CosmosBriefViewP
     (canApproveJoin && joinRequests.length > 0) || (canManagePosts && pendingReviewPostsCount > 0);
   const totalMemberCount = current.members || members.length;
   const totalOnlineCount = current.online || members.length;
-  const canManageMembers =
-    persona === "owner" ||
-    persona === "admin" ||
-    hasPermission(persona, "manage_roles", roles) ||
-    hasPermission(persona, "approve_join", roles);
 
   // 优先展示有自定义头衔或管理身份的活跃成员
   const highlightedMembers = members
@@ -519,15 +517,13 @@ export function CosmosBriefView({ onOpenInvite, onOpenManage }: CosmosBriefViewP
             {totalMemberCount > highlightedMembers.length && (
               <div className="mt-3 flex items-center justify-between gap-2 border-t border-[var(--e-border)] pt-2.5 text-[11.5px] text-[var(--e-muted)]">
                 <span>仅展示核心与部分活跃成员</span>
-                {canManageMembers && onOpenManage && (
-                  <button
-                    type="button"
-                    onClick={() => onOpenManage("members")}
-                    className="cursor-pointer font-medium text-[var(--e-accent)] hover:underline"
-                  >
-                    检索全部 {formatCompactCount(totalMemberCount)} 人
-                  </button>
-                )}
+                <button
+                  type="button"
+                  onClick={() => setMemberDirOpen(true)}
+                  className="cursor-pointer font-medium text-[var(--e-accent)] hover:underline"
+                >
+                  查看全部 {formatCompactCount(totalMemberCount)} 人
+                </button>
               </div>
             )}
           </article>
@@ -578,6 +574,14 @@ export function CosmosBriefView({ onOpenInvite, onOpenManage }: CosmosBriefViewP
           ))}
         </div>
       </article>
+      {/* 面向全体成员的社群成员列表弹窗（不跳转管理后台） */}
+      <CosmosMemberDirectoryDialog
+        open={memberDirOpen}
+        onClose={() => setMemberDirOpen(false)}
+        communityId={current.key}
+        communityName={current.name}
+        roles={roles}
+      />
     </section>
   );
 }

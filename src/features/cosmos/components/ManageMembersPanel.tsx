@@ -281,9 +281,9 @@ export function ManageMembersPanel({
 
   return (
     <div className="space-y-4">
-      {/* 顶部搜索与筛选工具栏（服务端检索，支持万人社群） */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5">
-        <div className="relative min-w-[220px] flex-1">
+      {/* 顶部搜索与筛选工具栏（服务端检索，支持万人社群与窄屏自适应） */}
+      <div className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+        <div className="relative min-w-0 w-full sm:min-w-[200px] sm:flex-1">
           <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-[var(--e-text-3)]" />
           <input
             value={keywordInput}

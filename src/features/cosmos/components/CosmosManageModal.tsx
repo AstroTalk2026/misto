@@ -678,9 +678,57 @@ export function CosmosManageModal({ open, initialTab = "general", onClose }: Cos
         }
       >
         <div className="flex min-h-0 flex-1 flex-col md:flex-row">
-          {/* 窄屏顶部固定分段切换 */}
-          <div className="shrink-0 overflow-x-auto border-b border-[var(--e-border-subtle)] bg-[var(--e-surface-soft)]/70 px-4 py-2.5 md:hidden">
-            <SegmentedControl value={tab} onChange={setTab} options={availableTabs} />
+          {/* 移动端顶部横向可滑动胶囊导航（带图标与角标，拇指友好） */}
+          <div className="flex shrink-0 items-center gap-1.5 overflow-x-auto border-b border-[var(--e-border-subtle)] bg-[var(--e-surface-soft)]/70 px-3 py-2 md:hidden">
+            {availableTabs.map((item) => {
+              const active = tab === item.value;
+              const Icon =
+                item.value === "general"
+                  ? Settings2
+                  : item.value === "channels"
+                    ? Hash
+                    : item.value === "roles"
+                      ? Shield
+                      : item.value === "posts"
+                        ? FileText
+                        : item.value === "members"
+                          ? Users
+                          : item.value === "safety"
+                            ? ShieldAlert
+                            : Link2;
+              const badgeCount =
+                item.value === "posts"
+                  ? pendingPostsCount
+                  : item.value === "safety"
+                    ? pendingJoinsCount
+                    : 0;
+              return (
+                <button
+                  key={item.value}
+                  type="button"
+                  onClick={() => setTab(item.value)}
+                  className={`inline-flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full px-3 py-1.5 text-[12px] transition-colors ${
+                    active
+                      ? "bg-[var(--e-accent)] font-semibold text-white shadow-xs"
+                      : "border border-[var(--e-border)] bg-[var(--e-surface)] font-medium text-[var(--e-text-2)]"
+                  }`}
+                >
+                  <Icon className="h-3.5 w-3.5 shrink-0" />
+                  <span>{item.label}</span>
+                  {badgeCount > 0 && (
+                    <span
+                      className={`inline-flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] font-semibold ${
+                        active
+                          ? "bg-white/25 text-white"
+                          : "bg-[var(--e-accent)] text-white"
+                      }`}
+                    >
+                      {badgeCount > 99 ? "99+" : badgeCount}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
           </div>
 
           {/* 宽屏左侧固定导航栏（切 Tab 弹窗宽高完全不变、零跳动） */}
@@ -735,7 +783,7 @@ export function CosmosManageModal({ open, initialTab = "general", onClose }: Cos
           {/* 右侧独立滚动内容区 */}
           <div
             ref={contentScrollRef}
-            className="min-w-0 flex-1 overflow-y-auto px-6 py-5"
+            className="min-w-0 flex-1 overflow-y-auto px-3.5 py-4 sm:px-6 sm:py-5"
           >
             {/* 宇宙基础设置 */}
           {tab === "general" && (

@@ -281,13 +281,14 @@ export function ManageSafetyPanel({
               （无需翻页，收到举报 ID 即可秒级处置）
             </span>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
             <input
               value={quickUserId}
               onChange={(e) => setQuickUserId(e.target.value)}
               placeholder="输入目标用户 ID…"
-              className="h-8.5 min-w-[200px] flex-1 rounded-[9px] border border-[var(--e-border)] bg-[var(--e-surface-solid)] px-3 text-[12.5px] text-[var(--e-text)] placeholder:text-[var(--e-text-3)] focus:border-[var(--e-accent)] focus:outline-none"
+              className="h-8.5 min-w-0 w-full rounded-[9px] border border-[var(--e-border)] bg-[var(--e-surface-solid)] px-3 text-[12.5px] text-[var(--e-text)] placeholder:text-[var(--e-text-3)] focus:border-[var(--e-accent)] focus:outline-none sm:min-w-[200px] sm:flex-1"
             />
+            <div className="flex flex-wrap items-center gap-1.5">
             <Button
               variant="soft"
               size="sm"
@@ -315,6 +316,7 @@ export function ManageSafetyPanel({
               <Ban className="h-3 w-3" />
               永久封禁
             </Button>
+            </div>
           </div>
         </div>
       )}
