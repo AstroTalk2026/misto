@@ -519,7 +519,7 @@ export function useMistoSdkSync() {
     }
     let cancelled = false;
     setSyncing(true);
-    setProfile({ name: user.nickname || user.userId, bio: `Misto ID · ${user.userId}` });
+    setProfile({ name: user.nickname || user.userId, bio: "奇点俱乐部成员" });
 
     void (async () => {
       try {

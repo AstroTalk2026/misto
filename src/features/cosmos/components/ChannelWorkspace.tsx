@@ -1329,9 +1329,6 @@ export function ChannelWorkspace({
                     </span>
                   )}
                 </div>
-                <div className="mt-0.5 text-[12px] text-[var(--e-muted)]">
-                  ID · {previewMember.id}
-                </div>
                 <div className="mt-1.5">
                   <span className="inline-flex rounded-[6px] bg-[var(--e-active)] px-2 py-0.5 text-[11px] font-medium text-[var(--e-accent)]">
                     {resolveRoleLabel(previewMember.roleCode, previewMember.roleName)}

@@ -403,7 +403,6 @@ export function ManageSafetyPanel({
                         <span className="truncate text-[13px] font-semibold text-[var(--e-text)]">
                           {rec.nickname?.trim() || rec.userId}
                         </span>
-                        <span className="text-[11px] text-[var(--e-text-3)]">ID: {rec.userId}</span>
                         {reqTime && (
                           <span className="text-[11px] text-[var(--e-text-3)]">· {reqTime}</span>
                         )}
@@ -501,7 +500,6 @@ export function ManageSafetyPanel({
                           {untilStr ? `封禁至 ${untilStr}` : "永久封禁"}
                         </span>
                       </div>
-                      <div className="text-[11px] text-[var(--e-text-3)]">ID: {bm.userId}</div>
                     </div>
                     <Button
                       variant="soft"
@@ -607,7 +605,6 @@ export function ManageSafetyPanel({
                           {untilStr ? `禁言至 ${untilStr}` : "永久禁言"}
                         </span>
                       </div>
-                      <div className="text-[11px] text-[var(--e-text-3)]">ID: {m.userId}</div>
                     </div>
                     <Button
                       variant="soft"

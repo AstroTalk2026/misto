@@ -72,6 +72,7 @@ interface CosmosMemberDirectoryDialogProps {
   onClose: () => void;
   communityId: string;
   communityName: string;
+  ownerId?: string;
   roles: readonly CosmosRole[];
 }
 
@@ -80,6 +81,7 @@ export function CosmosMemberDirectoryDialog({
   onClose,
   communityId,
   communityName,
+  ownerId,
   roles,
 }: CosmosMemberDirectoryDialogProps) {
   const { client, user } = useMistoSdk();
@@ -253,7 +255,11 @@ export function CosmosMemberDirectoryDialog({
             <div className="space-y-2">
               {rows.map((m) => {
                 const displayName = m.nickname?.trim() || m.userId;
-                const roleCode = resolveRoleCode(m, roles);
+                const resolvedCode = resolveRoleCode(m, roles);
+                const roleCode =
+                  resolvedCode === "owner" || (Boolean(ownerId) && m.userId === ownerId)
+                    ? "owner"
+                    : resolvedCode;
                 const roleLabel = resolveCommunityRoleName(roles, roleCode);
                 const joinedDate = formatJoinedDate(m.joinedAt);
                 const isSelf = user?.userId === m.userId;
@@ -295,10 +301,11 @@ export function CosmosMemberDirectoryDialog({
                             <span>{roleLabel}</span>
                           </span>
                         </div>
-                        <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[11px] text-[var(--e-muted)]">
-                          <span className="truncate font-mono opacity-80">ID: {m.userId}</span>
-                          {joinedDate && <span>· 加入于 {joinedDate}</span>}
-                        </div>
+                        {joinedDate && (
+                          <div className="mt-0.5 text-[11px] text-[var(--e-muted)]">
+                            加入于 {joinedDate}
+                          </div>
+                        )}
                       </div>
                     </div>
 

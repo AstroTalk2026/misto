@@ -73,6 +73,8 @@ function resolveMemberRoleCode(m: CmtyMemberRow, roles: CosmosRole[]): string {
 
 interface ManageMembersPanelProps {
   communityId: string;
+  ownerId?: string;
+  isOwner: boolean;
   roles: CosmosRole[];
   canManageRoles: boolean;
   canModerate: boolean;
@@ -100,6 +102,8 @@ const BAN_DURATIONS: { value: string; label: string; seconds?: number }[] = [
 
 export function ManageMembersPanel({
   communityId,
+  ownerId,
+  isOwner,
   roles,
   canManageRoles,
   canModerate,
@@ -357,11 +361,19 @@ export function ManageMembersPanel({
         ) : (
           rows.map((m) => {
             const displayName = m.nickname?.trim() || m.userId;
-            const roleCode = resolveMemberRoleCode(m, roles);
+            const resolvedCode = resolveMemberRoleCode(m, roles);
+            const isOwnerRow =
+              resolvedCode === "owner" || (Boolean(ownerId) && m.userId === ownerId);
+            const roleCode = isOwnerRow ? "owner" : resolvedCode;
+            const isAdminRow = roleCode === "admin" || roleCode === "cmty_admin";
             const matchedRole = roles.find((r) => r.code === roleCode || r.serverCode === roleCode);
             const roleName = resolveCommunityRoleName(roles, roleCode, matchedRole?.name);
             const joinedDate = formatDateShort(m.joinedAt);
             const muteUntilStr = formatDateShort(m.muteUntil);
+            const canChangeThisRole =
+              canManageRoles && !isOwnerRow && (!isAdminRow || isOwner);
+            const canModerateThisMember =
+              canModerate && !isOwnerRow && (!isAdminRow || isOwner);
 
             return (
               <div
@@ -388,16 +400,17 @@ export function ManageMembersPanel({
                           </span>
                         )}
                       </div>
-                      <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[11px] text-[var(--e-text-3)]">
-                        <span className="truncate font-mono">ID: {m.userId}</span>
-                        {joinedDate && <span>· 加入于 {joinedDate}</span>}
-                      </div>
+                      {joinedDate && (
+                        <div className="mt-0.5 text-[11px] text-[var(--e-text-3)]">
+                          加入于 {joinedDate}
+                        </div>
+                      )}
                     </div>
                   </div>
 
-                  {/* 角色选择/展示固定在右侧 */}
+                  {/* 角色选择/展示固定在右侧（社群主角色不可直接更换，仅支持在社群设置中转让） */}
                   <div className="shrink-0">
-                    {canManageRoles && roleCode !== "owner" ? (
+                    {canChangeThisRole ? (
                       <select
                         value={matchedRole?.code ?? "member"}
                         onChange={(e) => void handleAssignRole(m, e.target.value)}
@@ -410,15 +423,18 @@ export function ManageMembersPanel({
                         ))}
                       </select>
                     ) : (
-                      <span className="inline-flex rounded-full bg-[var(--e-surface-soft)] px-2.5 py-1 text-[11px] font-medium text-[var(--e-text-2)]">
-                        {roleName}
+                      <span
+                        title={isOwnerRow ? "社群主角色不可直接更换，请前往「社群设置」进行转让" : undefined}
+                        className="inline-flex rounded-full bg-[var(--e-surface-soft)] px-2.5 py-1 text-[11px] font-medium text-[var(--e-text-2)]"
+                      >
+                        {isOwnerRow ? `${roleName} · 仅可转让` : roleName}
                       </span>
                     )}
                   </div>
                 </div>
 
                 {/* 管理处罚操作栏（独立底栏，手机与桌面都清晰防误触） */}
-                {canModerate && roleCode !== "owner" && (
+                {canModerateThisMember && (
                   <div className="mt-2.5 flex flex-wrap items-center justify-end gap-1.5 border-t border-[var(--e-border-subtle)] pt-2">
                     {m.isMuted ? (
                       <Button variant="soft" size="sm" onClick={() => void handleUnmute(m)}>
@@ -530,7 +546,6 @@ export function ManageMembersPanel({
                 ? `封禁成员 · ${actionModal.name}`
                 : ""
         }
-        subtitle={actionModal ? `用户 ID：${actionModal.userId}` : undefined}
         size="sm"
         footer={
           <>

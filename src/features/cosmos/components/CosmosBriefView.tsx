@@ -580,6 +580,7 @@ export function CosmosBriefView({ onOpenInvite, onOpenManage }: CosmosBriefViewP
         onClose={() => setMemberDirOpen(false)}
         communityId={current.key}
         communityName={current.name}
+        ownerId={current.ownerId}
         roles={roles}
       />
     </section>

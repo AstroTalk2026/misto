@@ -1967,6 +1967,8 @@ export function CosmosManageModal({ open, initialTab = "general", onClose }: Cos
           {tab === "members" && (canManageRoles || canApproveJoin || isOwner) && (
             <ManageMembersPanel
               communityId={currentCosmos.key}
+              ownerId={currentCosmos.ownerId}
+              isOwner={isOwner}
               roles={roles}
               canManageRoles={canManageRoles}
               canModerate={canManageRoles || canApproveJoin || isOwner}
