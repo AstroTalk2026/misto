@@ -28,10 +28,12 @@ export function CosmosSwitcher({
   onOpenDiscoverRef,
   onOpenCreateRef,
   onEnterCosmos,
+  hideTrigger = false,
 }: {
   onOpenDiscoverRef?: { current: () => void };
   onOpenCreateRef?: { current: () => void };
   onEnterCosmos?: (key: string) => void;
+  hideTrigger?: boolean;
 }) {
   const { client } = useMistoSdk();
   const [cosmosList, setCosmosList] = useAtom(cosmosListAtom);
@@ -155,7 +157,8 @@ export function CosmosSwitcher({
   };
 
   return (
-    <div className="relative">
+    <div className={hideTrigger ? "contents" : "relative"}>
+      {!hideTrigger && (
       <button
         type="button"
         onClick={() => setMenuOpen((o) => !o)}
@@ -186,8 +189,9 @@ export function CosmosSwitcher({
         )}
         <ChevronDown size={13} className="text-[var(--e-muted)]" />
       </button>
+      )}
 
-      {menuOpen && (
+      {!hideTrigger && menuOpen && (
         <>
           <div className="fixed inset-0 z-40" onClick={() => setMenuOpen(false)} />
           <div className="fixed left-3 right-3 top-14 z-50 rounded-[14px] bg-[var(--e-surface)] border border-[var(--e-border-strong)] shadow-[var(--e-dialog-shadow)] p-2 space-y-1 sm:absolute sm:left-0 sm:right-auto sm:top-11 sm:w-80">

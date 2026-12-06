@@ -52,6 +52,13 @@ interface CosmosBriefViewProps {
   onOpenManage?: (tab: ManageTab) => void;
 }
 
+function formatCompactCount(count: number): string {
+  if (count >= 10000) {
+    return `${(count / 10000).toFixed(1).replace(/\.0$/, "")}万`;
+  }
+  return count.toLocaleString();
+}
+
 export function CosmosBriefView({ onOpenInvite, onOpenManage }: CosmosBriefViewProps) {
   const { t } = useI18n();
   const { user } = useMistoSdk();
@@ -98,6 +105,13 @@ export function CosmosBriefView({ onOpenInvite, onOpenManage }: CosmosBriefViewP
   const pendingReviewPostsCount = posts.filter((p) => p.previewable && !p.previewApproved).length;
   const showAdminTodo =
     (canApproveJoin && joinRequests.length > 0) || (canManagePosts && pendingReviewPostsCount > 0);
+  const totalMemberCount = current.members || members.length;
+  const totalOnlineCount = current.online || members.length;
+  const canManageMembers =
+    persona === "owner" ||
+    persona === "admin" ||
+    hasPermission(persona, "manage_roles", roles) ||
+    hasPermission(persona, "approve_join", roles);
 
   // 优先展示有自定义头衔或管理身份的活跃成员
   const highlightedMembers = members
@@ -234,13 +248,19 @@ export function CosmosBriefView({ onOpenInvite, onOpenManage }: CosmosBriefViewP
 
           {/* 实时核心指标胶囊 */}
           <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-[var(--e-border)] pt-3.5 text-[12px]">
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--e-success-soft)] px-3 py-1 font-medium text-[var(--e-success)]">
+            <span
+              title={totalOnlineCount.toLocaleString()}
+              className="inline-flex items-center gap-1.5 rounded-full bg-[var(--e-success-soft)] px-3 py-1 font-medium text-[var(--e-success)]"
+            >
               <span className="h-2 w-2 rounded-full bg-[var(--e-online)]" />
-              {t("brief_online_count", { count: current.online || members.length })}
+              {t("brief_online_count", { count: formatCompactCount(totalOnlineCount) })}
             </span>
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--e-subtle)] px-3 py-1 font-medium text-[var(--e-ink2)]">
+            <span
+              title={totalMemberCount.toLocaleString()}
+              className="inline-flex items-center gap-1.5 rounded-full bg-[var(--e-subtle)] px-3 py-1 font-medium text-[var(--e-ink2)]"
+            >
               <Users className="h-3.5 w-3.5 text-[var(--e-muted)]" />
-              {t("brief_members_count", { count: current.members || members.length })}
+              {t("brief_members_count", { count: formatCompactCount(totalMemberCount) })}
             </span>
             <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--e-subtle)] px-3 py-1 font-medium text-[var(--e-ink2)]">
               <Hash className="h-3.5 w-3.5 text-[var(--e-muted)]" />
@@ -464,8 +484,11 @@ export function CosmosBriefView({ onOpenInvite, onOpenManage }: CosmosBriefViewP
                   {t("brief_active_members")}
                 </h2>
               </div>
-              <span className="text-[11.5px] tabular-nums text-[var(--e-muted)]">
-                {current.members || members.length}
+              <span
+                title={totalMemberCount.toLocaleString()}
+                className="text-[11.5px] tabular-nums text-[var(--e-muted)]"
+              >
+                {formatCompactCount(totalMemberCount)}
               </span>
             </div>
 
@@ -493,6 +516,20 @@ export function CosmosBriefView({ onOpenInvite, onOpenManage }: CosmosBriefViewP
                 </div>
               ))}
             </div>
+            {totalMemberCount > highlightedMembers.length && (
+              <div className="mt-3 flex items-center justify-between gap-2 border-t border-[var(--e-border)] pt-2.5 text-[11.5px] text-[var(--e-muted)]">
+                <span>仅展示核心与部分活跃成员</span>
+                {canManageMembers && onOpenManage && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenManage("members")}
+                    className="cursor-pointer font-medium text-[var(--e-accent)] hover:underline"
+                  >
+                    检索全部 {formatCompactCount(totalMemberCount)} 人
+                  </button>
+                )}
+              </div>
+            )}
           </article>
         </div>
       </div>

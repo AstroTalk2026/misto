@@ -243,8 +243,11 @@ function MistoShellInner() {
               {t.brand}
             </span>
           </button>
-          <span className="hidden opacity-20 sm:inline shrink-0">/</span>
+          {!coldStart && !hubOpen && (
+            <span className="hidden opacity-20 sm:inline shrink-0">/</span>
+          )}
           <CosmosSwitcher
+            hideTrigger={hubOpen || coldStart}
             onOpenDiscoverRef={openDiscoverRef}
             onOpenCreateRef={openCreateRef}
             onEnterCosmos={(key) => {
@@ -392,8 +395,8 @@ function MistoShellInner() {
       {/* 1v1 实时音视频通话（TRTC） */}
       <ActiveCallOverlay />
 
-      {/* 主工作区 */}
-      <main className="relative z-10 flex min-h-0 flex-1 flex-col overflow-y-auto">
+      {/* 主工作区（不设独立 z-index 层叠上下文，确保移动端侧滑抽屉可完整覆盖顶栏与底栏） */}
+      <main className="relative flex min-h-0 flex-1 flex-col overflow-y-auto">
         {hubOpen ? (
           <CosmosHubView
             onOpenCreate={() => openCreateRef.current()}

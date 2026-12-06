@@ -100,7 +100,7 @@ export function ChannelWorkspace({
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const [draft, setDraft] = useState("");
   const [replyTarget, setReplyTarget] = useState<string | null>(null);
-  const [rightRail, setRightRail] = useState<"members" | "posts" | null>("members");
+  const [rightRail, setRightRail] = useState<"members" | "posts" | null>(null);
   const [dismissedPostStrip, setDismissedPostStrip] = useState<Record<string, boolean>>({});
   const [safetyBannerVisible, setSafetyBannerVisible] = useState(true);
   const [mobileChannelsOpen, setMobileChannelsOpen] = useState(false);
@@ -543,12 +543,12 @@ export function ChannelWorkspace({
     <section className="h-full max-w-[1600px] w-full mx-auto px-0 py-0 md:px-6 md:py-4 flex gap-4 xl:gap-5 min-h-0">
       {/* 移动端左侧滑出频道抽屉 */}
       {mobileChannelsOpen && (
-        <div className="fixed inset-0 z-40 flex md:hidden">
+        <div className="fixed inset-0 z-[60] flex md:hidden">
           <div
             className="fixed inset-0 bg-[rgba(15,18,30,0.32)] backdrop-blur-[4px]"
             onClick={() => setMobileChannelsOpen(false)}
           />
-          <aside className="relative z-10 flex h-full w-[min(82vw,288px)] flex-col gap-2.5 border-r border-[var(--e-border-strong)] bg-[var(--e-surface)] p-3.5 shadow-2xl">
+          <aside className="relative z-10 flex h-full w-[min(82vw,288px)] flex-col gap-2.5 border-r border-[var(--e-border-strong)] bg-[var(--e-surface)] p-3.5 pt-[max(0.875rem,env(safe-area-inset-top))] pb-[max(0.875rem,env(safe-area-inset-bottom))] shadow-2xl">
             <div className="flex items-center justify-between pb-1">
               <span className="text-[13px] font-semibold text-[var(--e-ink)]">频道列表</span>
               <button
@@ -1059,14 +1059,14 @@ export function ChannelWorkspace({
         </div>
       </div>
 
-      {/* 可折叠右侧栏：在线成员 / 本频道帖子列表（小屏自动变为右侧滑出抽屉） */}
+      {/* 可折叠右侧栏：在线成员 / 本频道帖子列表（小屏自动变为右侧滑出抽屉，层级高于顶栏与底栏） */}
       {rightRail === "members" && (
         <>
           <div
-            className="fixed inset-0 z-30 bg-[rgba(15,18,30,0.28)] backdrop-blur-[3px] xl:hidden"
+            className="fixed inset-0 z-[55] bg-[rgba(15,18,30,0.28)] backdrop-blur-[3px] xl:hidden"
             onClick={() => setRightRail(null)}
           />
-          <aside className="fixed inset-y-0 right-0 z-40 flex w-[min(84vw,296px)] shrink-0 flex-col gap-3 overflow-y-auto border-l border-[var(--e-border-strong)] bg-[var(--e-surface)] p-4 text-xs shadow-2xl xl:static xl:z-auto xl:w-[208px] xl:rounded-[20px] xl:border xl:border-[var(--e-border)] xl:bg-[var(--e-glass)] xl:shadow-none xl:backdrop-blur-xl 2xl:w-[232px]">
+          <aside className="fixed inset-y-0 right-0 z-[60] flex w-[min(84vw,296px)] shrink-0 flex-col gap-3 overflow-y-auto border-l border-[var(--e-border-strong)] bg-[var(--e-surface)] p-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] text-xs shadow-2xl xl:static xl:z-auto xl:w-[208px] xl:rounded-[20px] xl:border xl:border-[var(--e-border)] xl:bg-[var(--e-glass)] xl:p-4 xl:shadow-none xl:backdrop-blur-xl 2xl:w-[232px]">
           <div className="font-semibold flex items-center justify-between text-[var(--e-muted)]">
             <span>{t.channel.onlineMembers(members.length)}</span>
             <button
@@ -1108,10 +1108,10 @@ export function ChannelWorkspace({
       {rightRail === "posts" && activeChannel && (
         <>
           <div
-            className="fixed inset-0 z-30 bg-[rgba(15,18,30,0.28)] backdrop-blur-[3px] md:hidden"
+            className="fixed inset-0 z-[55] bg-[rgba(15,18,30,0.28)] backdrop-blur-[3px] md:hidden"
             onClick={() => setRightRail(null)}
           />
-          <aside className="fixed inset-y-0 right-0 z-40 flex w-[min(88vw,320px)] shrink-0 flex-col gap-3 overflow-y-auto border-l border-[var(--e-border-strong)] bg-[var(--e-surface)] p-4 text-xs shadow-2xl md:static md:z-auto md:w-[264px] md:rounded-[20px] md:border md:border-[var(--e-border)] md:bg-[var(--e-glass)] md:shadow-none md:backdrop-blur-xl 2xl:w-[296px]">
+          <aside className="fixed inset-y-0 right-0 z-[60] flex w-[min(88vw,320px)] shrink-0 flex-col gap-3 overflow-y-auto border-l border-[var(--e-border-strong)] bg-[var(--e-surface)] p-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] text-xs shadow-2xl md:static md:z-auto md:w-[264px] md:rounded-[20px] md:border md:border-[var(--e-border)] md:bg-[var(--e-glass)] md:p-4 md:shadow-none md:backdrop-blur-xl 2xl:w-[296px]">
           {(() => {
             const chPosts = forumPosts
               .filter((p) => p.channelId === activeChannel.id)
