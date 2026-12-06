@@ -478,62 +478,72 @@ export function CosmosHubView({
             </div>
           </div>
 
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
             {discoverable.map((c, idx) => (
               <div
                 key={c.key}
                 style={{ animationDelay: `${Math.min(idx, 6) * 45}ms` }}
-                className="misto-enter group flex flex-col overflow-hidden rounded-[20px] border border-[var(--e-border)] bg-[var(--e-glass)] backdrop-blur-xl shadow-[var(--e-shadow)] transition duration-200 hover:-translate-y-1 hover:border-[var(--e-accent)]/40"
+                className="misto-enter group relative flex h-[232px] flex-col justify-between overflow-hidden rounded-[24px] p-5 text-left text-white shadow-[0_14px_36px_rgba(15,18,36,0.12)] transition duration-300 hover:-translate-y-1.5 hover:shadow-[0_22px_48px_rgba(15,18,36,0.2)]"
               >
+                {/* 与「我的社群」完全一致的全幅海报背景 */}
                 <div
-                  className="relative h-24 w-full overflow-hidden"
+                  className="absolute inset-0 transition duration-500 group-hover:scale-105"
                   style={{ background: c.gradient }}
                 >
                   {c.bannerUrl && (
                     <img
                       src={c.bannerUrl}
                       alt={c.name}
-                      className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
+                      className="h-full w-full object-cover"
                     />
                   )}
-                  <div className="absolute inset-0 bg-gradient-to-t from-black/35 to-transparent" />
-                  {c.cat && (
-                    <span className="absolute top-2.5 left-3 rounded-full bg-black/35 px-2.5 py-0.5 text-[10.5px] font-medium text-white backdrop-blur-sm">
-                      {c.cat}
-                    </span>
-                  )}
+                </div>
+                <div className="absolute inset-0 bg-gradient-to-t from-black/78 via-black/28 to-black/10" />
+
+                {/* 顶部角标 + 一键加入 */}
+                <div className="relative z-10 flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5">
+                    {c.cat && (
+                      <span className="rounded-full bg-white/18 px-2.5 py-0.5 text-[11px] font-medium text-white backdrop-blur-md">
+                        {c.cat}
+                      </span>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void handleJoinAndEnter(c.key)}
+                    className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-full bg-white/90 px-3 text-[12px] font-semibold text-[#14161f] shadow-sm backdrop-blur-md transition hover:bg-white"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    <span>{t("hub_join_now")}</span>
+                  </button>
                 </div>
 
-                <div className="flex flex-1 flex-col justify-between p-4 pt-0">
-                  <div>
-                    <div className="-mt-6 mb-2 flex items-end justify-between">
-                      <MistoAvatar
-                        src={c.avatarUrl}
-                        fallback={c.avatar}
-                        bg={c.themeColor || c.gradient}
-                        alt={c.name}
-                        className="h-11 w-11 rounded-[13px] text-sm ring-3 ring-[var(--e-surface)] shadow-sm"
-                      />
-                      <Button
-                        variant="soft"
-                        size="sm"
-                        className="rounded-full"
-                        onClick={() => void handleJoinAndEnter(c.key)}
-                      >
-                        <Plus className="h-3.5 w-3.5" />
-                        <span>{t("hub_join_now")}</span>
-                      </Button>
+                {/* 底部海报信息区 */}
+                <div className="relative z-10 space-y-2.5">
+                  <div className="flex items-center gap-3">
+                    <MistoAvatar
+                      src={c.avatarUrl}
+                      fallback={c.avatar}
+                      bg={c.themeColor || c.gradient}
+                      alt={c.name}
+                      className="h-11 w-11 shrink-0 rounded-[14px] text-base ring-2 ring-white/30 shadow-md"
+                    />
+                    <div className="min-w-0">
+                      <h3 className="truncate text-[16.5px] font-bold tracking-tight text-white">
+                        {c.name}
+                      </h3>
+                      <div className="mt-0.5 flex items-center gap-2 text-[11.5px] text-white/80">
+                        <span className="inline-flex items-center gap-1">
+                          <Users className="h-3 w-3 opacity-80" />
+                          {t("brief_members_count", { count: c.members })}
+                        </span>
+                      </div>
                     </div>
-                    <h3 className="truncate text-[14.5px] font-bold text-[var(--e-ink)]">
-                      {c.name}
-                    </h3>
-                    <p className="mt-1 line-clamp-2 text-[12px] leading-relaxed text-[var(--e-muted)]">
-                      {c.desc}
-                    </p>
                   </div>
-                  <div className="mt-3 text-[11px] text-[var(--e-muted)]">
-                    {t("brief_members_count", { count: c.members })}
-                  </div>
+                  <p className="line-clamp-2 text-[12px] leading-relaxed text-white/80">
+                    {c.desc}
+                  </p>
                 </div>
               </div>
             ))}
