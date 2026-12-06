@@ -3,6 +3,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import {
+  ArrowDown,
+  ArrowUp,
   Camera,
   Check,
   ChevronLeft,
@@ -171,6 +173,10 @@ export function CosmosManageModal({ open, initialTab = "general", onClose }: Cos
   const [allowPrivateChat, setAllowPrivateChat] = useState(true);
   const [dangerAction, setDangerAction] = useState<"transfer" | "dissolve" | null>(null);
   const [transferTargetId, setTransferTargetId] = useState<string>("");
+  const [channelPermTarget, setChannelPermTarget] = useState<{ id: string; name: string } | null>(null);
+  const [channelPermMap, setChannelPermMap] = useState<Record<string, string[]>>({});
+  const [channelPermLoading, setChannelPermLoading] = useState(false);
+  const [channelPermRoleCode, setChannelPermRoleCode] = useState<string>("member");
 
   // 全社群邀请码管理
   const [communityInvites, setCommunityInvites] = useState<InviteCode[]>([]);
@@ -629,6 +635,100 @@ export function CosmosManageModal({ open, initialTab = "general", onClose }: Cos
     setRoles((prev) => prev.filter((r) => r.code !== role.code));
     setSelectedRoleCode("admin");
     setToast(`已删除角色「${role.name}」`);
+  }
+
+  async function moveGroup(index: number, delta: -1 | 1) {
+    const targetIdx = index + delta;
+    if (targetIdx < 0 || targetIdx >= groups.length) return;
+    const next = [...groups];
+    const [moved] = next.splice(index, 1);
+    next.splice(targetIdx, 0, moved);
+    setGroups(next);
+    if (client) {
+      try {
+        await client.cmty.reorderCategories(
+          currentCosmos.key,
+          next.map((g) => g.id),
+        );
+        setToast("分组顺序已更新");
+      } catch (err) {
+        setGroups(groups);
+        setToast(err instanceof Error ? `排序失败：${err.message}` : "分组排序失败");
+      }
+    }
+  }
+
+  async function moveRole(index: number, delta: -1 | 1) {
+    const targetIdx = index + delta;
+    if (targetIdx < 0 || targetIdx >= roles.length) return;
+    if (roles[index]?.locked || roles[targetIdx]?.locked) return;
+    const next = [...roles];
+    const [moved] = next.splice(index, 1);
+    next.splice(targetIdx, 0, moved);
+    setRoles(next);
+    if (client) {
+      try {
+        await client.cmty.reorderRoles(
+          currentCosmos.key,
+          next.map((r) => r.serverCode || r.code),
+        );
+        setToast("角色优先级已更新");
+      } catch (err) {
+        setRoles(roles);
+        setToast(err instanceof Error ? `排序失败：${err.message}` : "角色排序失败");
+      }
+    }
+  }
+
+  async function openChannelPermissions(ch: { id: string; name: string }) {
+    setChannelPermTarget(ch);
+    const firstRole = roles.find((r) => !r.locked)?.code ?? "member";
+    setChannelPermRoleCode(firstRole);
+    setChannelPermMap({});
+    if (!client) return;
+    setChannelPermLoading(true);
+    try {
+      const overlay = await client.cmch.getPermissions(ch.id);
+      const nextMap: Record<string, string[]> = {};
+      for (const rc of overlay.roleConfigs ?? []) {
+        nextMap[rc.roleCode] = (rc.permissions ?? [])
+          .filter((p) => p.defaultEnabled !== false)
+          .map((p) => p.permissionKey);
+      }
+      setChannelPermMap(nextMap);
+    } catch {
+      /* 未设置覆盖时默认为空 */
+    } finally {
+      setChannelPermLoading(false);
+    }
+  }
+
+  async function toggleChannelRolePermission(role: CosmosRole, permKey: PermissionCode) {
+    if (!channelPermTarget || !client) return;
+    const serverCode = role.serverCode || role.code;
+    const currentKeys = channelPermMap[serverCode] ?? [];
+    const exists = currentKeys.includes(permKey);
+    const nextKeys = exists
+      ? currentKeys.filter((k) => k !== permKey)
+      : [...currentKeys, permKey];
+    const nextMap = { ...channelPermMap, [serverCode]: nextKeys };
+    setChannelPermMap(nextMap);
+    try {
+      await client.cmch.configurePermissions(
+        channelPermTarget.id,
+        Object.entries(nextMap).map(([roleCode, keys]) => ({
+          roleCode,
+          permissions: keys.map((permissionKey) => ({
+            permissionKey,
+            defaultEnabled: true,
+          })),
+        })),
+      );
+      setToast("单频道权限覆盖已保存");
+    } catch (err) {
+      setChannelPermMap(channelPermMap);
+      setToast(err instanceof Error ? `保存失败：${err.message}` : "保存频道权限失败");
+    }
   }
 
   async function toggleRolePermission(role: CosmosRole, perm: PermissionCode) {
@@ -1268,7 +1368,7 @@ export function CosmosManageModal({ open, initialTab = "general", onClose }: Cos
                   </p>
                 ) : (
                   <div className="space-y-1.5">
-                    {groups.map((g) => {
+                    {groups.map((g, gIdx) => {
                       const chCount = channels.filter((c) => c.groupId === g.id).length;
                       const isEditing = editingGroupId === g.id;
                       return (
@@ -1315,6 +1415,26 @@ export function CosmosManageModal({ open, initialTab = "general", onClose }: Cos
                                 </span>
                               </div>
                               <div className="flex shrink-0 items-center gap-1">
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  disabled={gIdx === 0}
+                                  aria-label="上移分组"
+                                  onClick={() => void moveGroup(gIdx, -1)}
+                                  className="px-1.5"
+                                >
+                                  <ArrowUp className="h-3 w-3" />
+                                </Button>
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  disabled={gIdx === groups.length - 1}
+                                  aria-label="下移分组"
+                                  onClick={() => void moveGroup(gIdx, 1)}
+                                  className="px-1.5"
+                                >
+                                  <ArrowDown className="h-3 w-3" />
+                                </Button>
                                 <Button
                                   variant="ghost"
                                   size="sm"
@@ -1569,6 +1689,14 @@ export function CosmosManageModal({ open, initialTab = "general", onClose }: Cos
                               {ch.articleEnabled ? "已开帖子" : "开通帖子"}
                             </Button>
                           )}
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => void openChannelPermissions({ id: ch.id, name: ch.name })}
+                          >
+                            <Shield className="h-3 w-3" />
+                            <span>权限</span>
+                          </Button>
                           {channels.length > 1 && (
                             <Button
                               variant="ghost"
@@ -1683,26 +1811,51 @@ export function CosmosManageModal({ open, initialTab = "general", onClose }: Cos
           {tab === "roles" && canManageRoles && selectedRole && (
             <div className="grid gap-4 sm:grid-cols-[210px_1fr]">
               <div className="space-y-2">
-                {roles.map((r) => (
-                  <button
+                {roles.map((r, rIdx) => (
+                  <div
                     key={r.code}
-                    type="button"
-                    onClick={() => {
-                      setSelectedRoleCode(r.code);
-                      setIsRenamingRole(false);
-                    }}
-                    className={`flex w-full cursor-pointer items-center justify-between rounded-[9px] px-3 py-2 text-left text-[12.5px] font-medium transition-colors ${
+                    className={`flex w-full items-center justify-between gap-1 rounded-[9px] px-2.5 py-1.5 transition-colors ${
                       selectedRole.code === r.code
                         ? "bg-[var(--e-accent-soft)] text-[var(--e-accent)]"
                         : "bg-[var(--e-surface-soft)] text-[var(--e-text-2)] hover:text-[var(--e-text)]"
                     }`}
                   >
-                    <span className="inline-flex min-w-0 items-center gap-1.5 truncate">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedRoleCode(r.code);
+                        setIsRenamingRole(false);
+                      }}
+                      className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 py-0.5 text-left text-[12.5px] font-medium"
+                    >
                       <Shield className="h-3.5 w-3.5 shrink-0" />
                       <span className="truncate">{r.name}</span>
-                    </span>
-                    {r.locked && <Lock className="h-3 w-3 shrink-0 opacity-60" />}
-                  </button>
+                    </button>
+                    {r.locked ? (
+                      <Lock className="h-3 w-3 shrink-0 opacity-60" />
+                    ) : (
+                      <div className="flex shrink-0 items-center gap-0.5">
+                        <button
+                          type="button"
+                          aria-label="提高角色优先级"
+                          disabled={rIdx === 0 || Boolean(roles[rIdx - 1]?.locked)}
+                          onClick={() => void moveRole(rIdx, -1)}
+                          className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded hover:bg-[var(--e-hover)] disabled:opacity-30"
+                        >
+                          <ArrowUp className="h-3 w-3" />
+                        </button>
+                        <button
+                          type="button"
+                          aria-label="降低角色优先级"
+                          disabled={rIdx === roles.length - 1 || Boolean(roles[rIdx + 1]?.locked)}
+                          onClick={() => void moveRole(rIdx, 1)}
+                          className="inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded hover:bg-[var(--e-hover)] disabled:opacity-30"
+                        >
+                          <ArrowDown className="h-3 w-3" />
+                        </button>
+                      </div>
+                    )}
+                  </div>
                 ))}
                 <div className="flex gap-1.5 pt-2">
                   <input
@@ -1972,6 +2125,69 @@ export function CosmosManageModal({ open, initialTab = "general", onClose }: Cos
             </div>
           )}
           </div>
+        </div>
+      </Dialog>
+
+      <Dialog
+        open={Boolean(channelPermTarget)}
+        onClose={() => setChannelPermTarget(null)}
+        title={channelPermTarget ? `单频道权限覆盖 · #${channelPermTarget.name}` : "单频道权限覆盖"}
+        subtitle="针对当前频道为指定角色覆盖权限（不影响其他频道）"
+        size="md"
+        footer={
+          <Button variant="primary" onClick={() => setChannelPermTarget(null)}>
+            完成
+          </Button>
+        }
+      >
+        <div className="space-y-3">
+          <div className="flex flex-wrap gap-1.5">
+            {roles
+              .filter((r) => !r.locked)
+              .map((r) => (
+                <button
+                  key={r.code}
+                  type="button"
+                  onClick={() => setChannelPermRoleCode(r.code)}
+                  className={`cursor-pointer rounded-full px-3 py-1 text-[12px] font-medium transition ${
+                    channelPermRoleCode === r.code
+                      ? "bg-[var(--e-accent)] text-white"
+                      : "bg-[var(--e-surface-soft)] text-[var(--e-text-2)] hover:text-[var(--e-text)]"
+                  }`}
+                >
+                  {r.name}
+                </button>
+              ))}
+          </div>
+          {channelPermLoading ? (
+            <div className="py-6 text-center text-[12.5px] text-[var(--e-text-3)]">
+              正在读取该频道权限覆盖…
+            </div>
+          ) : (() => {
+              const targetRole = roles.find((r) => r.code === channelPermRoleCode);
+              if (!targetRole) return null;
+              const serverCode = targetRole.serverCode || targetRole.code;
+              const enabledKeys = channelPermMap[serverCode] ?? [];
+              return (
+                <div className="divide-y divide-[var(--e-border-subtle)] rounded-[12px] border border-[var(--e-border)] bg-[var(--e-surface-solid)] px-3.5">
+                  {PERMISSION_LABELS.map((item) => (
+                    <div key={item.code} className="flex items-center justify-between gap-3 py-2.5">
+                      <div>
+                        <div className="text-[13px] font-medium text-[var(--e-text)]">
+                          {item.label}
+                        </div>
+                        <div className="text-[11.5px] text-[var(--e-text-3)]">{item.desc}</div>
+                      </div>
+                      <Switch
+                        checked={enabledKeys.includes(item.code)}
+                        onChange={() => void toggleChannelRolePermission(targetRole, item.code)}
+                        label={item.label}
+                      />
+                    </div>
+                  ))}
+                </div>
+              );
+            })()}
         </div>
       </Dialog>
 
