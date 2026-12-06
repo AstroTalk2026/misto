@@ -344,14 +344,14 @@ export function ManageMembersPanel({
         </span>
       </div>
 
-      {/* 成员列表 */}
-      <div className="divide-y divide-[var(--e-border-subtle)] rounded-[12px] border border-[var(--e-border)] bg-[var(--e-surface-solid)]">
+      {/* 成员卡片列表（宽屏紧凑行 / 手机端上下分层，零挤压错行） */}
+      <div className="space-y-2">
         {loading && rows.length === 0 ? (
-          <div className="p-8 text-center text-[12.5px] text-[var(--e-text-3)]">
+          <div className="rounded-[12px] border border-[var(--e-border)] bg-[var(--e-surface-solid)] p-8 text-center text-[12.5px] text-[var(--e-text-3)]">
             正在加载成员列表…
           </div>
         ) : rows.length === 0 ? (
-          <div className="p-8 text-center text-[12.5px] text-[var(--e-text-3)]">
+          <div className="rounded-[12px] border border-[var(--e-border)] bg-[var(--e-surface-solid)] p-8 text-center text-[12.5px] text-[var(--e-text-3)]">
             {debouncedKeyword ? "未找到匹配的成员，请尝试更换昵称或完整用户 ID" : "暂无成员数据"}
           </div>
         ) : (
@@ -366,109 +366,113 @@ export function ManageMembersPanel({
             return (
               <div
                 key={m.userId}
-                className="flex flex-wrap items-center justify-between gap-2.5 px-3.5 py-2.5"
+                className="rounded-[12px] border border-[var(--e-border)] bg-[var(--e-surface-solid)] p-3 transition hover:border-[var(--e-border-strong)]"
               >
-                <div className="flex min-w-0 flex-1 items-center gap-2.5">
-                  <MistoAvatar
-                    src={m.avatar}
-                    fallback={displayName.slice(0, 1).toUpperCase()}
-                    bg={colorForId(m.userId)}
-                    alt={displayName}
-                    className="h-8 w-8 shrink-0 rounded-full text-[12px]"
-                  />
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1.5">
-                      <span className="truncate text-[13px] font-medium text-[var(--e-text)]">
-                        {displayName}
-                      </span>
-                      {m.isMuted && (
-                        <span className="shrink-0 rounded bg-[rgba(217,119,6,0.12)] px-1.5 py-0.5 text-[10px] font-medium text-[#b45309]">
-                          已禁言{muteUntilStr ? ` · 至 ${muteUntilStr}` : ""}
+                <div className="flex items-center justify-between gap-2.5">
+                  <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                    <MistoAvatar
+                      src={m.avatar}
+                      fallback={displayName.slice(0, 1).toUpperCase()}
+                      bg={colorForId(m.userId)}
+                      alt={displayName}
+                      className="h-9 w-9 shrink-0 rounded-full text-[12px]"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="truncate text-[13px] font-semibold text-[var(--e-text)]">
+                          {displayName}
                         </span>
-                      )}
+                        {m.isMuted && (
+                          <span className="shrink-0 rounded-full bg-[rgba(217,119,6,0.12)] px-2 py-0.5 text-[10px] font-medium text-[#b45309]">
+                            已禁言{muteUntilStr ? ` · 至 ${muteUntilStr}` : ""}
+                          </span>
+                        )}
+                      </div>
+                      <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[11px] text-[var(--e-text-3)]">
+                        <span className="truncate font-mono">ID: {m.userId}</span>
+                        {joinedDate && <span>· 加入于 {joinedDate}</span>}
+                      </div>
                     </div>
-                    <div className="flex flex-wrap items-center gap-x-2 text-[11px] text-[var(--e-text-3)]">
-                      <span className="truncate">ID: {m.userId}</span>
-                      {joinedDate && <span>加入于 {joinedDate}</span>}
-                    </div>
+                  </div>
+
+                  {/* 角色选择/展示固定在右侧 */}
+                  <div className="shrink-0">
+                    {canManageRoles && roleCode !== "owner" ? (
+                      <select
+                        value={matchedRole?.code ?? "member"}
+                        onChange={(e) => void handleAssignRole(m, e.target.value)}
+                        className="h-8 max-w-[120px] rounded-[8px] border border-[var(--e-border)] bg-[var(--e-surface-soft)] px-2 text-[12px] text-[var(--e-text)]"
+                      >
+                        {assignableRoles.map((r) => (
+                          <option key={r.code} value={r.code}>
+                            {r.name}
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      <span className="inline-flex rounded-full bg-[var(--e-surface-soft)] px-2.5 py-1 text-[11px] font-medium text-[var(--e-text-2)]">
+                        {roleName}
+                      </span>
+                    )}
                   </div>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {canManageRoles && roleCode !== "owner" ? (
-                    <select
-                      value={matchedRole?.code ?? "member"}
-                      onChange={(e) => void handleAssignRole(m, e.target.value)}
-                      className="h-8 rounded-[8px] border border-[var(--e-border)] bg-[var(--e-surface-soft)] px-2 text-[12px] text-[var(--e-text)]"
-                    >
-                      {assignableRoles.map((r) => (
-                        <option key={r.code} value={r.code}>
-                          {r.name}
-                        </option>
-                      ))}
-                    </select>
-                  ) : (
-                    <span className="rounded-[7px] bg-[var(--e-surface-soft)] px-2 py-0.5 text-[11.5px] font-medium text-[var(--e-text-2)]">
-                      {roleName}
-                    </span>
-                  )}
-
-                  {canModerate && roleCode !== "owner" && (
-                    <>
-                      {m.isMuted ? (
-                        <Button variant="soft" size="sm" onClick={() => void handleUnmute(m)}>
-                          <VolumeX className="h-3 w-3" />
-                          <span>解禁</span>
-                        </Button>
-                      ) : (
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => {
-                            setMuteDuration("1h");
-                            setActionModal({ kind: "mute", userId: m.userId, name: displayName });
-                          }}
-                        >
-                          <VolumeX className="h-3 w-3" />
-                          <span>禁言</span>
-                        </Button>
-                      )}
+                {/* 管理处罚操作栏（独立底栏，手机与桌面都清晰防误触） */}
+                {canModerate && roleCode !== "owner" && (
+                  <div className="mt-2.5 flex flex-wrap items-center justify-end gap-1.5 border-t border-[var(--e-border-subtle)] pt-2">
+                    {m.isMuted ? (
+                      <Button variant="soft" size="sm" onClick={() => void handleUnmute(m)}>
+                        <VolumeX className="h-3 w-3" />
+                        <span>解禁</span>
+                      </Button>
+                    ) : (
                       <Button
                         variant="ghost"
                         size="sm"
-                        onClick={() =>
-                          setActionModal({ kind: "kick", userId: m.userId, name: displayName })
-                        }
-                      >
-                        <UserMinus className="h-3 w-3" />
-                        <span>踢出</span>
-                      </Button>
-                      <Button
-                        variant="danger"
-                        size="sm"
                         onClick={() => {
-                          setBanDuration("forever");
-                          setBanReason("违反社群规范");
-                          setBanDeleteRecent(false);
-                          setActionModal({ kind: "ban", userId: m.userId, name: displayName });
+                          setMuteDuration("1h");
+                          setActionModal({ kind: "mute", userId: m.userId, name: displayName });
                         }}
                       >
-                        <Ban className="h-3 w-3" />
-                        <span>封禁</span>
+                        <VolumeX className="h-3 w-3" />
+                        <span>禁言</span>
                       </Button>
-                    </>
-                  )}
-                </div>
+                    )}
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() =>
+                        setActionModal({ kind: "kick", userId: m.userId, name: displayName })
+                      }
+                    >
+                      <UserMinus className="h-3 w-3" />
+                      <span>踢出</span>
+                    </Button>
+                    <Button
+                      variant="danger"
+                      size="sm"
+                      onClick={() => {
+                        setBanDuration("forever");
+                        setBanReason("违反社群规范");
+                        setBanDeleteRecent(false);
+                        setActionModal({ kind: "ban", userId: m.userId, name: displayName });
+                      }}
+                    >
+                      <Ban className="h-3 w-3" />
+                      <span>封禁</span>
+                    </Button>
+                  </div>
+                )}
               </div>
             );
           })
         )}
       </div>
 
-      {/* 分页器（支持上下页 + 万人社群快速跳页） */}
+      {/* 分页器（手机端单行简洁，桌面端支持快速跳页） */}
       {totalPages > 1 && (
         <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[12px] text-[var(--e-text-2)]">
-          <div className="flex items-center gap-1.5">
+          <div className="flex w-full items-center justify-between gap-1.5 sm:w-auto sm:justify-start">
             <Button
               variant="ghost"
               size="sm"
@@ -492,7 +496,7 @@ export function ManageMembersPanel({
             </Button>
           </div>
 
-          <div className="flex items-center gap-1.5">
+          <div className="hidden items-center gap-1.5 sm:flex">
             <span className="text-[var(--e-text-3)]">跳至</span>
             <input
               type="number"

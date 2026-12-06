@@ -5,6 +5,8 @@ import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import {
   Camera,
   Check,
+  ChevronLeft,
+  ChevronRight,
   FileText,
   Hash,
   Image as ImageIcon,
@@ -122,6 +124,9 @@ export function CosmosManageModal({ open, initialTab = "general", onClose }: Cos
   }, [canApproveJoin, canManageChannels, canManagePosts, canManageRoles, isOwner, t]);
 
   const [tab, setTab] = useState<ManageTab>(initialTab);
+  const [mobileView, setMobileView] = useState<"menu" | "detail">(
+    initialTab === "general" ? "menu" : "detail",
+  );
   const contentScrollRef = useRef<HTMLDivElement | null>(null);
 
   const pendingPostsCount = useMemo(
@@ -134,8 +139,10 @@ export function CosmosManageModal({ open, initialTab = "general", onClose }: Cos
     if (!open) return;
     if (availableTabs.some((t) => t.value === initialTab)) {
       setTab(initialTab);
+      setMobileView(initialTab === "general" ? "menu" : "detail");
     } else if (availableTabs[0]) {
       setTab(availableTabs[0].value);
+      setMobileView("menu");
     }
   }, [open, initialTab, availableTabs]);
 
@@ -678,58 +685,113 @@ export function CosmosManageModal({ open, initialTab = "general", onClose }: Cos
         }
       >
         <div className="flex min-h-0 flex-1 flex-col md:flex-row">
-          {/* 移动端顶部横向可滑动胶囊导航（带图标与角标，拇指友好） */}
-          <div className="flex shrink-0 items-center gap-1.5 overflow-x-auto border-b border-[var(--e-border-subtle)] bg-[var(--e-surface-soft)]/70 px-3 py-2 md:hidden">
-            {availableTabs.map((item) => {
-              const active = tab === item.value;
-              const Icon =
-                item.value === "general"
-                  ? Settings2
-                  : item.value === "channels"
-                    ? Hash
-                    : item.value === "roles"
-                      ? Shield
-                      : item.value === "posts"
-                        ? FileText
-                        : item.value === "members"
-                          ? Users
-                          : item.value === "safety"
-                            ? ShieldAlert
-                            : Link2;
-              const badgeCount =
-                item.value === "posts"
-                  ? pendingPostsCount
-                  : item.value === "safety"
-                    ? pendingJoinsCount
-                    : 0;
-              return (
-                <button
-                  key={item.value}
-                  type="button"
-                  onClick={() => setTab(item.value)}
-                  className={`inline-flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full px-3 py-1.5 text-[12px] transition-colors ${
-                    active
-                      ? "bg-[var(--e-accent)] font-semibold text-white shadow-xs"
-                      : "border border-[var(--e-border)] bg-[var(--e-surface)] font-medium text-[var(--e-text-2)]"
-                  }`}
-                >
-                  <Icon className="h-3.5 w-3.5 shrink-0" />
-                  <span>{item.label}</span>
-                  {badgeCount > 0 && (
-                    <span
-                      className={`inline-flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] font-semibold ${
-                        active
-                          ? "bg-white/25 text-white"
-                          : "bg-[var(--e-accent)] text-white"
-                      }`}
-                    >
-                      {badgeCount > 99 ? "99+" : badgeCount}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-          </div>
+          {/* 移动端一级分组菜单（类似 iOS 设置 / Discord 移动端，彻底告别丑陋的横向滑动 Tab） */}
+          {mobileView === "menu" && (
+            <div className="flex-1 overflow-y-auto bg-[var(--e-bg)] p-3.5 md:hidden">
+              {(
+                [
+                  {
+                    groupTitle: "基础配置",
+                    keys: ["general", "channels", "roles"] as ManageTab[],
+                  },
+                  {
+                    groupTitle: "内容与成员",
+                    keys: ["posts", "members"] as ManageTab[],
+                  },
+                  {
+                    groupTitle: "风控与增长",
+                    keys: ["safety", "invites"] as ManageTab[],
+                  },
+                ] as const
+              ).map((group) => {
+                const groupItems = availableTabs.filter((item) => group.keys.includes(item.value));
+                if (groupItems.length === 0) return null;
+                return (
+                  <div key={group.groupTitle} className="mb-4 last:mb-0">
+                    <div className="mb-1.5 px-2 text-[11.5px] font-semibold tracking-wide text-[var(--e-muted)]">
+                      {group.groupTitle}
+                    </div>
+                    <div className="divide-y divide-[var(--e-border-subtle)] overflow-hidden rounded-[14px] border border-[var(--e-border)] bg-[var(--e-surface)]">
+                      {groupItems.map((item) => {
+                        const meta =
+                          item.value === "general"
+                            ? { icon: Settings2, desc: "封面、头像、简介、入群方式与隐私策略" }
+                            : item.value === "channels"
+                              ? { icon: Hash, desc: "分组排序、文字/语音频道与私有授权" }
+                              : item.value === "roles"
+                                ? { icon: Shield, desc: "自定义角色名称与权限矩阵" }
+                                : item.value === "posts"
+                                  ? { icon: FileText, desc: "干货帖审核、置顶、精华与锁评" }
+                                  : item.value === "members"
+                                    ? { icon: Users, desc: "万人级搜索分页、角色分配与处罚" }
+                                    : item.value === "safety"
+                                      ? { icon: ShieldAlert, desc: "按 ID 快捷处置、入群审批与封禁/禁言名单" }
+                                      : { icon: Link2, desc: "全社群邀请码状态监控与紧急停用" };
+                        const Icon = meta.icon;
+                        const badgeCount =
+                          item.value === "posts"
+                            ? pendingPostsCount
+                            : item.value === "safety"
+                              ? pendingJoinsCount
+                              : 0;
+                        return (
+                          <button
+                            key={item.value}
+                            type="button"
+                            onClick={() => {
+                              setTab(item.value);
+                              setMobileView("detail");
+                            }}
+                            className="flex w-full cursor-pointer items-center justify-between gap-3 px-3.5 py-3 text-left transition active:bg-[var(--e-hover)]"
+                          >
+                            <div className="flex min-w-0 items-center gap-3">
+                              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-[var(--e-accent-soft)] text-[var(--e-accent)]">
+                                <Icon className="h-4 w-4" />
+                              </span>
+                              <div className="min-w-0">
+                                <div className="text-[13.5px] font-semibold text-[var(--e-ink)]">
+                                  {item.label}
+                                </div>
+                                <div className="mt-0.5 truncate text-[11.5px] text-[var(--e-muted)]">
+                                  {meta.desc}
+                                </div>
+                              </div>
+                            </div>
+                            <div className="flex shrink-0 items-center gap-1.5">
+                              {badgeCount > 0 && (
+                                <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-[var(--e-accent)] px-1.5 text-[10.5px] font-semibold text-white">
+                                  {badgeCount > 99 ? "99+" : badgeCount}
+                                </span>
+                              )}
+                              <ChevronRight className="h-4 w-4 text-[var(--e-muted)]" />
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {/* 移动端二级详情页返回条 */}
+          {mobileView === "detail" && (
+            <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--e-border-subtle)] bg-[var(--e-surface-soft)]/80 px-3 py-2 md:hidden">
+              <button
+                type="button"
+                onClick={() => setMobileView("menu")}
+                className="inline-flex cursor-pointer items-center gap-1 rounded-lg px-2 py-1 text-[12.5px] font-medium text-[var(--e-accent)] active:bg-[var(--e-hover)]"
+              >
+                <ChevronLeft className="h-4 w-4" />
+                <span>全部设置</span>
+              </button>
+              <span className="truncate text-[13px] font-semibold text-[var(--e-ink)]">
+                {availableTabs.find((x) => x.value === tab)?.label ?? ""}
+              </span>
+              <span className="w-16 shrink-0" />
+            </div>
+          )}
 
           {/* 宽屏左侧固定导航栏（切 Tab 弹窗宽高完全不变、零跳动） */}
           <aside className="hidden w-[196px] shrink-0 flex-col gap-1 border-r border-[var(--e-border-subtle)] bg-[var(--e-surface-soft)]/60 p-3 md:flex">
@@ -780,10 +842,12 @@ export function CosmosManageModal({ open, initialTab = "general", onClose }: Cos
             })}
           </aside>
 
-          {/* 右侧独立滚动内容区 */}
+          {/* 右侧独立滚动内容区（移动端在 menu 态隐藏，仅在 detail 态展示） */}
           <div
             ref={contentScrollRef}
-            className="min-w-0 flex-1 overflow-y-auto px-3.5 py-4 sm:px-6 sm:py-5"
+            className={`min-w-0 flex-1 overflow-y-auto px-3.5 py-4 sm:px-6 sm:py-5 ${
+              mobileView === "menu" ? "hidden md:block" : "block"
+            }`}
           >
             {/* 宇宙基础设置 */}
           {tab === "general" && (

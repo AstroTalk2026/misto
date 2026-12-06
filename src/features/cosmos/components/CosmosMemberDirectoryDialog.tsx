@@ -1,20 +1,43 @@
 "use client";
-/** 社群成员列表弹窗（面向全体成员，支持万人社群服务端检索与分页浏览，不跳转管理后台）。 */
+/** 社群成员列表弹窗（面向全体成员，支持万人社群服务端检索、角色视觉分级、加入时间与快捷私聊）。 */
 import { useCallback, useEffect, useState } from "react";
-import { useAtomValue } from "jotai";
-import { ChevronLeft, ChevronRight, Search, Users, X } from "lucide-react";
+import { useAtom, useAtomValue, useSetAtom } from "jotai";
+import {
+  ChevronLeft,
+  ChevronRight,
+  Crown,
+  MessageSquare,
+  Search,
+  Shield,
+  Users,
+  X,
+} from "lucide-react";
 import { Dialog } from "@/shared/ui/Dialog";
 import { Button } from "@/shared/ui/Button";
 import { MistoAvatar } from "@/shared/ui/MistoAvatar";
 import { useMistoSdk } from "@/adapters/sdk/MistoSdkProvider";
 import { pickAvatarColor } from "@/adapters/sdk/mistoSdkSync";
 import { resolveCommunityRoleName, type CosmosRole } from "@/features/cosmos/permissions";
-import { cosmosMembersAtom } from "@/features/cosmos/model/mistoStore";
+import { drawerAtom } from "@/shared/state/appAtoms";
+import {
+  activeDmPeerIdAtom,
+  cosmosMembersAtom,
+  dmPeersAtom,
+  toastAtom,
+} from "@/features/cosmos/model/mistoStore";
 
 type SdkClient = NonNullable<ReturnType<typeof useMistoSdk>["client"]>;
 type CmtyMemberRow = Awaited<ReturnType<SdkClient["cmty"]["listMembers"]>>["members"][number];
 
 const PAGE_SIZE = 20;
+
+function formatJoinedDate(ts?: number): string | null {
+  if (!ts || ts <= 0) return null;
+  const ms = ts < 1e12 ? ts * 1000 : ts;
+  const d = new Date(ms);
+  if (Number.isNaN(d.getTime())) return null;
+  return `${d.getFullYear()}/${String(d.getMonth() + 1).padStart(2, "0")}/${String(d.getDate()).padStart(2, "0")}`;
+}
 
 function resolveRoleCode(m: CmtyMemberRow, roles: readonly CosmosRole[]): string {
   const candidates = [...(m.roleCodes ?? []), ...(m.roles ?? []).map((r) => r.code)];
@@ -29,6 +52,19 @@ function resolveRoleCode(m: CmtyMemberRow, roles: readonly CosmosRole[]): string
     return "admin";
   }
   return "member";
+}
+
+function roleBadgeStyle(roleCode: string): string {
+  if (roleCode === "owner") {
+    return "bg-[rgba(245,158,11,0.14)] text-[#b45309] border border-[rgba(245,158,11,0.28)]";
+  }
+  if (roleCode === "admin") {
+    return "bg-[var(--e-active)] text-[var(--e-accent)] border border-[var(--e-accent)]/20";
+  }
+  if (roleCode !== "member") {
+    return "bg-[var(--e-ai-soft)] text-[var(--e-ai)] border border-[var(--e-ai-border)]";
+  }
+  return "bg-[var(--e-subtle)] text-[var(--e-muted)] border border-transparent";
 }
 
 interface CosmosMemberDirectoryDialogProps {
@@ -46,8 +82,12 @@ export function CosmosMemberDirectoryDialog({
   communityName,
   roles,
 }: CosmosMemberDirectoryDialogProps) {
-  const { client } = useMistoSdk();
+  const { client, user } = useMistoSdk();
   const cachedMembers = useAtomValue(cosmosMembersAtom);
+  const [peers, setPeers] = useAtom(dmPeersAtom);
+  const setActiveDmPeerId = useSetAtom(activeDmPeerIdAtom);
+  const setDrawer = useSetAtom(drawerAtom);
+  const setToast = useSetAtom(toastAtom);
 
   const [keywordInput, setKeywordInput] = useState("");
   const [keyword, setKeyword] = useState("");
@@ -108,6 +148,36 @@ export function CosmosMemberDirectoryDialog({
   }, [fetchMembers]);
 
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const rangeStart = total === 0 ? 0 : (page - 1) * PAGE_SIZE + 1;
+  const rangeEnd = Math.min(total, page * PAGE_SIZE);
+
+  function startDirectChat(m: CmtyMemberRow) {
+    const displayName = m.nickname?.trim() || m.userId;
+    const exists = peers.find((p) => p.id === m.userId);
+    if (!exists) {
+      setPeers((prev) => [
+        {
+          id: m.userId,
+          conversationId: user ? [user.userId, m.userId].sort().join(":") : undefined,
+          name: displayName,
+          avatar: Array.from(displayName)[0]?.toUpperCase() || "M",
+          avatarUrl: m.avatar,
+          color: pickAvatarColor(m.userId),
+          online: false,
+          pinned: false,
+          unread: 0,
+          preview: "点击发起私聊",
+          time: "刚刚",
+          msgs: [],
+        },
+        ...prev,
+      ]);
+    }
+    setActiveDmPeerId(m.userId);
+    onClose();
+    setDrawer("messages");
+    setToast(`已打开与 ${displayName} 的私聊`);
+  }
 
   return (
     <Dialog
@@ -116,78 +186,143 @@ export function CosmosMemberDirectoryDialog({
       title={`${communityName} · 成员列表`}
       subtitle={`共 ${total.toLocaleString()} 位成员`}
       size="lg"
+      bodyClassName="p-0 overflow-hidden gap-0"
     >
-      <div className="space-y-3">
-        <div className="relative">
-          <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-[var(--e-muted)]" />
-          <input
-            value={keywordInput}
-            onChange={(e) => setKeywordInput(e.target.value)}
-            placeholder="搜索成员昵称或 ID…"
-            className="h-9 w-full rounded-[10px] border border-[var(--e-border)] bg-[var(--e-surface-soft)] pr-8 pl-8.5 text-[12.5px] text-[var(--e-ink)] placeholder:text-[var(--e-muted)] focus:border-[var(--e-accent)] focus:outline-none"
-          />
-          {keywordInput && (
-            <button
-              type="button"
-              onClick={() => setKeywordInput("")}
-              aria-label="清空搜索"
-              className="absolute top-1/2 right-2.5 -translate-y-1/2 cursor-pointer text-[var(--e-muted)] hover:text-[var(--e-ink)]"
-            >
-              <X className="h-3.5 w-3.5" />
-            </button>
-          )}
+      <div className="flex h-[min(74dvh,580px)] flex-col">
+        {/* 顶部固定搜索条与计数 */}
+        <div className="shrink-0 space-y-2.5 border-b border-[var(--e-border-subtle)] bg-[var(--e-surface-soft)]/60 px-4 py-3 sm:px-5">
+          <div className="relative">
+            <Search className="pointer-events-none absolute top-1/2 left-3.5 h-3.5 w-3.5 -translate-y-1/2 text-[var(--e-muted)]" />
+            <input
+              value={keywordInput}
+              onChange={(e) => setKeywordInput(e.target.value)}
+              placeholder="搜索成员昵称或 ID…"
+              className="h-9.5 w-full rounded-full border border-[var(--e-border)] bg-[var(--e-surface)] pr-9 pl-9 text-[13px] text-[var(--e-ink)] placeholder:text-[var(--e-muted)] focus:border-[var(--e-accent)] focus:outline-none"
+            />
+            {keywordInput && (
+              <button
+                type="button"
+                onClick={() => setKeywordInput("")}
+                aria-label="清空搜索"
+                className="absolute top-1/2 right-3 -translate-y-1/2 cursor-pointer text-[var(--e-muted)] hover:text-[var(--e-ink)]"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
+          <div className="flex items-center justify-between text-[11.5px] text-[var(--e-muted)]">
+            <span>
+              {keyword ? `搜索「${keyword}」匹配 ${total.toLocaleString()} 人` : `全部成员 · ${total.toLocaleString()} 人`}
+            </span>
+            {total > 0 && (
+              <span className="tabular-nums">
+                第 {rangeStart}–{rangeEnd} 位
+              </span>
+            )}
+          </div>
         </div>
 
-        <div className="divide-y divide-[var(--e-border-subtle)] rounded-[12px] border border-[var(--e-border)] bg-[var(--e-surface)]">
+        {/* 独立滚动成员卡片列表 */}
+        <div className="flex-1 overflow-y-auto px-3.5 py-3 sm:px-5">
           {loading && rows.length === 0 ? (
-            <div className="p-8 text-center text-[12.5px] text-[var(--e-muted)]">
-              正在加载成员列表…
+            <div className="space-y-2.5 py-2">
+              {Array.from({ length: 5 }).map((_, i) => (
+                <div
+                  key={i}
+                  className="flex items-center gap-3 rounded-[14px] border border-[var(--e-border)] bg-[var(--e-surface)] px-3.5 py-3 animate-pulse"
+                >
+                  <div className="h-10 w-10 rounded-full bg-[var(--e-subtle)]" />
+                  <div className="flex-1 space-y-1.5">
+                    <div className="h-3.5 w-28 rounded bg-[var(--e-subtle)]" />
+                    <div className="h-2.5 w-40 rounded bg-[var(--e-subtle)]" />
+                  </div>
+                </div>
+              ))}
             </div>
           ) : rows.length === 0 ? (
-            <div className="p-8 text-center text-[12.5px] text-[var(--e-muted)]">
-              <Users className="mx-auto mb-2 h-5 w-5 opacity-50" />
-              {keyword ? "未找到匹配的成员" : "暂无成员数据"}
+            <div className="flex h-full flex-col items-center justify-center py-12 text-center text-[13px] text-[var(--e-muted)]">
+              <span className="mb-2.5 flex h-11 w-11 items-center justify-center rounded-full bg-[var(--e-subtle)]">
+                <Users className="h-5 w-5 opacity-60" />
+              </span>
+              <p className="font-medium text-[var(--e-ink2)]">
+                {keyword ? "没有找到匹配的成员" : "暂无成员数据"}
+              </p>
+              {keyword && <p className="mt-1 text-[11.5px]">试试更换昵称或输入完整用户 ID</p>}
             </div>
           ) : (
-            rows.map((m) => {
-              const displayName = m.nickname?.trim() || m.userId;
-              const roleCode = resolveRoleCode(m, roles);
-              const roleLabel = resolveCommunityRoleName(roles, roleCode);
-              return (
-                <div
-                  key={m.userId}
-                  className="flex items-center justify-between gap-2.5 px-3.5 py-2.5"
-                >
-                  <div className="flex min-w-0 items-center gap-2.5">
-                    <MistoAvatar
-                      src={m.avatar}
-                      fallback={Array.from(displayName)[0]?.toUpperCase() || "M"}
-                      bg={pickAvatarColor(m.userId)}
-                      alt={displayName}
-                      className="h-8 w-8 shrink-0 rounded-full text-[12px]"
-                    />
-                    <div className="min-w-0">
-                      <div className="truncate text-[13px] font-medium text-[var(--e-ink)]">
-                        {displayName}
-                      </div>
-                      {displayName !== m.userId && (
-                        <div className="truncate text-[11px] text-[var(--e-muted)]">
-                          ID: {m.userId}
+            <div className="space-y-2">
+              {rows.map((m) => {
+                const displayName = m.nickname?.trim() || m.userId;
+                const roleCode = resolveRoleCode(m, roles);
+                const roleLabel = resolveCommunityRoleName(roles, roleCode);
+                const joinedDate = formatJoinedDate(m.joinedAt);
+                const isSelf = user?.userId === m.userId;
+
+                return (
+                  <div
+                    key={m.userId}
+                    className="group flex items-center justify-between gap-3 rounded-[14px] border border-[var(--e-border)] bg-[var(--e-surface)] px-3.5 py-2.5 transition hover:border-[var(--e-accent)]/35 hover:shadow-[0_4px_14px_rgba(20,22,31,0.04)]"
+                  >
+                    <div className="flex min-w-0 flex-1 items-center gap-3">
+                      <MistoAvatar
+                        src={m.avatar}
+                        fallback={Array.from(displayName)[0]?.toUpperCase() || "M"}
+                        bg={pickAvatarColor(m.userId)}
+                        alt={displayName}
+                        className={`h-10 w-10 shrink-0 rounded-full text-[13px] ${
+                          roleCode === "owner"
+                            ? "ring-2 ring-[#f59e0b]/45 ring-offset-1 ring-offset-[var(--e-surface)]"
+                            : roleCode === "admin"
+                              ? "ring-2 ring-[var(--e-accent)]/35 ring-offset-1 ring-offset-[var(--e-surface)]"
+                              : ""
+                        }`}
+                      />
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="truncate text-[13.5px] font-semibold text-[var(--e-ink)]">
+                            {displayName}
+                          </span>
+                          {isSelf && (
+                            <span className="rounded-full bg-[var(--e-subtle)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--e-muted)]">
+                              我
+                            </span>
+                          )}
+                          <span
+                            className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] font-medium ${roleBadgeStyle(roleCode)}`}
+                          >
+                            {roleCode === "owner" && <Crown className="h-2.5 w-2.5" />}
+                            {roleCode === "admin" && <Shield className="h-2.5 w-2.5" />}
+                            <span>{roleLabel}</span>
+                          </span>
                         </div>
-                      )}
+                        <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[11px] text-[var(--e-muted)]">
+                          <span className="truncate font-mono opacity-80">ID: {m.userId}</span>
+                          {joinedDate && <span>· 加入于 {joinedDate}</span>}
+                        </div>
+                      </div>
                     </div>
+
+                    {!isSelf && (
+                      <button
+                        type="button"
+                        onClick={() => startDirectChat(m)}
+                        aria-label={`与 ${displayName} 私聊`}
+                        className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1 rounded-full border border-[var(--e-border)] bg-[var(--e-surface-soft)] px-2.5 text-[11.5px] font-medium text-[var(--e-ink2)] transition hover:border-[var(--e-accent)]/50 hover:bg-[var(--e-active)] hover:text-[var(--e-accent)]"
+                      >
+                        <MessageSquare className="h-3.5 w-3.5" />
+                        <span className="hidden sm:inline">私聊</span>
+                      </button>
+                    )}
                   </div>
-                  <span className="shrink-0 rounded-[7px] bg-[var(--e-subtle)] px-2 py-0.5 text-[11px] font-medium text-[var(--e-ink2)]">
-                    {roleLabel}
-                  </span>
-                </div>
-              );
-            })
+                );
+              })}
+            </div>
           )}
         </div>
 
+        {/* 底部固定分页条 */}
         {totalPages > 1 && (
-          <div className="flex items-center justify-between pt-1 text-[12px]">
+          <div className="flex shrink-0 items-center justify-between border-t border-[var(--e-border-subtle)] bg-[var(--e-surface-soft)]/70 px-4 py-2.5 text-[12px] sm:px-5">
             <Button
               variant="ghost"
               size="sm"
@@ -198,7 +333,7 @@ export function CosmosMemberDirectoryDialog({
               上一页
             </Button>
             <span className="tabular-nums text-[var(--e-muted)]">
-              第 {page} / {totalPages} 页
+              第 <strong className="text-[var(--e-ink)]">{page}</strong> / {totalPages} 页
             </span>
             <Button
               variant="ghost"
