@@ -54,7 +54,7 @@ export function FloatingAiOrb() {
         onClick={() => setOpen(true)}
         aria-label="唤起奇点 AI 指令面板（⌘K）"
         title="奇点 AI（⌘K）"
-        className="misto-orb fixed right-6 bottom-6 z-30 flex h-12 w-12 cursor-pointer items-center justify-center rounded-full text-white shadow-lg transition hover:scale-105"
+        className="misto-orb fixed right-4 bottom-[84px] z-30 flex h-11 w-11 cursor-pointer items-center justify-center rounded-full text-white shadow-lg transition hover:scale-105 md:right-6 md:bottom-24 md:h-12 md:w-12"
       >
         <Sparkles className="h-5 w-5" />
       </button>

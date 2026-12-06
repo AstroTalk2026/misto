@@ -568,10 +568,12 @@ export function useMistoSdkSync() {
     setToast,
   ]);
 
-  // 2. 切换宇宙时同步该宇宙的分组、频道、私有授权、成员、角色、入宇申请与干货帖
+  // 2. 切换社群时立即清空上一社群频道消息缓存，再同步新社群分组、频道、私有授权、成员、角色、入群申请与干货帖
   useEffect(() => {
     if (!client || !user || !activeCosmosKey) return;
     let cancelled = false;
+    setChannelMessages([]);
+    setChannelHasMore(false);
 
     void (async () => {
       try {

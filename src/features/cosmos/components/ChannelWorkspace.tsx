@@ -381,12 +381,22 @@ export function ChannelWorkspace({
       );
       return;
     }
-    const translated = await bridgeTranslate(client, target.text, locale);
-    setMessages((prev) =>
-      prev.map((m) =>
-        m.id === msgId ? { ...m, translation: translated, hideTrans: false } : m,
-      ),
-    );
+    try {
+      const translated = await bridgeTranslate(client, target.text, locale);
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === msgId ? { ...m, translation: translated, hideTrans: false } : m,
+        ),
+      );
+    } catch (err) {
+      const detail =
+        err instanceof Error
+          ? err.message
+          : typeof err === "object" && err !== null && "message" in err
+            ? String((err as { message?: unknown }).message ?? "")
+            : "";
+      notify(detail ? `翻译失败：${detail}` : "翻译服务暂不可用");
+    }
   };
 
   const searchHits = messages.filter(

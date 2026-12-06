@@ -175,10 +175,10 @@ export function CosmosSwitcher({
         ) : (
           <span className="w-2 h-2 ml-1.5 rounded-full bg-[var(--e-online)] shrink-0" />
         )}
-        <span className="truncate max-w-[104px] sm:max-w-[150px] lg:max-w-[180px]">{current?.name ?? "我的社群"}</span>
+        <span className="truncate max-w-[92px] sm:max-w-[116px] xl:max-w-[156px]">{current?.name ?? "我的社群"}</span>
         {current && (
           <span
-            className={`hidden md:inline text-[10px] px-1.5 py-0.5 rounded-full font-medium shrink-0 ${
+            className={`hidden xl:inline text-[10px] px-1.5 py-0.5 rounded-full font-medium shrink-0 ${
               current.vis === "公开"
                 ? "bg-[rgba(16,185,129,0.12)] text-[var(--e-online)]"
                 : "bg-[var(--e-active)] text-[var(--e-accent)]"

@@ -1148,7 +1148,7 @@ export function ForumWorkspace({ onOpenManagePosts, onReportPost }: ForumWorkspa
           </div>
         ) : visiblePosts.length === 0 ? (
           <div className="px-6 py-14 text-center text-[13px] text-[var(--e-text-3)]">
-            当前分类下还没有干货帖，点击右上角「发布干货」分享第一篇吧。
+            当前分类下还没有干货帖，点击右上角「发布帖子」分享第一篇吧。
           </div>
         ) : (
           <div className="divide-y divide-[var(--e-border-subtle)]">

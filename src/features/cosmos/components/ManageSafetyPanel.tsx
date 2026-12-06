@@ -1,6 +1,6 @@
 "use client";
 /** 万人社群级风控与审批面板：按 ID 快捷风控 + 独立分页的入宇审批队列、封禁名单、禁言名单。 */
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useAtom, useSetAtom } from "jotai";
 import {
   Ban,
@@ -57,6 +57,8 @@ export function ManageSafetyPanel({
 }: ManageSafetyPanelProps) {
   const { client } = useMistoSdk();
   const [globalJoinRequests, setGlobalJoinRequests] = useAtom(joinRequestsAtom);
+  const globalJoinRequestsRef = useRef(globalJoinRequests);
+  globalJoinRequestsRef.current = globalJoinRequests;
   const setToast = useSetAtom(toastAtom);
 
   const [subTab, setSubTab] = useState<SafetySubTab>(canApproveJoin ? "joins" : "bans");
@@ -97,9 +99,10 @@ export function ManageSafetyPanel({
   const fetchJoins = useCallback(async () => {
     if (!communityId || !canApproveJoin) return;
     if (!client) {
-      setJoinTotal(globalJoinRequests.length);
+      const fallbackList = globalJoinRequestsRef.current;
+      setJoinTotal(fallbackList.length);
       setJoinRecords(
-        globalJoinRequests.map((r, idx) => ({
+        fallbackList.map((r, idx) => ({
           requestId: r.numericRequestId ?? idx + 1,
           cmtyId: communityId,
           userId: r.id,
@@ -143,7 +146,6 @@ export function ManageSafetyPanel({
     client,
     communityId,
     communityName,
-    globalJoinRequests,
     joinPage,
     joinStatus,
     setGlobalJoinRequests,
@@ -178,8 +180,12 @@ export function ManageSafetyPanel({
         page: mutePage,
         pageSize: PAGE_SIZE,
       });
-      setMutedRows(res.members ?? []);
-      setMutedTotal(res.total ?? (res.members?.length ?? 0));
+      const rawMembers = res.members ?? [];
+      const onlyMuted = rawMembers.filter((m) => Boolean(m.isMuted));
+      setMutedRows(onlyMuted);
+      setMutedTotal(
+        onlyMuted.length < rawMembers.length ? onlyMuted.length : (res.total ?? onlyMuted.length),
+      );
     } catch (err) {
       setToast(err instanceof Error ? `拉取禁言名单失败：${err.message}` : "拉取禁言名单失败");
     } finally {
