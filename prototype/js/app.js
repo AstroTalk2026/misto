@@ -1,4 +1,4 @@
-// Misto · 晨雾语社 视图渲染与二三级弹窗交互
+// Misto · 奇点俱乐部 视图渲染与二三级弹窗交互
 function render() {
       document.getElementById('app').dataset.mode = state.mode;
       document.getElementById('topModeBtn').textContent = state.mode === 'dark' ? '🌙 深色' : '☀️ 浅色';
@@ -188,8 +188,8 @@ function render() {
         <div class="p-3 pt-2 shrink-0 border-t" style="border-color: var(--e-border);">
           ${canSpeak
             ? `<div class="e-glass rounded-xl p-1.5 pl-2.5 flex items-center gap-2">
-                 <button onclick="insertAtAi()" class="pill pill-sm pill-ai shrink-0">✦ @雾语</button>
-                 <input id="chInput" type="text" placeholder="发消息到 ${ch.name}，或 @雾语 整理成干货…" class="flex-1 bg-transparent outline-none text-sm py-1" style="color: var(--e-ink);" onkeydown="if(event.key==='Enter') sendChMsg()" />
+                 <button onclick="insertAtAi()" class="pill pill-sm pill-ai shrink-0">✦ @奇点</button>
+                 <input id="chInput" type="text" placeholder="发消息到 ${ch.name}，或 @奇点 整理成干货…" class="flex-1 bg-transparent outline-none text-sm py-1" style="color: var(--e-ink);" onkeydown="if(event.key==='Enter') sendChMsg()" />
                  <button onclick="sendDemoImage()" class="w-8 h-8 rounded-lg e-btn flex items-center justify-center cursor-pointer text-xs" title="发图片">图</button>
                  <button onclick="sendChMsg()" class="pill pill-primary h-8">发送</button>
                </div>`
@@ -269,7 +269,7 @@ function render() {
       const list = [
         { name: '苏晴 · 主持', av: '苏', color: '#FB7185', sp: true },
         { name: 'Kenji · 嘉宾', av: 'K', color: '#F59E0B', sp: false },
-        { name: '雾语 AI · 速记', av: '✦', color: 'var(--e-ai-grad)', orb: true }
+        { name: '奇点 AI · 速记', av: '✦', color: 'var(--e-ai-grad)', orb: true }
       ];
       if (state.onSeat) list.unshift({ name: '林远 (我)', av: '林', color: 'var(--e-accent)', sp: state.micOn });
       document.getElementById('voiceSpeakers').innerHTML = list.map(s => `
@@ -581,7 +581,7 @@ function render() {
     function toggleMemberRail() { document.getElementById('memberRail').classList.toggle('xl:flex'); document.getElementById('memberRail').classList.toggle('hidden'); }
 
     function setReply(a, s) { state.replyTarget = `${a}：${s}`; renderChannelView(); document.getElementById('chInput')?.focus(); }
-    function insertAtAi() { const i = document.getElementById('chInput'); if (i) { i.value = '@雾语 ' + i.value; i.focus(); } }
+    function insertAtAi() { const i = document.getElementById('chInput'); if (i) { i.value = '@奇点 ' + i.value; i.focus(); } }
     function currentSender() {
       return {
         owner: { author: '林远', avatar: '林', color: 'var(--e-accent)', role: '社群主' },
@@ -594,7 +594,7 @@ function render() {
       const me = currentSender();
       channelMessages.push({ id: 'm'+Date.now(), author: me.author, avatar: me.avatar, color: me.color, role: me.role, time: '刚刚', text: v, quote: state.replyTarget, translation: null });
       state.replyTarget = null; i.value = ''; renderChannelView(); playMistoSound();
-      if (v.includes('@雾语')) setTimeout(() => { channelMessages.push({ id: 'ai'+Date.now(), author: '雾语 AI', avatar: '✦', color: 'var(--e-ai-grad)', role: '助理', time: '刚刚', text: '收到！已结合当前频道整理好结构化要点，可一键沉淀至干货区。', quote: null, translation: null }); renderChannelView(); }, 340);
+      if (v.includes('@奇点')) setTimeout(() => { channelMessages.push({ id: 'ai'+Date.now(), author: '奇点 AI', avatar: '✦', color: 'var(--e-ai-grad)', role: '助理', time: '刚刚', text: '收到！已结合当前频道整理好结构化要点，可一键沉淀至干货区。', quote: null, translation: null }); renderChannelView(); }, 340);
     }
     function toggleMsgTranslate(id) {
       const m = channelMessages.find(x => x.id === id);
@@ -617,12 +617,12 @@ function render() {
     function askDeletePost(id) { const p = posts.find(x => x.id === id); openConfirm('删除干货帖', `确认删除《${p.title}》吗？`, () => { posts = posts.filter(x => x.id !== id); if (state.activePostId === id) closePostDetail(); render(); showToast('已删除'); }); }
     function openPostModal() { document.getElementById('postModal').classList.remove('hidden'); }
     function closePostModal() { document.getElementById('postModal').classList.add('hidden'); }
-    function aiPolishPost() { const b = document.getElementById('postBodyInput'); if (!b.value.trim()) b.value = '1. 明确前 3 秒核心冲突；\n2. 人物三视图归档防穿帮；\n3. 集尾留强台词悬念。'; showToast('✦ 雾语 AI 已润色结构'); }
+    function aiPolishPost() { const b = document.getElementById('postBodyInput'); if (!b.value.trim()) b.value = '1. 明确前 3 秒核心冲突；\n2. 人物三视图归档防穿帮；\n3. 集尾留强台词悬念。'; showToast('✦ 奇点 AI 已润色结构'); }
     function publishPost() { const t = document.getElementById('postTitleInput').value.trim(); const b = document.getElementById('postBodyInput').value.trim(); if (!t) return showToast('请输入标题'); posts.unshift({ id:'p'+Date.now(), tag:'工具实操', author:'林远', time:'刚刚', pinned:false, essence:false, locked:false, likes:1, title:t, aiSummary:(b||t).slice(0,42)+'…', body:b||t, comments:[] }); document.getElementById('postTitleInput').value=''; document.getElementById('postBodyInput').value=''; closePostModal(); render(); showToast('已发布干货帖'); }
 
     function toggleOnSeat() { state.onSeat = !state.onSeat; renderVoiceSpeakers(); showToast(state.onSeat ? '已上麦' : '已下麦旁听'); }
     function toggleMic() { state.micOn = !state.micOn; renderVoiceSpeakers(); }
-    function publishNotesToForum() { posts.unshift({ id:'vn'+Date.now(), tag:'拉片拆解', author:'雾语 AI · 语音纪要', time:'刚刚', pinned:false, essence:true, locked:false, likes:1, title:'语音纪要：爆款出海短剧前 3 集卡点拆解', aiSummary:'第一帧抛冲突结果 + 15 秒反转 + 人物三视图归档防穿帮。', body:'整理自「短剧创作者干货社」语音复盘沙龙。', comments:[] }); setTab('forum'); showToast('✦ 语音纪要已同步到干货区'); }
+    function publishNotesToForum() { posts.unshift({ id:'vn'+Date.now(), tag:'拉片拆解', author:'奇点 AI · 语音纪要', time:'刚刚', pinned:false, essence:true, locked:false, likes:1, title:'语音纪要：爆款出海短剧前 3 集卡点拆解', aiSummary:'第一帧抛冲突结果 + 15 秒反转 + 人物三视图归档防穿帮。', body:'整理自「短剧创作者干货社」语音复盘沙龙。', comments:[] }); setTab('forum'); showToast('✦ 语音纪要已同步到干货区'); }
 
     function openDrawer(n) { state.drawer = n; closeAiPalette(); renderDrawer(); }
     function closeDrawer() { state.drawer = null; renderDrawer(); }
@@ -700,7 +700,7 @@ function render() {
     function togglePerm(rc, pc) { const r = roles.find(x => x.code === rc); if (!r || r.locked) return; const i = r.perms.indexOf(pc); if (i>=0) r.perms.splice(i,1); else r.perms.push(pc); render(); }
     function setMemberRole(mid, rc) { const m = members.find(x => x.id === mid); if (m) { m.roleCode = rc; render(); showToast('成员身份已更新'); } }
 
-    function askColdAi(preset) { const i = document.getElementById('coldAiInput'); const q = preset || i.value.trim(); if (!q) return; if (!preset) i.value=''; const b = document.getElementById('coldAiReply'); b.classList.remove('hidden'); b.innerHTML = `<div class="font-semibold text-xs">✦ 雾语助理</div><div style="color: var(--e-ink2);">收到「${q.replace(/</g,'&lt;')}」。已为你整理好清晰思路，随时可以继续聊，或一键生成专属小宇宙邀朋友一起看。</div>`; }
+    function askColdAi(preset) { const i = document.getElementById('coldAiInput'); const q = preset || i.value.trim(); if (!q) return; if (!preset) i.value=''; const b = document.getElementById('coldAiReply'); b.classList.remove('hidden'); b.innerHTML = `<div class="font-semibold text-xs">✦ 奇点助理</div><div style="color: var(--e-ink2);">收到「${q.replace(/</g,'&lt;')}」。已为你整理好清晰思路，随时可以继续聊，或一键生成专属小宇宙邀朋友一起看。</div>`; }
     function openCreateModal() { document.getElementById('createModal').classList.remove('hidden'); }
     function closeCreateModal() { document.getElementById('createModal').classList.add('hidden'); }
     function setNewVis(v) {
@@ -717,7 +717,7 @@ function render() {
       const i = document.getElementById('aiPaletteInput'); const q = preset || i.value.trim(); if (!q) return; i.value = '';
       const b = document.getElementById('aiPaletteBody');
       const u = document.createElement('div'); u.className = 'p-2.5 rounded-xl ml-6'; u.style.background = 'var(--e-active)'; u.textContent = q; b.appendChild(u);
-      setTimeout(() => { const a = document.createElement('div'); a.className = 'e-ai p-3 space-y-1 leading-relaxed'; a.innerHTML = `<div class="font-semibold">✦ 雾语 AI</div><div style="color: var(--e-ink2);">已结合当前宇宙与站内干货整理完毕，可一键沉淀到干货区或发到频道。</div>`; b.appendChild(a); b.scrollTop = b.scrollHeight; }, 300);
+      setTimeout(() => { const a = document.createElement('div'); a.className = 'e-ai p-3 space-y-1 leading-relaxed'; a.innerHTML = `<div class="font-semibold">✦ 奇点 AI</div><div style="color: var(--e-ink2);">已结合当前宇宙与站内干货整理完毕，可一键沉淀到干货区或发到频道。</div>`; b.appendChild(a); b.scrollTop = b.scrollHeight; }, 300);
     }
 
     let discoverCatalog = [
@@ -796,17 +796,17 @@ function render() {
       const agree = document.getElementById('authAgree').checked;
       const err = document.getElementById('authErr');
       if (phone.length < 11 || code.length < 4) { err.textContent = '请输入正确的 11 位手机号和验证码'; err.classList.remove('hidden'); return; }
-      if (!agree) { err.textContent = '请先阅读并勾选《晨雾语社用户协议》与《隐私政策》'; err.classList.remove('hidden'); return; }
+      if (!agree) { err.textContent = '请先阅读并勾选《奇点俱乐部用户协议》与《隐私政策》'; err.classList.remove('hidden'); return; }
       err.classList.add('hidden');
       setStage('active');
-      showToast('登录成功，欢迎回到雾语社');
+      showToast('登录成功，欢迎回到奇点俱乐部');
     }
     let pendingOAuthProvider = '';
     function startOAuthLogin(provider) {
       const agree = document.getElementById('authAgree').checked;
       const err = document.getElementById('authErr');
       if (!agree) {
-        err.textContent = `使用 ${provider} 登录前，请先阅读并勾选《晨雾语社用户协议》与《隐私政策》`;
+        err.textContent = `使用 ${provider} 登录前，请先阅读并勾选《奇点俱乐部用户协议》与《隐私政策》`;
         err.classList.remove('hidden');
         return;
       }
@@ -820,7 +820,7 @@ function render() {
       if (p.length < 11) return showToast('请输入正确的 11 位手机号');
       document.getElementById('oauthBindModal').classList.add('hidden');
       setStage('active');
-      showToast(`${pendingOAuthProvider} 绑定成功，欢迎回到雾语社`);
+      showToast(`${pendingOAuthProvider} 绑定成功，欢迎回到奇点俱乐部`);
     }
     function askLeaveCosmos() {
       openConfirm('退出当前宇宙', `确认退出「${COSMOS_META[state.cosmos].name}」吗？退出后将不再接收该宇宙消息。`, () => { setStage('cold'); showToast('已退出宇宙'); });
@@ -878,9 +878,9 @@ function render() {
       `).join('') || `<div class="py-6 text-center" style="color: var(--e-muted);">当前暂无已屏蔽用户（举报时勾选屏蔽会出现在这里）</div>`;
     }
     function openLegalModal(kind) {
-      document.getElementById('legalTitle').textContent = kind === 'terms' ? '《晨雾语社用户协议》摘要' : '《晨雾语社隐私政策》摘要';
+      document.getElementById('legalTitle').textContent = kind === 'terms' ? '《奇点俱乐部用户协议》摘要' : '《奇点俱乐部隐私政策》摘要';
       document.getElementById('legalContent').innerHTML = kind === 'terms'
-        ? `<p>1. 晨雾语社（Misto）提供兴趣社群交流与 1 对 1 即时通讯服务，请遵守法律法规与社群公约。</p><p>2. 严禁发布涉诈引流、违法违规、侵权或骚扰信息；平台提供一键举报、屏蔽与 24 小时人工复核机制。</p>`
+        ? `<p>1. 奇点俱乐部（Misto）提供兴趣社群交流与 1 对 1 即时通讯服务，请遵守法律法规与社群公约。</p><p>2. 严禁发布涉诈引流、违法违规、侵权或骚扰信息；平台提供一键举报、屏蔽与 24 小时人工复核机制。</p>`
         : `<p>1. 我们仅收集实现账号实名登录（手机号）与即时通讯所必需的最少信息，不向无关第三方出售个人数据。</p><p>2. 你可随时在「设置 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" class="inline-block align-middle"><polyline points="9 18 15 12 9 6"/></svg> 安全与合规」中管理黑名单或发起账号自助注销。</p>`;
       document.getElementById('legalModal').classList.remove('hidden');
     }

@@ -1,10 +1,10 @@
 ---
 version: 1.0
-name: Misto · 雾语社（晨雾语社）
+name: Misto · 奇点俱乐部
 description: 简单、有灵性的 AI 轻兴趣社群视觉与交互规范（晨雾星尘 · Ethereal Aura）。
 ---
 
-# Misto · 雾语社（晨雾语社）设计风格规范
+# Misto · 奇点俱乐部设计风格规范
 
 ## 1. 视觉气质与核心原则
 

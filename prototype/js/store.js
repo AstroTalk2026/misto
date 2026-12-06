@@ -1,4 +1,4 @@
-// Misto · 晨雾语社 领域状态、模拟数据与权限判断
+// Misto · 奇点俱乐部 领域状态、模拟数据与权限判断
 const PERMS = [
       { code: 'manage_channels', label: '管理频道与分组', desc: '新建/编辑频道、非空分组保护与私有频道授权' },
       { code: 'manage_posts', label: '管理干货帖子', desc: '置顶、设为精华、锁定评论与删除帖子' },
@@ -60,7 +60,7 @@ const PERMS = [
 
     let posts = [
       { id: 'p1', tag: '拉片拆解', author: '苏晴', time: '2 小时前', pinned: true, essence: true, locked: false, likes: 28, title: '爆款短剧前 3 集黄金卡点 5 个实操模板', aiSummary: '0–3 秒抛高冲突结果 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" class="inline-block align-middle"><polyline points="9 18 15 12 9 6"/></svg> 15 秒情绪反转 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" class="inline-block align-middle"><polyline points="9 18 15 12 9 6"/></svg> 集尾用强台词悬念收口。', body: '很多新人写短剧习惯花 1 分钟介绍背景，在竖屏信息流里完播率直接掉一半。本周拆解 12 部跑量过百万的短剧，最稳的 5 个模板都在这里…', comments: [{ id: 'c1', author: 'Kenji Sato', time: '1 小时前', text: '北美和日本市场的短剧前 5 秒节奏几乎完全通用！' }] },
-      { id: 'p2', tag: '工具实操', author: '阿哲', time: '昨天', pinned: false, essence: true, locked: false, likes: 34, title: '稳住 AI 漫剧人物一致性的 4 个实操习惯', aiSummary: '固定高辨识色服装 + 统一角色三视图锚点 + 三段式 Prompt 复用。', body: '虽然我们在雾语社只聊干货不做视频生成，但外部用各家工具时最头疼换脸，分享实测最稳的 4 个习惯…', comments: [] },
+      { id: 'p2', tag: '工具实操', author: '阿哲', time: '昨天', pinned: false, essence: true, locked: false, likes: 34, title: '稳住 AI 漫剧人物一致性的 4 个实操习惯', aiSummary: '固定高辨识色服装 + 统一角色三视图锚点 + 三段式 Prompt 复用。', body: '虽然我们在奇点俱乐部只聊干货不做视频生成，但外部用各家工具时最头疼换脸，分享实测最稳的 4 个习惯…', comments: [] },
       { id: 'p3', tag: '避坑指南', author: 'Kenji Sato', time: '2 天前', pinned: false, essence: false, locked: true, likes: 19, title: '出海微短剧字幕与过审红线清单', aiSummary: '英文字幕单行不超 32 字符；日语敬语层级与角色身份严格匹配。', body: '本帖已归档并锁定评论，作为常驻参考清单。', comments: [] }
     ];
 

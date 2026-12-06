@@ -1,4 +1,4 @@
-/* Misto · 晨雾语社 共享组件样式 */
+/* Misto · 奇点俱乐部 共享组件样式 */
 .ethereal { background: var(--e-bg); color: var(--e-ink); transition: background 220ms ease, color 220ms ease; }
     .e-card { background: var(--e-surface); border: 1px solid var(--e-border); border-radius: 14px; box-shadow: var(--e-shadow); }
     .e-glass { background: var(--e-glass); backdrop-filter: blur(22px); border: 1px solid var(--e-border); }

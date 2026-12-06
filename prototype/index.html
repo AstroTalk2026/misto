@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Misto · 雾语社（晨雾语社）— 完整合体版交互原型</title>
+  <title>Misto · 奇点俱乐部— 完整合体版交互原型</title>
   <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
     <link rel="stylesheet" href="./styles/tokens.css" />
   <link rel="stylesheet" href="./styles/components.css" />
@@ -14,7 +14,7 @@
   <div class="px-4 py-2 border-b border-[var(--border)] bg-[var(--card)] flex flex-wrap items-center justify-between gap-2 text-xs">
     <div class="flex items-center gap-2">
       <span class="w-2.5 h-2.5 rounded-full" style="background: conic-gradient(#818CF8, #38BDF8, #F472B6, #818CF8);"></span>
-      <span class="font-semibold">Misto · 雾语社（晨雾语社）完整合体版</span>
+      <span class="font-semibold">Misto · 奇点俱乐部完整合体版</span>
     </div>
 
     <!-- 5 Lifecycle Stages -->
@@ -63,7 +63,7 @@
         <div class="flex items-center gap-2.5 min-w-0">
           <button onclick="goHome()" class="flex items-center gap-2 cursor-pointer shrink-0">
             <span class="w-7 h-7 rounded-full orb inline-block" style="background: var(--e-ai-grad);"></span>
-            <span class="font-semibold text-[15px] tracking-tight">雾语社</span>
+            <span class="font-semibold text-[15px] tracking-tight">奇点俱乐部</span>
           </button>
 
           <div id="cosmosSelectorWrap" class="flex items-center gap-2">
@@ -151,7 +151,7 @@
           <div class="e-card p-7 space-y-6">
             <div class="text-center space-y-2.5">
               <div class="w-12 h-12 rounded-full orb mx-auto" style="background: var(--e-ai-grad);"></div>
-              <h1 class="text-xl font-semibold tracking-tight">登录 晨雾语社 · Misto</h1>
+              <h1 class="text-xl font-semibold tracking-tight">登录 奇点俱乐部 · Misto</h1>
               <p class="text-xs" style="color: var(--e-muted);">少爬楼，多同频 · 手机验证码一键登录 / 注册</p>
             </div>
             <div class="space-y-3">
@@ -171,10 +171,10 @@
               </div>
               <label class="flex items-start gap-2 pt-1 text-xs cursor-pointer leading-relaxed" style="color: var(--e-muted);">
                 <input id="authAgree" type="checkbox" class="mt-0.5 accent-[var(--e-accent)]" />
-                <span>我已阅读并同意 <button type="button" onclick="openLegalModal('terms')" class="underline cursor-pointer" style="color: var(--e-accent);">《晨雾语社用户协议》</button> 与 <button type="button" onclick="openLegalModal('privacy')" class="underline cursor-pointer" style="color: var(--e-accent);">《隐私政策》</button></span>
+                <span>我已阅读并同意 <button type="button" onclick="openLegalModal('terms')" class="underline cursor-pointer" style="color: var(--e-accent);">《奇点俱乐部用户协议》</button> 与 <button type="button" onclick="openLegalModal('privacy')" class="underline cursor-pointer" style="color: var(--e-accent);">《隐私政策》</button></span>
               </label>
               <div id="authErr" class="hidden text-xs px-3 py-2 rounded-lg" style="background: rgba(239,68,68,0.08); color: var(--e-danger);"></div>
-              <button onclick="submitAuthLogin()" class="pill pill-primary w-full h-10 text-sm mt-1">进入雾语社</button>
+              <button onclick="submitAuthLogin()" class="pill pill-primary w-full h-10 text-sm mt-1">进入奇点俱乐部</button>
             </div>
 
             <!-- Third-Party OAuth Login (WeChat + Sign in with Apple + Google) -->
@@ -209,7 +209,7 @@
           <div class="e-card p-8 text-center space-y-6">
             <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs" style="background: var(--e-subtle); color: var(--e-muted);">
               <span class="w-4 h-4 rounded-full orb" style="background: var(--e-ai-grad);"></span>
-              <span>苏晴 邀请你加入 Misto · 雾语社</span>
+              <span>苏晴 邀请你加入 Misto · 奇点俱乐部</span>
             </div>
             <div class="space-y-2">
               <div class="w-16 h-16 rounded-full mx-auto flex items-center justify-center text-white text-xl font-semibold shadow-md" style="background: linear-gradient(135deg,#6366F1,#38BDF8);">剧</div>
@@ -219,7 +219,7 @@
               </div>
             </div>
             <div class="e-ai p-4 text-left text-xs leading-relaxed space-y-1.5">
-              <div class="font-semibold">✦ 雾语 AI 为你预览这个宇宙</div>
+              <div class="font-semibold">✦ 奇点 AI 为你预览这个宇宙</div>
               <p style="color: var(--e-ink2);">聚集短剧编剧、AI 漫剧实操玩家与出海团队。本周最热干货：《爆款短剧前 3 集黄金卡点 5 个实操模板》《出海短剧过审避坑清单》，今晚有线上拉片语音沙龙。</p>
             </div>
             <div class="flex flex-col sm:flex-row gap-2.5 pt-1">
@@ -233,7 +233,7 @@
         <section id="view-cold" class="hidden min-h-full max-w-2xl mx-auto px-5 py-10 flex flex-col justify-center gap-8">
           <div class="text-center space-y-3">
             <div class="w-14 h-14 rounded-full orb mx-auto" style="background: var(--e-ai-grad);"></div>
-            <h1 class="text-2xl sm:text-[30px] font-semibold tracking-tight">你好，林远。欢迎来到雾语社。</h1>
+            <h1 class="text-2xl sm:text-[30px] font-semibold tracking-tight">你好，林远。欢迎来到奇点俱乐部。</h1>
             <p class="text-sm leading-relaxed max-w-md mx-auto" style="color: var(--e-muted);">
               在加入任何兴趣宇宙之前，这里就是你的私人 AI 思考空间。你可以直接聊天、整理灵感，或一句话拉起属于自己的小宇宙。
             </p>
@@ -241,7 +241,7 @@
           <div class="space-y-3">
             <div class="e-card p-2 pl-4 flex items-center gap-3">
               <span class="text-base">✦</span>
-              <input id="coldAiInput" type="text" placeholder="问雾语任何事，例如「拆解一下短剧前 3 集的钩子写法」…" class="flex-1 bg-transparent outline-none text-sm py-2" style="color: var(--e-ink);" onkeydown="if(event.key==='Enter') askColdAi()" />
+              <input id="coldAiInput" type="text" placeholder="问奇点任何事，例如「拆解一下短剧前 3 集的钩子写法」…" class="flex-1 bg-transparent outline-none text-sm py-2" style="color: var(--e-ink);" onkeydown="if(event.key==='Enter') askColdAi()" />
               <button onclick="askColdAi()" class="pill pill-primary h-9 px-5">发送</button>
             </div>
             <div class="flex flex-wrap items-center justify-center gap-2 text-xs">
@@ -276,10 +276,10 @@
             <div class="space-y-2">
               <div class="text-xs font-medium" style="color: var(--e-muted);">周末城市搭子小宇宙 · 私密 · 6 位成员</div>
               <h2 class="text-xl sm:text-2xl font-semibold">今天宇宙很安静，还没有新消息。</h2>
-              <p class="text-xs sm:text-sm max-w-md mx-auto leading-relaxed" style="color: var(--e-muted);">不制造红点焦虑。可以让雾语 AI 抛个轻松话题破冰，或直接开间语音房等搭子进来。</p>
+              <p class="text-xs sm:text-sm max-w-md mx-auto leading-relaxed" style="color: var(--e-muted);">不制造红点焦虑。可以让奇点 AI 抛个轻松话题破冰，或直接开间语音房等搭子进来。</p>
             </div>
             <div class="flex flex-wrap items-center justify-center gap-2.5 pt-2">
-              <button onclick="setStage('active'); setTab('channel'); showToast('✦ 雾语 AI 已抛出破冰话题')" class="pill pill-primary">✦ 让 AI 抛个话题</button>
+              <button onclick="setStage('active'); setTab('channel'); showToast('✦ 奇点 AI 已抛出破冰话题')" class="pill pill-primary">✦ 让 AI 抛个话题</button>
               <button onclick="setStage('active'); setTab('voice')" class="pill pill-glass">开一间语音房</button>
               <button onclick="showToast('已复制专属邀请链接')" class="pill pill-ghost">邀请朋友</button>
             </div>
@@ -387,7 +387,7 @@
               </div>
               <div id="voiceSpeakers" class="grid grid-cols-2 sm:grid-cols-4 gap-6 py-3"></div>
               <div class="e-ai p-4 text-xs leading-relaxed space-y-1.5" style="color: var(--e-ink2);">
-                <div class="font-semibold" style="color: var(--e-ink);">✦ 雾语 AI 实时干货纪要</div>
+                <div class="font-semibold" style="color: var(--e-ink);">✦ 奇点 AI 实时干货纪要</div>
                 <p>1. <strong>黄金 3 秒</strong>：第一帧直接抛冲突结果，前 15 秒完成第一次情绪反转。</p>
                 <p>2. <strong>协同防穿帮</strong>：人物设定与三视图统一归档到干货区，外部用什么工具都能对齐。</p>
               </div>
@@ -407,7 +407,7 @@
       <div class="absolute right-5 bottom-5 z-30 flex flex-col items-end gap-3">
         <div id="aiPalette" class="hidden pop-anim w-[360px] max-w-[calc(100vw-40px)] e-glass rounded-[22px] shadow-2xl overflow-hidden flex flex-col" style="border: 1px solid var(--e-ai-border);">
           <div class="px-4 py-3 border-b flex items-center justify-between" style="border-color: var(--e-border); background: var(--e-ai-soft);">
-            <div class="flex items-center gap-2"><span class="w-4 h-4 rounded-full orb" style="background: var(--e-ai-grad);"></span><span class="text-xs font-semibold">雾语 AI · 社群知识助理</span></div>
+            <div class="flex items-center gap-2"><span class="w-4 h-4 rounded-full orb" style="background: var(--e-ai-grad);"></span><span class="text-xs font-semibold">奇点 AI · 社群知识助理</span></div>
             <button onclick="closeAiPalette()" class="text-xs cursor-pointer px-1.5 py-0.5 rounded-md e-btn" style="color: var(--e-muted);">ESC</button>
           </div>
           <div id="aiPaletteBody" class="p-3.5 max-h-[240px] overflow-y-auto space-y-2 text-xs">
@@ -416,11 +416,11 @@
             <button onclick="closeAiPalette(); openCreateModal()" class="e-btn w-full text-left px-3 py-2 border cursor-pointer" style="border-color: var(--e-border);">一句话创建新的私密/公开宇宙</button>
           </div>
           <div class="p-2.5 border-t flex items-center gap-2" style="border-color: var(--e-border);">
-            <input id="aiPaletteInput" type="text" placeholder="问雾语任何事，或跨宇宙搜索…" class="flex-1 bg-transparent outline-none text-xs px-2 py-1.5" style="color: var(--e-ink);" onkeydown="if(event.key==='Enter') runAiAction()" />
+            <input id="aiPaletteInput" type="text" placeholder="问奇点任何事，或跨宇宙搜索…" class="flex-1 bg-transparent outline-none text-xs px-2 py-1.5" style="color: var(--e-ink);" onkeydown="if(event.key==='Enter') runAiAction()" />
             <button onclick="runAiAction()" class="pill pill-sm pill-primary">发送</button>
           </div>
         </div>
-        <button onclick="toggleAiPalette()" title="唤起雾语 AI (⌘K)" class="w-12 h-12 rounded-full orb flex items-center justify-center text-white text-lg cursor-pointer shadow-lg hover:scale-105 transition" style="background: var(--e-ai-grad);">✦</button>
+        <button onclick="toggleAiPalette()" title="唤起奇点 AI (⌘K)" class="w-12 h-12 rounded-full orb flex items-center justify-center text-white text-lg cursor-pointer shadow-lg hover:scale-105 transition" style="background: var(--e-ai-grad);">✦</button>
       </div>
 
       <!-- ================= 4. FLOATING FROSTED-GLASS MANAGEMENT SHEET ================= -->
@@ -682,7 +682,7 @@
           <div class="m-dialog-hd">
             <div class="flex items-center gap-2.5">
               <span class="w-5 h-5 rounded-full orb shrink-0" style="background: var(--e-ai-grad);"></span>
-              <div><div class="m-dialog-title">一句话创建你的宇宙</div><div class="m-dialog-sub">描述主题与用途，雾语 AI 将自动配置初始频道</div></div>
+              <div><div class="m-dialog-title">一句话创建你的宇宙</div><div class="m-dialog-sub">描述主题与用途，奇点 AI 将自动配置初始频道</div></div>
             </div>
             <button onclick="closeCreateModal()" class="m-dialog-close" aria-label="关闭"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
           </div>
@@ -740,7 +740,7 @@
               <p>• 前 15 秒完成第一次情绪反转。</p>
               <p>• 集尾留强悬念台词，忌黑屏无声。</p>
             </div>
-            <div class="text-[11px]" style="color: var(--e-muted);">来自 Misto · 雾语社「短剧创作者干货社」</div>
+            <div class="text-[11px]" style="color: var(--e-muted);">来自 Misto · 奇点俱乐部「短剧创作者干货社」</div>
           </div>
           <div class="m-dialog-ft m-dialog-ft-end">
             <button onclick="document.getElementById('shareCardModal').classList.add('hidden')" class="pill pill-glass">取消</button>
@@ -840,7 +840,7 @@
       <div id="legalModal" class="hidden m-backdrop">
         <div class="pop-anim m-dialog m-dialog-md">
           <div class="m-dialog-hd">
-            <div id="legalTitle" class="m-dialog-title">晨雾语社隐私政策</div>
+            <div id="legalTitle" class="m-dialog-title">奇点俱乐部隐私政策</div>
             <button onclick="document.getElementById('legalModal').classList.add('hidden')" class="m-dialog-close" aria-label="关闭"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
           </div>
           <div class="m-dialog-bd">

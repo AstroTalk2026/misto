@@ -1,10 +1,10 @@
-# Misto · 雾语社（晨雾语社）
+# Misto · 奇点俱乐部
 
 > **少爬楼，多同频，找到一起聊、一起玩的人。**
 
 - **英文品牌 / 仓库名**：`Misto`
-- **中文简称**：雾语社
-- **App 上架 / 备案全称**：晨雾语社
+- **中文简称**：奇点俱乐部
+- **App 上架 / 备案全称**：奇点俱乐部
 - **技术栈**：Next.js 15（静态导出）+ React 19 + TypeScript + Tailwind CSS 4 + Jotai + `@astro/sdk`
 
 ---
@@ -39,8 +39,8 @@ cp .env.example .env.local
 
 | 变量名 | 必填 | 默认值 | 说明 |
 | --- | --- | --- | --- |
-| `NEXT_PUBLIC_APP_NAME` | 否 | `雾语社` | 顶部栏与标题简称 |
-| `NEXT_PUBLIC_APP_FULL_NAME` | 否 | `晨雾语社` | 登录页与合规协议全称 |
+| `NEXT_PUBLIC_APP_NAME` | 否 | `奇点俱乐部` | 顶部栏与标题简称 |
+| `NEXT_PUBLIC_APP_FULL_NAME` | 否 | `奇点俱乐部` | 登录页与合规协议全称 |
 | `NEXT_PUBLIC_ASTRO_ENVIRONMENT` | 是 | `test` | 运行环境：`test`（测试）或 `prod`（生产） |
 | `NEXT_PUBLIC_IM_APP_ID` | 是 | — | `@astro/sdk` 应用 ID |
 | `NEXT_PUBLIC_IM_CLIENT_SECRET` | 是 | — | `@astro/sdk` Web 客户端应用凭证 |
