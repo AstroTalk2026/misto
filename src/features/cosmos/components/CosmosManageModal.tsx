@@ -53,9 +53,9 @@ import {
   personaAtom,
   rolesAtom,
   toastAtom,
-  type ForumPost,
 } from "@/features/cosmos/model/mistoStore";
 import { ManageMembersPanel } from "./ManageMembersPanel";
+import { ManagePostsPanel } from "./ManagePostsPanel";
 import { ManageSafetyPanel } from "./ManageSafetyPanel";
 
 export type ManageTab =
@@ -91,7 +91,7 @@ export function CosmosManageModal({ open, initialTab = "general", onClose }: Cos
   const [groups, setGroups] = useAtom(channelGroupsAtom);
   const [channels, setChannels] = useAtom(channelsAtom);
   const [activeChannelId, setActiveChannelId] = useAtom(activeChannelIdAtom);
-  const [posts, setPosts] = useAtom(forumPostsAtom);
+  const posts = useAtomValue(forumPostsAtom);
   const members = useAtomValue(cosmosMembersAtom);
   const joinRequests = useAtomValue(joinRequestsAtom);
   const setColdStart = useSetAtom(coldStartModeAtom);
@@ -1805,178 +1805,9 @@ export function CosmosManageModal({ open, initialTab = "general", onClose }: Cos
             </div>
           )}
 
-          {/* 帖子管理与审核 */}
+          {/* 帖子管理与审核（按频道服务端游标分页 + 状态筛选） */}
           {tab === "posts" && canManagePosts && (
-            <div className="divide-y divide-[var(--e-border-subtle)] rounded-[12px] border border-[var(--e-border)] bg-[var(--e-surface-solid)]">
-              {posts.length === 0 ? (
-                <div className="p-6 text-center text-[12.5px] text-[var(--e-text-3)]">暂无帖子</div>
-              ) : (
-                posts.map((p: ForumPost) => {
-                  const chId = p.channelId || activeChannelId;
-                  const runModAction = async (
-                    kind: "approve" | "pinned" | "essence" | "locked" | "delete",
-                  ) => {
-                    if (!client || !chId) return;
-                    try {
-                      if (kind === "approve") {
-                        const next = !p.previewApproved;
-                        const res = next
-                          ? await client.cmch.approveArticlePreview(chId, {
-                              articleId: p.id,
-                              requestId: createRequestId("apv"),
-                              expectedVersion: p.version ?? 1,
-                              expectedContentVersion: p.contentVersion ?? 1,
-                            })
-                          : await client.cmch.revokeArticlePreviewApproval(chId, {
-                              articleId: p.id,
-                              requestId: createRequestId("rvk"),
-                              expectedVersion: p.version ?? 1,
-                            });
-                        setPosts((prev) =>
-                          prev.map((item) =>
-                            item.id === p.id
-                              ? {
-                                  ...item,
-                                  version: res.version,
-                                  contentVersion: res.contentVersion,
-                                  previewable: res.previewable,
-                                  previewApproved: res.previewApproved,
-                                }
-                              : item,
-                          ),
-                        );
-                        setToast(res.previewApproved ? "已审核通过" : "已撤销过审");
-                      } else if (kind === "pinned") {
-                        const res = await client.cmch.setArticlePinned(chId, {
-                          articleId: p.id,
-                          requestId: createRequestId("pin"),
-                          expectedVersion: p.version ?? 1,
-                          selected: !p.pinned,
-                        });
-                        setPosts((prev) =>
-                          prev.map((item) =>
-                            item.id === p.id
-                              ? { ...item, pinned: res.pinned, version: res.version }
-                              : item,
-                          ),
-                        );
-                        setToast(res.pinned ? "已置顶" : "已取消置顶");
-                      } else if (kind === "essence") {
-                        const res = await client.cmch.setArticleFeatured(chId, {
-                          articleId: p.id,
-                          requestId: createRequestId("feat"),
-                          expectedVersion: p.version ?? 1,
-                          selected: !p.essence,
-                        });
-                        setPosts((prev) =>
-                          prev.map((item) =>
-                            item.id === p.id
-                              ? { ...item, essence: res.featured, version: res.version }
-                              : item,
-                          ),
-                        );
-                        setToast(res.featured ? "已设为精华" : "已取消精华");
-                      } else if (kind === "locked") {
-                        const res = await client.cmch.setArticleModerationClosed(chId, {
-                          articleId: p.id,
-                          requestId: createRequestId("lock"),
-                          expectedVersion: p.version ?? 1,
-                          closed: !p.locked,
-                        });
-                        setPosts((prev) =>
-                          prev.map((item) =>
-                            item.id === p.id
-                              ? {
-                                  ...item,
-                                  locked: res.moderatorClosed || res.authorClosed,
-                                  version: res.version,
-                                }
-                              : item,
-                          ),
-                        );
-                        setToast(res.moderatorClosed ? "已锁定评论" : "已解除锁评");
-                      } else {
-                        await client.cmch.moderateDeleteArticle(chId, {
-                          articleId: p.id,
-                          requestId: createRequestId("del_art"),
-                          expectedVersion: p.version ?? 1,
-                        });
-                        setPosts((prev) => prev.filter((item) => item.id !== p.id));
-                        setToast("已删除帖子");
-                      }
-                    } catch (err) {
-                      setToast(err instanceof Error ? `操作失败：${err.message}` : "操作失败");
-                    }
-                  };
-
-                  return (
-                    <div
-                      key={p.id}
-                      className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-3"
-                    >
-                      <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="truncate text-[13px] font-semibold text-[var(--e-text)]">
-                            {p.title}
-                          </span>
-                          {p.previewApproved ? (
-                            <span className="rounded bg-[var(--e-success-soft)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--e-success)]">
-                              已过审
-                            </span>
-                          ) : p.previewable ? (
-                            <span className="rounded bg-[rgba(217,119,6,0.12)] px-1.5 py-0.5 text-[10px] font-medium text-[#b45309]">
-                              待审核
-                            </span>
-                          ) : null}
-                        </div>
-                        <div className="text-[11.5px] text-[var(--e-text-3)]">
-                          {p.author}
-                          {p.channelName ? ` · #${p.channelName}` : ""} ·{" "}
-                          {p.commentCount ?? p.comments.length} 评
-                        </div>
-                      </div>
-                      <div className="flex flex-wrap items-center gap-1">
-                        <Button
-                          variant={p.previewApproved ? "soft" : "primary"}
-                          size="sm"
-                          onClick={() => void runModAction("approve")}
-                        >
-                          {p.previewApproved ? "撤销过审" : "通过审核"}
-                        </Button>
-                        <Button
-                          variant={p.pinned ? "soft" : "ghost"}
-                          size="sm"
-                          onClick={() => void runModAction("pinned")}
-                        >
-                          置顶
-                        </Button>
-                        <Button
-                          variant={p.essence ? "soft" : "ghost"}
-                          size="sm"
-                          onClick={() => void runModAction("essence")}
-                        >
-                          精华
-                        </Button>
-                        <Button
-                          variant={p.locked ? "soft" : "ghost"}
-                          size="sm"
-                          onClick={() => void runModAction("locked")}
-                        >
-                          锁评
-                        </Button>
-                        <Button
-                          variant="danger"
-                          size="sm"
-                          onClick={() => void runModAction("delete")}
-                        >
-                          删除
-                        </Button>
-                      </div>
-                    </div>
-                  );
-                })
-              )}
-            </div>
+            <ManagePostsPanel channels={channels} activeChannelId={activeChannelId} />
           )}
 
           {/* 成员管理（面向万人社群：服务端搜索、状态筛选、分页跳页、角色分配与防误触处罚） */}
