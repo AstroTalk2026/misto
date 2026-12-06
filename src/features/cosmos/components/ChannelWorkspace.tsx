@@ -19,6 +19,7 @@ import {
   Sparkles,
   UserPlus,
   Users,
+  VolumeX,
   X,
 } from "lucide-react";
 import {
@@ -76,7 +77,7 @@ export function ChannelWorkspace({
   const t = useMistoT();
   const { joinedRoom } = useVoiceRoom();
   const [groups] = useAtom(channelGroupsAtom);
-  const [channels] = useAtom(channelsAtom);
+  const [channels, setChannels] = useAtom(channelsAtom);
   const [activeId, setActiveId] = useAtom(activeChannelIdAtom);
   const [activeCosmosKey] = useAtom(activeCosmosKeyAtom);
   const [messages, setMessages] = useAtom(channelMessagesAtom);
@@ -495,7 +496,13 @@ export function ChannelWorkspace({
                           </span>
                         )}
                         {ch.speakMode === "admin_only" && (
-                          <span className="text-[10px] text-[var(--e-muted)]">公告</span>
+                          <span
+                            title="全员禁言中（仅管理员可发言）"
+                            className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-[rgba(217,119,6,0.12)] px-1.5 py-0.5 text-[10px] font-medium text-[#b45309]"
+                          >
+                            <VolumeX size={10} />
+                            <span>禁言</span>
+                          </span>
                         )}
                       </button>
                     );
@@ -539,6 +546,15 @@ export function ChannelWorkspace({
                       {ch.isPrivate ? <Lock size={13} /> : <Hash size={13} />}
                     </span>
                     <span className="flex-1 truncate">{ch.name}</span>
+                    {ch.speakMode === "admin_only" && (
+                      <span
+                        title="全员禁言中（仅管理员可发言）"
+                        className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-[rgba(217,119,6,0.12)] px-1.5 py-0.5 text-[10px] font-medium text-[#b45309]"
+                      >
+                        <VolumeX size={10} />
+                        <span>禁言</span>
+                      </span>
+                    )}
                   </button>
                 );
               })}
@@ -603,6 +619,15 @@ export function ChannelWorkspace({
                 {activeChannel?.isPrivate && (
                   <span className="hidden sm:inline text-[10px] px-2 py-0.5 rounded-full font-medium bg-[var(--e-active)] text-[var(--e-accent)] shrink-0">
                     私有 · {activeChannel.access.length} 条授权
+                  </span>
+                )}
+                {activeChannel?.speakMode === "admin_only" && (
+                  <span
+                    title="当前频道已开启全员禁言，仅管理员可发言"
+                    className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[rgba(217,119,6,0.14)] px-2 py-0.5 text-[10.5px] font-semibold text-[#b45309]"
+                  >
+                    <VolumeX size={11} />
+                    <span>全员禁言中</span>
                   </span>
                 )}
               </div>
@@ -731,6 +756,41 @@ export function ChannelWorkspace({
             </div>
           );
         })()}
+
+        {/* 频道全员禁言状态提示条（对全体成员与管理员均显式展示） */}
+        {activeChannel?.speakMode === "admin_only" && (
+          <div className="shrink-0 flex items-center justify-between gap-2 px-4 sm:px-5 py-2 border-b border-[rgba(217,119,6,0.22)] bg-[rgba(217,119,6,0.09)] text-[11.5px] text-[#b45309]">
+            <div className="flex min-w-0 items-center gap-1.5 font-medium">
+              <VolumeX size={13} className="shrink-0" />
+              <span className="truncate">
+                当前频道已开启全员禁言，仅管理员可发言
+              </span>
+            </div>
+            {canModChannels && (
+              <button
+                type="button"
+                onClick={async () => {
+                  const targetChId = activeChannel.id;
+                  if (client) {
+                    try {
+                      await client.cmch.updateChannel(targetChId, { muteAll: false });
+                    } catch (err) {
+                      notify(err instanceof Error ? `解除失败：${err.message}` : "解除频道禁言失败");
+                      return;
+                    }
+                  }
+                  setChannels((prev) =>
+                    prev.map((c) => (c.id === targetChId ? { ...c, speakMode: "all" } : c)),
+                  );
+                  notify(`已解除 #${activeChannel.name} 全员禁言`);
+                }}
+                className="shrink-0 cursor-pointer rounded-full border border-[rgba(217,119,6,0.35)] bg-[var(--e-surface)] px-2.5 py-0.5 text-[11px] font-semibold text-[#b45309] transition hover:bg-[rgba(217,119,6,0.12)]"
+              >
+                解除禁言
+              </button>
+            )}
+          </div>
+        )}
 
         {/* 固定在消息流上方的安全提示条（可随时关闭，无需上翻历史消息） */}
         {safetyBannerVisible && (
@@ -1062,8 +1122,9 @@ export function ChannelWorkspace({
               当前社群暂无可用频道，管理员可在顶栏「管理」中新建频道
             </div>
           ) : (
-            <div className="rounded-lg py-2 text-center text-xs bg-[var(--e-subtle)] text-[var(--e-muted)]">
-              本频道已设为公告模式，仅管理员可发言
+            <div className="flex items-center justify-center gap-1.5 rounded-lg border border-[rgba(217,119,6,0.22)] bg-[rgba(217,119,6,0.08)] py-2.5 text-center text-xs font-medium text-[#b45309]">
+              <VolumeX size={14} className="shrink-0" />
+              <span>当前频道已开启全员禁言，仅管理员可发言</span>
             </div>
           )}
         </div>

@@ -17,6 +17,7 @@ import {
   ShieldAlert,
   Sparkles,
   Users,
+  VolumeX,
 } from "lucide-react";
 import {
   activeChannelIdAtom,
@@ -567,6 +568,15 @@ export function CosmosBriefView({ onOpenInvite, onOpenManage }: CosmosBriefViewP
                       <Hash className="h-3 w-3 opacity-70" />
                     )}
                     <span>{ch.name}</span>
+                    {ch.speakMode === "admin_only" && (
+                      <span
+                        title="全员禁言中"
+                        className="inline-flex items-center gap-0.5 rounded bg-[rgba(217,119,6,0.12)] px-1 py-0.5 text-[10px] font-medium text-[#b45309]"
+                      >
+                        <VolumeX className="h-2.5 w-2.5" />
+                        禁言
+                      </span>
+                    )}
                   </button>
                 ))}
               </div>

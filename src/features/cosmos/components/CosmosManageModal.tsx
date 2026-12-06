@@ -1518,7 +1518,7 @@ export function CosmosManageModal({ open, initialTab = "general", onClose }: Cos
                       onChange={setNewChSpeakMode}
                       options={[
                         { value: "all", label: "全员发言" },
-                        { value: "admin_only", label: "仅管理员" },
+                        { value: "admin_only", label: "全员禁言" },
                       ]}
                     />
                   </div>
@@ -1642,7 +1642,7 @@ export function CosmosManageModal({ open, initialTab = "general", onClose }: Cos
                             }}
                             options={[
                               { value: "all", label: "全员" },
-                              { value: "admin_only", label: "仅管理员" },
+                              { value: "admin_only", label: "全员禁言" },
                             ]}
                           />
                           {ch.channelType === "voice" ? (
