@@ -10,6 +10,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Copy,
+  Download,
   Flag,
   Image as ImageIcon,
   Languages,
@@ -41,6 +42,10 @@ import { useMistoT } from "@/shared/i18n/messages";
 import { MISTO_SOUNDS, playMistoSound, type MistoSoundId } from "@/shared/lib/sound";
 import { Button } from "@/shared/ui/Button";
 import { Dialog } from "@/shared/ui/Dialog";
+import {
+  pwaInstallPromptAtom,
+  pwaIsStandaloneAtom,
+} from "@/features/pwa/PwaBootstrap";
 import { MistoAvatar } from "@/shared/ui/MistoAvatar";
 import { SegmentedControl } from "@/shared/ui/SegmentedControl";
 import { Switch } from "@/shared/ui/Switch";
@@ -98,6 +103,8 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
   const setActiveCall = useSetAtom(activeCallAtom);
   const setToast = useSetAtom(toastAtom);
 
+  const [pwaPrompt, setPwaPrompt] = useAtom(pwaInstallPromptAtom);
+  const pwaStandalone = useAtomValue(pwaIsStandaloneAtom);
   const [expanded, setExpanded] = useState(false);
   const [dmSearch, setDmSearch] = useState("");
   const [activePeerId, setActivePeerId] = useAtom(activeDmPeerIdAtom);
@@ -1352,6 +1359,43 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
                   {t.drawer.editProfile}
                 </Button>
               </div>
+
+              {/* 安装到桌面（PWA 独立全屏应用模式） */}
+              {!pwaStandalone && (
+                <div className="flex items-center justify-between gap-3 rounded-[16px] border border-[var(--e-accent)]/20 bg-[var(--e-active)]/60 p-3.5">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5 text-[13px] font-semibold text-[var(--e-ink)]">
+                      <Download className="h-3.5 w-3.5 text-[var(--e-accent)]" />
+                      <span>安装「奇点俱乐部」到桌面</span>
+                    </div>
+                    <p className="mt-0.5 text-[11.5px] leading-relaxed text-[var(--e-muted)]">
+                      {pwaPrompt
+                        ? "像原生 App 一样全屏打开，免地址栏遮挡"
+                        : "iOS 请点 Safari 底部分享图标 →「添加到主屏幕」；Chrome/Edge 点地址栏右侧安装图标"}
+                    </p>
+                  </div>
+                  {pwaPrompt && (
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      onClick={async () => {
+                        try {
+                          await pwaPrompt.prompt();
+                          const choice = await pwaPrompt.userChoice;
+                          if (choice.outcome === "accepted") {
+                            setPwaPrompt(null);
+                            setToast("正在安装到桌面…");
+                          }
+                        } catch {
+                          setToast("请使用浏览器菜单添加到主屏幕");
+                        }
+                      }}
+                    >
+                      立即安装
+                    </Button>
+                  )}
+                </div>
+              )}
 
               {/* 外观与连接 */}
               <div className="space-y-1.5">
