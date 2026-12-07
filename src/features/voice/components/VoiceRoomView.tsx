@@ -175,7 +175,7 @@ export function VoiceRoomView({ onReturnToVoice }: VoiceRoomViewProps) {
     : participants;
 
   return (
-    <section className="mx-auto w-full max-w-[1080px] space-y-4 px-5 py-7">
+    <section className="mx-auto w-full max-w-[1080px] space-y-4 px-3.5 py-4 sm:px-5 sm:py-7">
       {/* 若用户正在其他语音房通话中，顶部提示并支持一键跳回 */}
       {isJoinedElsewhere && joinedRoom && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-[14px] border border-[var(--e-success)]/25 bg-[var(--e-success-soft)] px-4 py-2.5 text-[12.5px]">
@@ -234,9 +234,9 @@ export function VoiceRoomView({ onReturnToVoice }: VoiceRoomViewProps) {
         </div>
       )}
 
-      <div className="rounded-[20px] border border-[var(--e-border)] bg-[var(--e-glass)] p-6 backdrop-blur-xl shadow-[var(--e-shadow)]">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="min-w-0 flex-1">
+      <div className="rounded-[20px] border border-[var(--e-border)] bg-[var(--e-glass)] p-4 sm:p-6 backdrop-blur-xl shadow-[var(--e-shadow)]">
+        <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
+          <div className="min-w-0 w-full md:flex-1">
             <div className="mb-1.5 flex flex-wrap items-center gap-2">
               <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--e-success-soft)] px-2.5 py-0.5 text-[11.5px] font-semibold text-[var(--e-success)]">
                 <Radio className="h-3.5 w-3.5" />
@@ -264,7 +264,7 @@ export function VoiceRoomView({ onReturnToVoice }: VoiceRoomViewProps) {
             )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex w-full flex-wrap items-center gap-2 md:w-auto md:shrink-0 md:justify-end">
             {!isJoinedCurrent ? (
               <Button
                 variant="primary"
@@ -288,7 +288,7 @@ export function VoiceRoomView({ onReturnToVoice }: VoiceRoomViewProps) {
                     aria-label="选择麦克风"
                     value={selectedMicId}
                     onChange={(e) => void selectMicrophone(e.target.value)}
-                    className="h-9 max-w-[200px] truncate rounded-[10px] border border-[var(--e-border-strong)] bg-[var(--e-surface)] pl-3 text-[12px] text-[var(--e-ink)] outline-none focus:border-[var(--e-accent)]"
+                    className="h-9 min-w-[140px] flex-1 truncate rounded-[10px] border border-[var(--e-border-strong)] bg-[var(--e-surface)] pl-3 text-[12px] text-[var(--e-ink)] outline-none focus:border-[var(--e-accent)] sm:max-w-[200px] sm:flex-none"
                   >
                     <option value="">默认麦克风</option>
                     {audioInputs.map((mic) => (
