@@ -268,7 +268,7 @@ function MistoShellInner() {
               setSpaceTab("brief");
             }}
           />
-          {!coldStart && !hubOpen && currentCosmos && (
+          {!coldStart && !hubOpen && currentCosmos?.joined && (
             <Button
               variant="glass"
               size="sm"
@@ -280,7 +280,7 @@ function MistoShellInner() {
               <span className="hidden xl:inline">{t.nav.invite}</span>
             </Button>
           )}
-          {!coldStart && !hubOpen && canManageAny && (
+          {!coldStart && !hubOpen && currentCosmos?.joined && canManageAny && (
             <Button
               variant="glass"
               size="sm"
