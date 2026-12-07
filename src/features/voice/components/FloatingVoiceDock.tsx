@@ -81,14 +81,18 @@ export function FloatingVoiceDock({
   );
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (e.button !== 0) return;
+    if (e.pointerType === "mouse" && e.button !== 0) return;
     const target = e.target as HTMLElement;
     if (target.closest("button")) return;
 
     const el = cardRef.current;
     if (!el) return;
     const rect = el.getBoundingClientRect();
-    el.setPointerCapture(e.pointerId);
+    try {
+      el.setPointerCapture(e.pointerId);
+    } catch {
+      /* ignore */
+    }
     dragStateRef.current = {
       pointerId: e.pointerId,
       startClientX: e.clientX,
@@ -97,7 +101,6 @@ export function FloatingVoiceDock({
       originY: rect.top,
       moved: false,
     };
-    setDragging(true);
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -107,11 +110,12 @@ export function FloatingVoiceDock({
     const dy = e.clientY - drag.startClientY;
     if (!drag.moved && Math.hypot(dx, dy) >= 5) {
       drag.moved = true;
+      setDragging(true);
     }
     if (!drag.moved) return;
 
     const rect = cardRef.current?.getBoundingClientRect();
-    const w = rect?.width ?? 300;
+    const w = rect?.width ?? 272;
     const h = rect?.height ?? 64;
     const nextX = Math.min(
       Math.max(MARGIN, drag.originX + dx),
@@ -131,7 +135,9 @@ export function FloatingVoiceDock({
     dragStateRef.current = null;
     setDragging(false);
     try {
-      cardRef.current?.releasePointerCapture(e.pointerId);
+      if (cardRef.current?.hasPointerCapture(e.pointerId)) {
+        cardRef.current.releasePointerCapture(e.pointerId);
+      }
     } catch {
       /* 忽略已释放的 pointer capture */
     }
@@ -140,8 +146,22 @@ export function FloatingVoiceDock({
     }
   };
 
+  const handlePointerCancel = (e: React.PointerEvent<HTMLDivElement>) => {
+    const drag = dragStateRef.current;
+    if (!drag || drag.pointerId !== e.pointerId) return;
+    dragStateRef.current = null;
+    setDragging(false);
+    try {
+      if (cardRef.current?.hasPointerCapture(e.pointerId)) {
+        cardRef.current.releasePointerCapture(e.pointerId);
+      }
+    } catch {
+      /* ignore */
+    }
+  };
+
   const positionStyle = pos
-    ? { left: `${pos.x}px`, top: `${pos.y}px` }
+    ? { left: `${pos.x}px`, top: `${pos.y}px`, right: "auto", bottom: "auto" }
     : undefined;
 
   return createPortal(
@@ -153,11 +173,11 @@ export function FloatingVoiceDock({
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
-      onPointerCancel={handlePointerUp}
-      className={`fixed z-[50] w-[308px] max-w-[calc(100vw-24px)] select-none rounded-[16px] border border-[var(--e-border-strong)] bg-[var(--e-glass)] backdrop-blur-xl shadow-[var(--e-dialog-shadow)] transition-shadow ${
+      onPointerCancel={handlePointerCancel}
+      className={`fixed z-[50] w-[272px] sm:w-[308px] max-w-[calc(100vw-24px)] touch-none select-none rounded-[16px] border border-[var(--e-border-strong)] bg-[var(--e-glass)] backdrop-blur-xl shadow-[var(--e-dialog-shadow)] transition-shadow ${
         pos ? "" : "left-3 bottom-[76px] md:left-5 md:bottom-5"
       } ${
-        dragging ? "cursor-grabbing shadow-2xl" : "cursor-grab hover:border-[var(--e-accent)]/40"
+        dragging ? "scale-[1.02] cursor-grabbing shadow-2xl" : "cursor-grab hover:border-[var(--e-accent)]/40"
       }`}
     >
       {resumeAudioFn && (
