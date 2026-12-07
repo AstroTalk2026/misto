@@ -216,6 +216,28 @@ export function ChannelWorkspace({
     return resolveRoleLabel("member");
   };
 
+  // 点击频道消息的发送者头像/昵称时，复用同一套成员资料卡片弹窗
+  const openAuthorPreview = (msg: (typeof messages)[number]) => {
+    const authorId = msg.authorId?.trim();
+    const matched =
+      (authorId ? members.find((item) => item.id === authorId) : undefined) ??
+      members.find((item) => item.name === msg.author);
+    if (matched) {
+      void openMemberPreview(matched);
+      return;
+    }
+    if (!authorId) return;
+    void openMemberPreview({
+      id: authorId,
+      name: msg.author,
+      avatar: msg.avatar,
+      avatarUrl: msg.avatarUrl,
+      color: msg.color,
+      roleCode: authorId === currentUserId ? persona : "member",
+      roleName: resolveMessageRoleLabel(authorId, msg.role),
+    });
+  };
+
   // 点击成员打开名片预览，并按社群设置校验是否允许加好友与私聊
   const openMemberPreview = async (member: CosmosMember) => {
     setPreviewMember(member);
@@ -990,20 +1012,42 @@ export function ChannelWorkspace({
               );
             }
             const isMine = m.author === senderMeta.author;
+            const canPreviewAuthor = Boolean(m.authorId || members.some((item) => item.name === m.author));
             return (
               <Fragment key={m.id}>
                 {dateDivider}
                 <div className="group relative flex items-start gap-3 p-2 -mx-2 rounded-xl hover:bg-[var(--e-hover)] transition">
-                <MistoAvatar
-                  src={m.avatarUrl}
-                  fallback={m.avatar}
-                  bg={m.color}
-                  alt={m.author}
-                  className="w-9 h-9 rounded-full text-xs mt-0.5"
-                />
+                <button
+                  type="button"
+                  disabled={!canPreviewAuthor}
+                  onClick={() => openAuthorPreview(m)}
+                  title={canPreviewAuthor ? `查看 ${m.author} 的资料` : undefined}
+                  className={`mt-0.5 shrink-0 rounded-full ${
+                    canPreviewAuthor ? "cursor-pointer transition hover:opacity-85 active:scale-95" : ""
+                  }`}
+                >
+                  <MistoAvatar
+                    src={m.avatarUrl}
+                    fallback={m.avatar}
+                    bg={m.color}
+                    alt={m.author}
+                    className="w-9 h-9 rounded-full text-xs"
+                  />
+                </button>
                 <div className="flex-1 min-w-0 space-y-1">
                   <div className="flex items-baseline gap-2">
-                    <span className="font-semibold text-sm">{m.author}</span>
+                    <button
+                      type="button"
+                      disabled={!canPreviewAuthor}
+                      onClick={() => openAuthorPreview(m)}
+                      className={`font-semibold text-sm text-left ${
+                        canPreviewAuthor
+                          ? "cursor-pointer transition hover:text-[var(--e-accent)] hover:underline"
+                          : ""
+                      }`}
+                    >
+                      {m.author}
+                    </button>
                     <span className="text-[10px] px-1.5 py-0.5 rounded bg-[var(--e-subtle)] text-[var(--e-muted)]">
                       {resolveMessageRoleLabel(m.authorId, m.role)}
                     </span>
