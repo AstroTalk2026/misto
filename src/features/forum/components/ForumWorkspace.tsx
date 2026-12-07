@@ -10,7 +10,6 @@ import {
   FileText,
   Flag,
   Heart,
-  Image as ImageIcon,
   Lock,
   MessageSquare,
   Pencil,
@@ -32,6 +31,7 @@ import { useMistoSdk } from "@/adapters/sdk/MistoSdkProvider";
 import { createRequestId } from "@/adapters/sdk/mistoBridge";
 import { formatShortTime, resolveUserNames } from "@/adapters/sdk/mistoSdkSync";
 import { ArticleBodyRenderer } from "./ArticleBodyRenderer";
+import { RichArticleEditor } from "./RichArticleEditor";
 import { activeSpaceTabAtom } from "@/shared/state/appAtoms";
 import { useMistoT } from "@/shared/i18n/messages";
 import {
@@ -87,8 +87,6 @@ export function ForumWorkspace({ onOpenManagePosts, onReportPost }: ForumWorkspa
   const [myCollectionPosts, setMyCollectionPosts] = useState<ForumPost[]>([]);
   const [myCollectionLoading, setMyCollectionLoading] = useState(false);
   const [deleteConfirmPost, setDeleteConfirmPost] = useState<ForumPost | null>(null);
-  const [imageUrlInput, setImageUrlInput] = useState("");
-  const [imageBarOpen, setImageBarOpen] = useState(false);
 
   const articleChannels = channels.filter((c) => c.articleEnabled);
   const textChannels = channels.filter((c) => c.channelType !== "voice");
@@ -1030,15 +1028,16 @@ export function ForumWorkspace({ onOpenManagePosts, onReportPost }: ForumWorkspa
                 className="h-9 w-full rounded-[10px] border border-[var(--e-border)] bg-[var(--e-surface-soft)] px-3 text-[12.5px] text-[var(--e-text)]"
               />
             </label>
-            <label className="block">
-              <span className="mb-1 block text-[12px] font-medium text-[var(--e-text-2)]">正文</span>
-              <textarea
-                rows={8}
+            <div className="block">
+              <span className="mb-1.5 block text-[12px] font-medium text-[var(--e-text-2)]">
+                正文内容
+              </span>
+              <RichArticleEditor
                 value={editBody}
-                onChange={(e) => setEditBody(e.target.value)}
-                className="w-full resize-y rounded-[10px] border border-[var(--e-border)] bg-[var(--e-surface-soft)] p-3 text-[13px] leading-relaxed text-[var(--e-text)]"
+                onChange={setEditBody}
+                rows={8}
               />
-            </label>
+            </div>
           </div>
         </Dialog>
 
@@ -1346,50 +1345,14 @@ export function ForumWorkspace({ onOpenManagePosts, onReportPost }: ForumWorkspa
           </label>
 
           <div className="block">
-            <div className="mb-1.5 flex items-center justify-between gap-2">
-              <span className="text-[12px] font-medium text-[var(--e-text-2)]">
-                正文内容（支持 Markdown 标题、加粗与图片）
-              </span>
-              <button
-                type="button"
-                onClick={() => setImageBarOpen((v) => !v)}
-                className="inline-flex cursor-pointer items-center gap-1 rounded-[7px] px-2 py-0.5 text-[11.5px] font-medium text-[var(--e-accent)] transition hover:bg-[var(--e-active)]"
-              >
-                <ImageIcon className="h-3.5 w-3.5" />
-                <span>插入图片</span>
-              </button>
-            </div>
-            {imageBarOpen && (
-              <div className="mb-2 flex items-center gap-2 rounded-[9px] border border-[var(--e-border)] bg-[var(--e-surface)] p-1.5 pl-2.5">
-                <input
-                  value={imageUrlInput}
-                  onChange={(e) => setImageUrlInput(e.target.value)}
-                  placeholder="粘贴图片链接（https://...）"
-                  className="min-w-0 flex-1 bg-transparent text-[12.5px] text-[var(--e-text)] outline-none"
-                />
-                <Button
-                  size="sm"
-                  variant="soft"
-                  onClick={() => {
-                    const url = imageUrlInput.trim();
-                    if (!url) return;
-                    setDraftBody((prev) =>
-                      prev.trim() ? `${prev.trim()}\n\n![图片](${url})\n` : `![图片](${url})\n`,
-                    );
-                    setImageUrlInput("");
-                    setImageBarOpen(false);
-                  }}
-                >
-                  插入
-                </Button>
-              </div>
-            )}
-            <textarea
+            <span className="mb-1.5 block text-[12px] font-medium text-[var(--e-text-2)]">
+              正文内容
+            </span>
+            <RichArticleEditor
               value={draftBody}
-              onChange={(e) => setDraftBody(e.target.value)}
-              rows={6}
-              placeholder="写下你的核心方法、关键步骤或粘贴图片链接…"
-              className="w-full rounded-[9px] border border-[var(--e-border)] bg-[var(--e-surface-soft)] p-3 text-[13.5px] leading-relaxed text-[var(--e-text)] outline-none focus:border-[var(--e-accent)]"
+              onChange={setDraftBody}
+              rows={7}
+              placeholder="写下你的核心方法、关键步骤，支持直接粘贴截图或点工具栏排版…"
             />
           </div>
 

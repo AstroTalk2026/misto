@@ -1,17 +1,34 @@
 "use client";
-/** 全站个人「我的收藏」独立弹窗：集中查看跨社群收藏的干货帖子、阅读全文并支持一键取消收藏。 */
+/** 全站个人「我的收藏」独立弹窗：支持 Markdown 正文渲染、来源社群标识、一键跳回原帖与取消收藏。 */
 import { useCallback, useEffect, useState } from "react";
-import { useSetAtom } from "jotai";
-import { ArrowLeft, Bookmark, BookmarkX, Loader2, RefreshCw } from "lucide-react";
+import { useAtomValue, useSetAtom } from "jotai";
+import {
+  ArrowLeft,
+  ArrowUpRight,
+  Bookmark,
+  BookmarkX,
+  Loader2,
+  RefreshCw,
+} from "lucide-react";
 import { Dialog } from "@/shared/ui/Dialog";
 import { Button } from "@/shared/ui/Button";
 import { useMistoSdk } from "@/adapters/sdk/MistoSdkProvider";
 import { formatShortTime, resolveUserNames } from "@/adapters/sdk/mistoSdkSync";
 import { createRequestId } from "@/adapters/sdk/mistoBridge";
-import { toastAtom } from "@/features/cosmos/model/mistoStore";
+import { activeSpaceTabAtom, drawerAtom } from "@/shared/state/appAtoms";
+import {
+  activeCosmosKeyAtom,
+  activeForumChannelIdAtom,
+  activeForumPostIdAtom,
+  coldStartModeAtom,
+  cosmosListAtom,
+  toastAtom,
+} from "@/features/cosmos/model/mistoStore";
+import { ArticleBodyRenderer } from "./ArticleBodyRenderer";
 
 interface GlobalBookmarkItem {
   id: string;
+  communityId: string;
   channelId: string;
   title: string;
   authorId: string;
@@ -31,6 +48,13 @@ export function GlobalBookmarksDialog({
   onClose: () => void;
 }) {
   const { client } = useMistoSdk();
+  const cosmosList = useAtomValue(cosmosListAtom);
+  const setActiveCosmosKey = useSetAtom(activeCosmosKeyAtom);
+  const setActiveForumChannelId = useSetAtom(activeForumChannelIdAtom);
+  const setActiveForumPostId = useSetAtom(activeForumPostIdAtom);
+  const setColdStart = useSetAtom(coldStartModeAtom);
+  const setSpaceTab = useSetAtom(activeSpaceTabAtom);
+  const setDrawer = useSetAtom(drawerAtom);
   const setToast = useSetAtom(toastAtom);
 
   const [items, setItems] = useState<GlobalBookmarkItem[]>([]);
@@ -39,6 +63,11 @@ export function GlobalBookmarksDialog({
   const [activeItem, setActiveItem] = useState<GlobalBookmarkItem | null>(null);
   const [detailBody, setDetailBody] = useState("");
   const [detailLoading, setDetailLoading] = useState(false);
+
+  const resolveCosmosName = (communityId: string) => {
+    if (!communityId) return "";
+    return cosmosList.find((c) => c.key === communityId)?.name || "";
+  };
 
   const loadBookmarks = useCallback(async () => {
     if (!client) return;
@@ -52,6 +81,7 @@ export function GlobalBookmarksDialog({
       setItems(
         raw.map((a) => ({
           id: a.articleId,
+          communityId: a.communityId || "",
           channelId: a.channelId,
           title: a.title || "未命名干货帖",
           authorId: a.authorId,
@@ -98,6 +128,20 @@ export function GlobalBookmarksDialog({
     }
   };
 
+  const handleJumpToSource = (item: GlobalBookmarkItem) => {
+    if (item.communityId) {
+      setActiveCosmosKey(item.communityId);
+    }
+    setColdStart(false);
+    if (item.channelId) {
+      setActiveForumChannelId(item.channelId);
+    }
+    setActiveForumPostId(item.id);
+    setSpaceTab("forum");
+    setDrawer(null);
+    onClose();
+  };
+
   const handleRemoveBookmark = async (item: GlobalBookmarkItem) => {
     if (!client || removingId) return;
     setRemovingId(item.id);
@@ -119,6 +163,8 @@ export function GlobalBookmarksDialog({
     }
   };
 
+  const activeCosmosName = activeItem ? resolveCosmosName(activeItem.communityId) : "";
+
   return (
     <Dialog
       open={open}
@@ -126,13 +172,13 @@ export function GlobalBookmarksDialog({
       title={activeItem ? activeItem.title : "我的收藏"}
       subtitle={
         activeItem
-          ? `${activeItem.authorName} · ${activeItem.time}`
-          : "跨社群收藏的全部干货帖，集中归档随时回看"
+          ? [activeCosmosName, activeItem.authorName, activeItem.time].filter(Boolean).join(" · ")
+          : "跨社群收藏的全部干货帖，支持直接阅读或跳转原帖"
       }
       size="lg"
       footer={
         activeItem ? (
-          <div className="flex w-full items-center justify-between gap-2">
+          <div className="flex w-full flex-wrap items-center justify-between gap-2">
             <Button
               variant="glass"
               size="sm"
@@ -144,15 +190,25 @@ export function GlobalBookmarksDialog({
               <ArrowLeft className="h-3.5 w-3.5" />
               <span>返回收藏列表</span>
             </Button>
-            <Button
-              variant="danger"
-              size="sm"
-              disabled={removingId === activeItem.id}
-              onClick={() => void handleRemoveBookmark(activeItem)}
-            >
-              <BookmarkX className="h-3.5 w-3.5" />
-              <span>{removingId === activeItem.id ? "处理中…" : "取消收藏"}</span>
-            </Button>
+            <div className="flex items-center gap-2">
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={() => handleJumpToSource(activeItem)}
+              >
+                <span>前往原帖</span>
+                <ArrowUpRight className="h-3.5 w-3.5" />
+              </Button>
+              <Button
+                variant="danger"
+                size="sm"
+                disabled={removingId === activeItem.id}
+                onClick={() => void handleRemoveBookmark(activeItem)}
+              >
+                <BookmarkX className="h-3.5 w-3.5" />
+                <span>{removingId === activeItem.id ? "处理中…" : "取消收藏"}</span>
+              </Button>
+            </div>
           </div>
         ) : (
           <div className="flex w-full items-center justify-between gap-2">
@@ -173,7 +229,7 @@ export function GlobalBookmarksDialog({
       }
     >
       {activeItem ? (
-        <div className="max-h-[58vh] space-y-3 overflow-y-auto pr-1">
+        <div className="max-h-[60vh] space-y-3 overflow-y-auto pr-1">
           {activeItem.tags.length > 0 && (
             <div className="flex flex-wrap gap-1.5">
               {activeItem.tags.map((tag) => (
@@ -192,8 +248,8 @@ export function GlobalBookmarksDialog({
               <span>正在加载正文…</span>
             </div>
           ) : (
-            <div className="whitespace-pre-wrap rounded-[12px] border border-[var(--e-border)] bg-[var(--e-bg)] p-4 text-[13px] leading-relaxed text-[var(--e-ink)]">
-              {detailBody || "暂无正文内容"}
+            <div className="rounded-[14px] border border-[var(--e-border)] bg-[var(--e-bg)] p-4">
+              <ArticleBodyRenderer body={detailBody || "暂无正文内容"} />
             </div>
           )}
         </div>
@@ -211,57 +267,76 @@ export function GlobalBookmarksDialog({
           </p>
         </div>
       ) : (
-        <div className="max-h-[58vh] space-y-2.5 overflow-y-auto pr-1">
-          {items.map((item) => (
-            <div
-              key={item.id}
-              className="group flex items-start justify-between gap-3 rounded-[14px] border border-[var(--e-border)] bg-[var(--e-surface)] p-3.5 transition hover:border-[var(--e-accent)]/40"
-            >
-              <button
-                type="button"
-                onClick={() => void handleOpenDetail(item)}
-                className="min-w-0 flex-1 cursor-pointer text-left"
+        <div className="max-h-[60vh] space-y-2.5 overflow-y-auto pr-1">
+          {items.map((item) => {
+            const cosmosName = resolveCosmosName(item.communityId);
+            return (
+              <div
+                key={item.id}
+                className="group flex items-start justify-between gap-3 rounded-[14px] border border-[var(--e-border)] bg-[var(--e-surface)] p-3.5 transition hover:border-[var(--e-accent)]/40"
               >
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="truncate text-[13.5px] font-semibold text-[var(--e-ink)] group-hover:text-[var(--e-accent)]">
-                    {item.title}
-                  </span>
-                  {item.tags.slice(0, 2).map((tag) => (
-                    <span
-                      key={tag}
-                      className="rounded-md bg-[var(--e-subtle)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--e-muted)]"
-                    >
-                      {tag}
+                <button
+                  type="button"
+                  onClick={() => void handleOpenDetail(item)}
+                  className="min-w-0 flex-1 cursor-pointer text-left"
+                >
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {cosmosName && (
+                      <span className="rounded-md bg-[var(--e-active)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--e-accent)]">
+                        {cosmosName}
+                      </span>
+                    )}
+                    <span className="truncate text-[13.5px] font-semibold text-[var(--e-ink)] group-hover:text-[var(--e-accent)]">
+                      {item.title}
                     </span>
-                  ))}
+                    {item.tags.slice(0, 2).map((tag) => (
+                      <span
+                        key={tag}
+                        className="rounded-md bg-[var(--e-subtle)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--e-muted)]"
+                      >
+                        {tag}
+                      </span>
+                    ))}
+                  </div>
+                  {item.excerpt && (
+                    <p className="mt-1 line-clamp-2 text-[12px] leading-relaxed text-[var(--e-ink2)]">
+                      {item.excerpt}
+                    </p>
+                  )}
+                  <div className="mt-1.5 flex items-center gap-2 text-[11px] text-[var(--e-muted)]">
+                    <span>{item.authorName}</span>
+                    <span>·</span>
+                    <span>{item.time}</span>
+                    <span>·</span>
+                    <span>{item.likes} 赞</span>
+                    <span>·</span>
+                    <span>{item.commentCount} 评论</span>
+                  </div>
+                </button>
+                <div className="flex shrink-0 flex-col items-end gap-1.5 sm:flex-row sm:items-center">
+                  <button
+                    type="button"
+                    onClick={() => handleJumpToSource(item)}
+                    title="跳转到原帖所在社群"
+                    className="inline-flex cursor-pointer items-center gap-1 rounded-[8px] border border-[var(--e-accent)]/30 bg-[var(--e-active)]/70 px-2 py-1 text-[11px] font-medium text-[var(--e-accent)] transition hover:border-[var(--e-accent)]"
+                  >
+                    <span>原帖</span>
+                    <ArrowUpRight className="h-3 w-3" />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={removingId === item.id}
+                    onClick={() => void handleRemoveBookmark(item)}
+                    title="取消收藏"
+                    className="inline-flex cursor-pointer items-center gap-1 rounded-[8px] border border-[var(--e-border)] bg-[var(--e-bg)] px-2 py-1 text-[11px] text-[var(--e-ink2)] transition hover:border-[var(--e-danger)] hover:text-[var(--e-danger)] disabled:opacity-45"
+                  >
+                    <BookmarkX className="h-3 w-3" />
+                    <span>取消</span>
+                  </button>
                 </div>
-                {item.excerpt && (
-                  <p className="mt-1 line-clamp-2 text-[12px] leading-relaxed text-[var(--e-ink2)]">
-                    {item.excerpt}
-                  </p>
-                )}
-                <div className="mt-1.5 flex items-center gap-2 text-[11px] text-[var(--e-muted)]">
-                  <span>{item.authorName}</span>
-                  <span>·</span>
-                  <span>{item.time}</span>
-                  <span>·</span>
-                  <span>{item.likes} 赞</span>
-                  <span>·</span>
-                  <span>{item.commentCount} 评论</span>
-                </div>
-              </button>
-              <button
-                type="button"
-                disabled={removingId === item.id}
-                onClick={() => void handleRemoveBookmark(item)}
-                title="取消收藏"
-                className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-[8px] border border-[var(--e-border)] bg-[var(--e-bg)] px-2 py-1 text-[11px] text-[var(--e-ink2)] transition hover:border-[var(--e-danger)] hover:text-[var(--e-danger)] disabled:opacity-45"
-              >
-                <BookmarkX className="h-3 w-3" />
-                <span>取消</span>
-              </button>
-            </div>
-          ))}
+              </div>
+            );
+          })}
         </div>
       )}
     </Dialog>
