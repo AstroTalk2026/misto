@@ -660,6 +660,9 @@ export function useMistoSdkSync() {
     let cancelled = false;
     setChannelMessages([]);
     setChannelHasMore(false);
+    setMembers([]);
+    setForumPosts([]);
+    setJoinRequests([]);
 
     void (async () => {
       try {
@@ -867,6 +870,8 @@ export function useMistoSdkSync() {
               }),
             );
           }
+        } else {
+          setMembers([]);
         }
 
         if (rolesRes.status === "fulfilled" && rolesRes.value.length > 0) {
@@ -890,6 +895,8 @@ export function useMistoSdkSync() {
               };
             });
           setRoles(mappedRoles);
+        } else {
+          setRoles([...DEFAULT_ROLES]);
         }
 
         const serverOwnerId =
