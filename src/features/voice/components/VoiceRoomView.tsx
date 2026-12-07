@@ -130,6 +130,12 @@ export function VoiceRoomView({ onReturnToVoice }: VoiceRoomViewProps) {
   const myUserId = user?.userId || "me";
   const isMeActivelySpeaking =
     isJoinedCurrent && publishing && (speakingLevels[myUserId] ?? 0) >= 6;
+  const meMember = members.find((item) => item.id === user?.userId);
+  const myCommunityRole = resolveCommunityRoleName(
+    roles,
+    meMember?.roleCode ?? persona,
+    meMember?.roleName,
+  );
 
   const participants = onlineUserIds
     .filter((id) => id !== user?.userId)
@@ -155,8 +161,8 @@ export function VoiceRoomView({ onReturnToVoice }: VoiceRoomViewProps) {
     ? [
         {
           id: myUserId,
-          name: `${user?.nickname || profile.name || "我"}（我）`,
-          role: publishing ? (isMeActivelySpeaking ? "正在说话" : "发言中") : "旁听中（静音）",
+          name: user?.nickname || profile.name || "我",
+          role: myCommunityRole,
           avatar: Array.from((user?.nickname || profile.name || "我").trim())[0] || "我",
           avatarUrl: user?.avatar,
           color: "#5B5BF0",
@@ -340,61 +346,173 @@ export function VoiceRoomView({ onReturnToVoice }: VoiceRoomViewProps) {
             <p className="mt-1 text-[12px] text-[var(--e-muted)]">{t.voice.emptyRoomHint}</p>
           </div>
         ) : (
-          <div className="mt-6 grid grid-cols-2 gap-3.5 sm:grid-cols-4">
+          <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {speakers.map((s) => {
               const isMutedByAdmin = Boolean(mutedUserIds[s.id]);
+              const isMuted = s.isMe ? !publishing : isMutedByAdmin;
+              const barWeights = [0.42, 0.78, 1, 0.72, 0.48];
+              const levelNorm = Math.min(1, Math.max(0, (s.volume ?? 0) / 45));
+
               return (
                 <div
                   key={s.id}
-                  className={`relative flex flex-col items-center rounded-[16px] border bg-[var(--e-surface)] px-3 py-5 text-center transition-colors ${
+                  className={`group relative flex flex-col justify-between overflow-hidden rounded-[20px] border bg-[var(--e-surface)] transition-all duration-200 ${
                     s.speaking
-                      ? "border-[var(--e-online)]/60 shadow-[0_0_0_1px_rgba(16,185,129,0.22)]"
-                      : "border-[var(--e-border)]"
+                      ? "border-[var(--e-online)]/60 shadow-[0_10px_28px_-10px_rgba(16,185,129,0.32)]"
+                      : "border-[var(--e-border)] shadow-[0_4px_16px_-6px_rgba(20,22,31,0.06)] hover:border-[var(--e-border-strong)]"
                   }`}
                 >
-                  <div className="relative flex h-12 w-12 items-center justify-center">
-                    {s.speaking && (
-                      <>
-                        <span className="misto-voice-ripple pointer-events-none absolute inset-0 rounded-full border-2 border-[var(--e-online)]" />
-                        <span className="misto-voice-ripple-delay pointer-events-none absolute inset-0 rounded-full border-2 border-[var(--e-online)]" />
-                      </>
-                    )}
-                    <MistoAvatar
-                      src={s.avatarUrl}
-                      fallback={s.avatar}
-                      bg={s.color}
-                      alt={s.name}
-                      className={`relative z-10 h-12 w-12 rounded-full text-[16px] transition-shadow ${
-                        s.speaking ? "ring-2 ring-[var(--e-online)] ring-offset-2 ring-offset-[var(--e-surface)]" : ""
-                      }`}
-                    />
-                  </div>
-                  <div className="mt-2.5 max-w-full truncate text-[13.5px] font-semibold text-[var(--e-text)]">
-                    {s.name}
-                  </div>
+                  {/* 顶部成员主题色柔光氛围层 */}
                   <div
-                    className={`mt-0.5 text-[11.5px] ${
-                      s.speaking ? "font-medium text-[var(--e-online)]" : "text-[var(--e-text-3)]"
-                    }`}
-                  >
-                    {s.speaking ? "正在说话…" : s.role}
+                    className="pointer-events-none absolute inset-x-0 top-0 h-24 opacity-90 transition-opacity duration-300"
+                    style={{
+                      background: s.speaking
+                        ? "radial-gradient(85% 110% at 50% 0%, rgba(16,185,129,0.22) 0%, rgba(16,185,129,0.05) 55%, transparent 100%)"
+                        : `radial-gradient(85% 110% at 50% 0%, ${s.color}22 0%, ${s.color}08 55%, transparent 100%)`,
+                    }}
+                  />
+
+                  {/* 顶部角标行：左身份胶囊 + 右实时语音状态 */}
+                  <div className="relative z-10 flex items-center justify-between gap-2 px-4 pt-3.5">
+                    <span className="inline-flex max-w-[55%] items-center truncate rounded-full border border-[var(--e-border)] bg-[var(--e-glass)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--e-ink2)] backdrop-blur-md">
+                      {s.role}
+                    </span>
+
+                    {s.speaking ? (
+                      <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-[var(--e-success-soft)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--e-online)]">
+                        <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[var(--e-online)]" />
+                        <span>正在说话</span>
+                      </span>
+                    ) : isMuted ? (
+                      <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[var(--e-subtle)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--e-muted)]">
+                        <MicOff className="h-3 w-3" />
+                        <span>{s.isMe ? "已静音" : "已闭麦"}</span>
+                      </span>
+                    ) : (
+                      <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-[var(--e-active)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--e-accent)]">
+                        <span className="h-1.5 w-1.5 rounded-full bg-[var(--e-online)]" />
+                        <span>{s.isMe ? "已开麦" : "在房中"}</span>
+                      </span>
+                    )}
                   </div>
 
-                  {canMuteOthers && !s.isMe && isJoinedCurrent && (
-                    <button
-                      type="button"
-                      onClick={() => void muteParticipant(s.id, s.name, !isMutedByAdmin)}
-                      title={isMutedByAdmin ? `为 ${s.name} 解除静音` : `将 ${s.name} 静音`}
-                      className={`mt-2.5 inline-flex cursor-pointer items-center gap-1 rounded-[7px] border px-2 py-0.5 text-[11px] transition ${
-                        isMutedByAdmin
-                          ? "border-[var(--e-online)]/40 bg-[var(--e-success-soft)] text-[var(--e-online)] hover:border-[var(--e-online)]"
-                          : "border-[var(--e-border)] bg-[var(--e-surface-soft)] text-[var(--e-text-2)] hover:border-[var(--e-danger)] hover:text-[var(--e-danger)]"
-                      }`}
+                  {/* 中央主体：大头像 + 声纹扩散 + 名称 + 实时音量条 */}
+                  <div className="relative z-10 flex flex-col items-center px-4 pt-4 pb-4 text-center">
+                    <div className="relative flex h-16 w-16 items-center justify-center">
+                      {s.speaking && (
+                        <>
+                          <span className="misto-voice-ripple pointer-events-none absolute inset-0 rounded-full border-2 border-[var(--e-online)]" />
+                          <span className="misto-voice-ripple-delay pointer-events-none absolute inset-0 rounded-full border-2 border-[var(--e-online)]" />
+                        </>
+                      )}
+                      <MistoAvatar
+                        src={s.avatarUrl}
+                        fallback={s.avatar}
+                        bg={s.color}
+                        alt={s.name}
+                        className={`relative z-10 h-16 w-16 rounded-full text-[20px] shadow-sm transition-shadow ${
+                          s.speaking
+                            ? "ring-2 ring-[var(--e-online)] ring-offset-2 ring-offset-[var(--e-surface)]"
+                            : "ring-2 ring-white/80 dark:ring-white/10"
+                        }`}
+                      />
+                      {/* 头像右下角麦克风状态角标 */}
+                      <span
+                        className={`absolute -right-0.5 -bottom-0.5 z-20 flex h-5 w-5 items-center justify-center rounded-full border-2 border-[var(--e-surface)] text-white shadow-xs ${
+                          s.speaking
+                            ? "bg-[var(--e-online)]"
+                            : isMuted
+                              ? "bg-[var(--e-muted)]"
+                              : "bg-[var(--e-accent)]"
+                        }`}
+                      >
+                        {isMuted ? <MicOff className="h-2.5 w-2.5" /> : <Mic className="h-2.5 w-2.5" />}
+                      </span>
+                    </div>
+
+                    <div className="mt-3 flex max-w-full items-center justify-center gap-1.5">
+                      <span className="truncate text-[14.5px] font-semibold tracking-tight text-[var(--e-text)]">
+                        {s.name}
+                      </span>
+                      {s.isMe && (
+                        <span className="shrink-0 rounded-[6px] bg-[var(--e-active)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--e-accent)]">
+                          我
+                        </span>
+                      )}
+                    </div>
+
+                    {/* 5 段实时声波律动条 */}
+                    <div
+                      className="mt-2.5 flex h-4 items-center justify-center gap-1"
+                      aria-hidden="true"
                     >
-                      {isMutedByAdmin ? <Volume2 className="h-3 w-3" /> : <VolumeX className="h-3 w-3" />}
-                      <span>{isMutedByAdmin ? "解麦" : "闭麦"}</span>
-                    </button>
-                  )}
+                      {barWeights.map((weight, idx) => {
+                        const heightPx = s.speaking
+                          ? Math.round(5 + levelNorm * weight * 11)
+                          : 4;
+                        return (
+                          <span
+                            key={idx}
+                            style={{ height: `${heightPx}px` }}
+                            className={`w-1 rounded-full transition-all duration-150 ${
+                              s.speaking
+                                ? "bg-[var(--e-online)]"
+                                : isMuted
+                                  ? "bg-[var(--e-border-strong)]"
+                                  : "bg-[var(--e-accent)]/35"
+                            }`}
+                          />
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* 统一底部操作/状态栏，保证所有卡片高度一致、层次饱满 */}
+                  <div className="relative z-10 flex items-center justify-between border-t border-[var(--e-border)] bg-[var(--e-subtle)]/55 px-4 py-2.5 text-[11.5px]">
+                    <span className="text-[var(--e-muted)]">
+                      {s.speaking
+                        ? "实时音频传输中"
+                        : isMuted
+                          ? s.isMe
+                            ? "当前为旁听模式"
+                            : "已被管理员静音"
+                          : "语音已连通"}
+                    </span>
+
+                    {s.isMe && isJoinedCurrent ? (
+                      <button
+                        type="button"
+                        onClick={() => void toggleMicrophone()}
+                        className={`inline-flex cursor-pointer items-center gap-1 rounded-[8px] border px-2.5 py-1 text-[11.5px] font-medium transition ${
+                          publishing
+                            ? "border-[var(--e-border-strong)] bg-[var(--e-surface)] text-[var(--e-ink2)] hover:border-[var(--e-danger)] hover:text-[var(--e-danger)]"
+                            : "border-[var(--e-accent)]/30 bg-[var(--e-active)] text-[var(--e-accent)] hover:border-[var(--e-accent)]"
+                        }`}
+                      >
+                        {publishing ? <MicOff className="h-3 w-3" /> : <Mic className="h-3 w-3" />}
+                        <span>{publishing ? "静音" : "开麦"}</span>
+                      </button>
+                    ) : canMuteOthers && !s.isMe && isJoinedCurrent ? (
+                      <button
+                        type="button"
+                        onClick={() => void muteParticipant(s.id, s.name, !isMutedByAdmin)}
+                        title={isMutedByAdmin ? `为 ${s.name} 解除静音` : `将 ${s.name} 静音`}
+                        className={`inline-flex cursor-pointer items-center gap-1 rounded-[8px] border px-2.5 py-1 text-[11.5px] font-medium transition ${
+                          isMutedByAdmin
+                            ? "border-[var(--e-online)]/40 bg-[var(--e-success-soft)] text-[var(--e-online)] hover:border-[var(--e-online)]"
+                            : "border-[var(--e-border-strong)] bg-[var(--e-surface)] text-[var(--e-ink2)] hover:border-[var(--e-danger)] hover:text-[var(--e-danger)]"
+                        }`}
+                      >
+                        {isMutedByAdmin ? <Volume2 className="h-3 w-3" /> : <VolumeX className="h-3 w-3" />}
+                        <span>{isMutedByAdmin ? "解麦" : "闭麦"}</span>
+                      </button>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--e-online)]">
+                        <Headphones className="h-3 w-3" />
+                        <span>在线</span>
+                      </span>
+                    )}
+                  </div>
                 </div>
               );
             })}
