@@ -6,6 +6,7 @@ import {
   ArrowRight,
   ChevronRight,
   FileText,
+  Flag,
   Hash,
   Heart,
   Link2,
@@ -48,11 +49,13 @@ import { Button } from "@/shared/ui/Button";
 import { MistoAvatar } from "@/shared/ui/MistoAvatar";
 import { featureFlags } from "@/shared/config/features";
 import { useMistoSdk } from "@/adapters/sdk/MistoSdkProvider";
+import type { ReportTarget } from "@/features/safety/ReportDialog";
 import { useVoiceRoom } from "@/features/voice/model/VoiceRoomProvider";
 
 interface CosmosBriefViewProps {
   onOpenInvite?: () => void;
   onOpenManage?: (tab: ManageTab) => void;
+  onOpenReport?: (target: ReportTarget) => void;
 }
 
 function formatCompactCount(count: number): string {
@@ -62,7 +65,11 @@ function formatCompactCount(count: number): string {
   return count.toLocaleString();
 }
 
-export function CosmosBriefView({ onOpenInvite, onOpenManage }: CosmosBriefViewProps) {
+export function CosmosBriefView({
+  onOpenInvite,
+  onOpenManage,
+  onOpenReport,
+}: CosmosBriefViewProps) {
   const { t } = useI18n();
   const { user } = useMistoSdk();
   const cosmosList = useAtomValue(cosmosListAtom);
@@ -242,6 +249,23 @@ export function CosmosBriefView({ onOpenInvite, onOpenManage }: CosmosBriefViewP
                 <span>{t("brief_enter_lobby")}</span>
                 <ArrowRight size={14} />
               </Button>
+              {onOpenReport && (
+                <Button
+                  variant="ghost"
+                  size="md"
+                  title="举报当前社群"
+                  onClick={() =>
+                    onOpenReport({
+                      label: `社群：${current.name}`,
+                      kind: "community",
+                      targetId: current.key,
+                    })
+                  }
+                >
+                  <Flag size={14} />
+                  <span>举报</span>
+                </Button>
+              )}
             </div>
           </div>
 

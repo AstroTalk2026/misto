@@ -50,6 +50,7 @@ import {
 import { MistoAvatar } from "@/shared/ui/MistoAvatar";
 import { SegmentedControl } from "@/shared/ui/SegmentedControl";
 import { Switch } from "@/shared/ui/Switch";
+import type { ReportTarget } from "@/features/safety/ReportDialog";
 import { useMistoSdk } from "@/adapters/sdk/MistoSdkProvider";
 import {
   bridgeDeactivateAccount,
@@ -80,7 +81,7 @@ import {
 } from "@/features/cosmos/model/mistoStore";
 
 interface SettingsDrawerProps {
-  onOpenReport: (target: string) => void;
+  onOpenReport: (target: ReportTarget) => void;
 }
 
 export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
@@ -698,7 +699,15 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
                   </button>
                   <button
                     type="button"
-                    onClick={() => onOpenReport(`私聊对象：${activePeer.name}`)}
+                    onClick={() =>
+                      onOpenReport({
+                        label: `私聊对象：${activePeer.name}`,
+                        kind: "user",
+                        targetId: activePeer.id,
+                        blockUserId: activePeer.id,
+                        blockUserName: activePeer.name,
+                      })
+                    }
                     title="举报该用户"
                     aria-label="举报"
                     className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-[9px] text-[var(--e-ink2)] transition hover:bg-[var(--e-hover)] hover:text-[var(--e-amber)]"
@@ -979,7 +988,16 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
                                 ) : (
                                   <button
                                     type="button"
-                                    onClick={() => onOpenReport(`${activePeer.name} 的私聊消息`)}
+                                    onClick={() =>
+                                      onOpenReport({
+                                        label: `${activePeer.name} 的私聊消息`,
+                                        kind: "user",
+                                        targetId: activePeer.id,
+                                        messageIds: m.serverMsgId ? [m.serverMsgId] : undefined,
+                                        blockUserId: activePeer.id,
+                                        blockUserName: activePeer.name,
+                                      })
+                                    }
                                     className="inline-flex cursor-pointer items-center gap-0.5 px-1 text-[11px] text-[var(--e-ink2)] hover:text-[var(--e-danger)]"
                                   >
                                     <Flag className="h-3 w-3" />
@@ -1620,7 +1638,12 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
                   </button>
                   <button
                     type="button"
-                    onClick={() => onOpenReport(t.drawer.report)}
+                    onClick={() =>
+                      onOpenReport({
+                        label: t.drawer.report,
+                        kind: "app",
+                      })
+                    }
                     className="flex w-full cursor-pointer items-center justify-between px-4 py-3 text-left transition hover:bg-[var(--e-hover)]"
                   >
                     <span className="inline-flex items-center gap-2">

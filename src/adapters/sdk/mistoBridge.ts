@@ -5,8 +5,20 @@ const COMPLAINT_TYPE_MAP: Record<string, number> = {
   "人身攻击 / 骚扰": 0,
   "涉嫌诈骗 / 引流转账": 1,
   "垃圾广告 / 刷屏": 2,
-  "违法违规内容": 5,
+  "色情低俗内容": 3,
+  "违法违规内容": 4,
+  "其他违规问题": 5,
 };
+
+export interface BridgeReportInput {
+  kind: "user" | "community" | "app";
+  label: string;
+  targetId?: string;
+  reason: string;
+  note?: string;
+  evidenceImages?: string[];
+  messageIds?: string[];
+}
 
 export function createRequestId(prefix = "req"): string {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
@@ -29,19 +41,28 @@ export async function bridgeTranslate(
 
 export async function bridgeSubmitReport(
   client: IMClient | null,
-  target: string,
-  reason: string,
-  note: string,
-  targetUserId?: string,
-): Promise<void> {
-  if (!client) return;
-  const type = COMPLAINT_TYPE_MAP[reason] ?? 5;
-  const description = [target, note].filter(Boolean).join(" | ").slice(0, 480);
-  if (targetUserId) {
-    await client.complaint.reportUser(targetUserId, { type, description });
-  } else {
-    await client.complaint.reportApp({ type, description });
+  input: BridgeReportInput,
+): Promise<{ complaintId?: string }> {
+  if (!client) return {};
+  const type = COMPLAINT_TYPE_MAP[input.reason] ?? 5;
+  const description = [input.label, input.note?.trim()].filter(Boolean).join(" | ").slice(0, 480);
+  const commonOptions = {
+    type,
+    description,
+    ...(input.evidenceImages?.length ? { evidenceImages: input.evidenceImages.slice(0, 9) } : {}),
+    ...(input.messageIds?.length ? { messageIds: input.messageIds } : {}),
+  };
+
+  if (input.kind === "user" && input.targetId?.trim()) {
+    const res = await client.complaint.reportUser(input.targetId.trim(), commonOptions);
+    return { complaintId: res?.complaintId };
   }
+  if (input.kind === "community" && input.targetId?.trim()) {
+    const res = await client.complaint.reportCommunity(input.targetId.trim(), commonOptions);
+    return { complaintId: res?.complaintId };
+  }
+  const res = await client.complaint.reportApp(commonOptions);
+  return { complaintId: res?.complaintId };
 }
 
 export async function bridgeUpdateNickname(

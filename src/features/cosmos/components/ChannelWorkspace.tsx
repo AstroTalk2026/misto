@@ -2,6 +2,7 @@
 /** 频道 IM 工作区：支持频道搜索与折叠分组、私有频道严格隐藏、引用回复、翻译、撤回、举报、历史搜索与在线成员栏。 */
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { useAtom, useSetAtom } from "jotai";
+import type { ReportTarget } from "@/features/safety/ReportDialog";
 import {
   AlertCircle,
   ChevronDown,
@@ -70,7 +71,7 @@ export function ChannelWorkspace({
   onOpenAi,
   onOpenManageChannels,
 }: {
-  onOpenReport: (target: string) => void;
+  onOpenReport: (target: ReportTarget) => void;
   onOpenAi: (prefill?: string) => void;
   onOpenManageChannels?: () => void;
 }) {
@@ -1161,7 +1162,27 @@ export function ChannelWorkspace({
                   ) : (
                     <button
                       type="button"
-                      onClick={() => onOpenReport(`频道消息 · ${m.author}`)}
+                      onClick={() => {
+                        const authorId = m.authorId?.trim();
+                        const canReportUser = Boolean(authorId && authorId !== currentUserId);
+                        onOpenReport(
+                          canReportUser
+                            ? {
+                                label: `频道消息 · ${m.author}`,
+                                kind: "user",
+                                targetId: authorId,
+                                messageIds: m.serverMsgId ? [m.serverMsgId] : undefined,
+                                blockUserId: authorId,
+                                blockUserName: m.author,
+                              }
+                            : {
+                                label: `频道消息 · ${m.author}`,
+                                kind: activeCosmosKey ? "community" : "app",
+                                targetId: activeCosmosKey || undefined,
+                                messageIds: m.serverMsgId ? [m.serverMsgId] : undefined,
+                              },
+                        );
+                      }}
                       className="px-2 py-0.5 rounded-md hover:bg-[var(--e-hover)] text-[var(--e-amber)] cursor-pointer"
                     >
                       举报
@@ -1536,9 +1557,15 @@ export function ChannelWorkspace({
                 variant="ghost"
                 size="sm"
                 onClick={() => {
-                  const targetName = previewMember.name;
+                  const targetMember = previewMember;
                   setPreviewMember(null);
-                  onOpenReport(`社群成员：${targetName}`);
+                  onOpenReport({
+                    label: `社群成员：${targetMember.name}`,
+                    kind: "user",
+                    targetId: targetMember.id,
+                    blockUserId: targetMember.id,
+                    blockUserName: targetMember.name,
+                  });
                 }}
               >
                 举报

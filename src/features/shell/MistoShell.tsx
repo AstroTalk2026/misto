@@ -57,7 +57,11 @@ import { ActiveCallOverlay } from "@/features/voice/components/ActiveCallOverlay
 import { VoiceRoomProvider, useVoiceRoom } from "@/features/voice/model/VoiceRoomProvider";
 import { ColdStartSpace } from "@/features/ai/components/ColdStartSpace";
 import { FloatingAiOrb } from "@/features/ai/components/FloatingAiOrb";
-import { ReportDialog } from "@/features/safety/ReportDialog";
+import {
+  ReportDialog,
+  type ReportSubmitPayload,
+  type ReportTarget,
+} from "@/features/safety/ReportDialog";
 import { SettingsDrawer } from "./SettingsDrawer";
 import { MistoShellSkeleton } from "./MistoShellSkeleton";
 
@@ -96,7 +100,7 @@ function MistoShellInner() {
   const [inviteOpen, setInviteOpen] = useState(false);
   const [manageOpen, setManageOpen] = useState(false);
   const [manageTab, setManageTab] = useState<ManageTab>("general");
-  const [reportTarget, setReportTarget] = useState<string | null>(null);
+  const [reportTarget, setReportTarget] = useState<ReportTarget | null>(null);
 
   const openDiscoverRef = useRef<() => void>(() => {});
   const openCreateRef = useRef<() => void>(() => {});
@@ -183,31 +187,36 @@ function MistoShellInner() {
         !channels.some((c) => c.channelType === "voice" && c.id === activeChannelId)),
   );
 
-  async function handleReportSubmit(reason: string, alsoBlock: boolean) {
-    const target = reportTarget ?? "目标内容";
-    const cleanName = target.replace(/^私聊对象：/, "").replace(/ 的.*$/, "").trim();
-    const matchedPeer = peers.find((p) => p.name === cleanName || p.id === cleanName);
-
+  async function handleReportSubmit(payload: ReportSubmitPayload): Promise<boolean> {
+    if (!reportTarget) return false;
     try {
-      await bridgeSubmitReport(
-        client,
-        target,
-        reason,
-        alsoBlock ? "同时屏蔽对方" : "",
-        matchedPeer?.id,
-      );
-      if (alsoBlock && cleanName) {
-        if (client && matchedPeer?.id) {
-          await client.contact.blockContact(matchedPeer.id);
+      const res = await bridgeSubmitReport(client, {
+        kind: reportTarget.kind,
+        label: reportTarget.label,
+        targetId: reportTarget.targetId,
+        reason: payload.reason,
+        note: payload.note,
+        evidenceImages: payload.evidenceImages,
+        messageIds: reportTarget.messageIds,
+      });
+      if (payload.alsoBlock && reportTarget.blockUserId && reportTarget.blockUserId !== user?.userId) {
+        const blockId = reportTarget.blockUserId;
+        const blockName = reportTarget.blockUserName || blockId;
+        if (client) {
+          await client.contact.blockContact(blockId).catch(() => {});
         }
-        const userId = matchedPeer?.id || cleanName;
         setBlockedUsers((prev) =>
-          prev.some((b) => b.userId === userId) ? prev : [...prev, { userId, name: cleanName }],
+          prev.some((b) => b.userId === blockId) ? prev : [...prev, { userId: blockId, name: blockName }],
         );
       }
-      setToast(`已提交举报（${reason}）${alsoBlock ? "，并已屏蔽对方" : ""}`);
+      const ticket = res.complaintId ? "，工单已受理" : "";
+      setToast(
+        `已提交举报（${payload.reason}${ticket}）${payload.alsoBlock ? "，并已屏蔽对方" : ""}`,
+      );
+      return true;
     } catch (err) {
       setToast(err instanceof Error ? `举报提交失败：${err.message}` : "举报提交失败");
+      return false;
     }
   }
 
@@ -424,6 +433,7 @@ function MistoShellInner() {
           <CosmosBriefView
             onOpenInvite={() => setInviteOpen(true)}
             onOpenManage={(tab) => openManage(tab)}
+            onOpenReport={(t) => setReportTarget(t)}
           />
         ) : spaceTab === "channel" ? (
           <ChannelWorkspace
@@ -436,7 +446,7 @@ function MistoShellInner() {
         ) : spaceTab === "forum" ? (
           <ForumWorkspace
             onOpenManagePosts={() => openManage("posts")}
-            onReportPost={(title) => setReportTarget(`干货帖：${title}`)}
+            onReportPost={(target) => setReportTarget(target)}
           />
         ) : (
           <VoiceRoomView onReturnToVoice={returnToVoiceRoom} />
@@ -517,11 +527,9 @@ function MistoShellInner() {
 
       <ReportDialog
         open={Boolean(reportTarget)}
-        target={reportTarget ?? ""}
+        target={reportTarget}
         onClose={() => setReportTarget(null)}
-        onSubmitted={(reason, blocked) => {
-          void handleReportSubmit(reason, blocked);
-        }}
+        onSubmitted={(payload) => handleReportSubmit(payload)}
       />
 
       {toast &&

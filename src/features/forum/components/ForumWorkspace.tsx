@@ -27,6 +27,7 @@ import { Dialog } from "@/shared/ui/Dialog";
 import { SegmentedControl } from "@/shared/ui/SegmentedControl";
 import { Switch } from "@/shared/ui/Switch";
 import { hasPermission } from "@/features/cosmos/permissions";
+import type { ReportTarget } from "@/features/safety/ReportDialog";
 import { useMistoSdk } from "@/adapters/sdk/MistoSdkProvider";
 import { createRequestId } from "@/adapters/sdk/mistoBridge";
 import { formatShortTime, resolveUserNames } from "@/adapters/sdk/mistoSdkSync";
@@ -52,7 +53,7 @@ type ForumFilter = string;
 
 interface ForumWorkspaceProps {
   onOpenManagePosts: () => void;
-  onReportPost: (postTitle: string) => void;
+  onReportPost: (target: ReportTarget) => void;
 }
 
 export function ForumWorkspace({ onOpenManagePosts, onReportPost }: ForumWorkspaceProps) {
@@ -793,7 +794,29 @@ export function ForumWorkspace({ onOpenManagePosts, onReportPost }: ForumWorkspa
                 </Button>
               </>
             )}
-            <Button variant="ghost" size="sm" onClick={() => onReportPost(activePost.title)}>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                const authorId = activePost.authorId?.trim();
+                const canReportAuthor = Boolean(authorId && authorId !== user?.userId);
+                onReportPost(
+                  canReportAuthor
+                    ? {
+                        label: `干货帖：${activePost.title}`,
+                        kind: "user",
+                        targetId: authorId,
+                        blockUserId: authorId,
+                        blockUserName: activePost.author,
+                      }
+                    : {
+                        label: `干货帖：${activePost.title}`,
+                        kind: activeCosmosKey ? "community" : "app",
+                        targetId: activeCosmosKey || undefined,
+                      },
+                );
+              }}
+            >
               <Flag className="h-3.5 w-3.5" />
               {t.forum.report}
             </Button>
