@@ -1014,11 +1014,11 @@ export function ChannelWorkspace({
                     {m.status === "failed" && (
                       <button
                         type="button"
+                        title={m.errorText ? `发送失败：${m.errorText}（点击重发）` : "发送失败，点击重发"}
                         onClick={() => void handleSend(m.id, m.text, m.quote)}
-                        className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-[var(--e-danger-soft)] px-2 py-0.5 text-[10.5px] font-medium text-[var(--e-danger)] hover:brightness-95"
+                        className="inline-flex h-5 w-5 cursor-pointer items-center justify-center rounded-full bg-[var(--e-danger-soft)] text-[var(--e-danger)] transition hover:bg-[var(--e-danger)] hover:text-white"
                       >
-                        <AlertCircle size={11} />
-                        <span>发送失败{m.errorText ? `（${m.errorText}）` : ""} · 点击重发</span>
+                        <AlertCircle size={12} />
                       </button>
                     )}
                   </div>

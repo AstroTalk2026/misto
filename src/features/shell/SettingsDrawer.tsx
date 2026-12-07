@@ -939,17 +939,6 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
                               发送中…
                             </span>
                           )}
-                          {m.status === "failed" && (
-                            <button
-                              type="button"
-                              onClick={() => void sendDm(m.id, m.text)}
-                              className="mt-1 inline-flex cursor-pointer items-center gap-1 px-1 text-[11px] font-medium text-[var(--e-danger)] hover:underline"
-                            >
-                              <span>
-                                发送失败{m.errorText ? `（${m.errorText}）` : ""} · 点击重发
-                              </span>
-                            </button>
-                          )}
 
                           <div
                             className={`mt-1 flex h-5 items-center gap-2 px-1 text-[11px] text-[var(--e-muted)] ${
