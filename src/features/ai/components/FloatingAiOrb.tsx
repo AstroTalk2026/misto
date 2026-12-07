@@ -1,6 +1,6 @@
 "use client";
-/** 悬浮奇点 AI 光球与 ⌘K 指令面板（按 NEXT_PUBLIC_ENABLE_AI 开关控制）。 */
-import { useEffect, useState } from "react";
+/** 悬浮奇点 AI 光球与 ⌘K 指令面板（支持触屏/鼠标自由拖动、边缘磁吸与位置记忆）。 */
+import { useEffect, useRef, useState } from "react";
 import { useSetAtom } from "jotai";
 import { Command, Sparkles } from "lucide-react";
 import { featureFlags } from "@/shared/config/features";
@@ -15,12 +15,88 @@ const QUICK_ACTIONS = [
   { id: "post", label: "把今天精华讨论整理成干货草稿", reply: "已为你切换至干货区，点击「发布干货」即可继续润色发布。" },
 ];
 
+const POS_STORAGE_KEY = "misto.ai_orb.pos.v1";
+const EDGE_MARGIN = 12;
+const TOP_SAFE = 68;
+const BOTTOM_SAFE = 72;
+
+interface OrbPos {
+  x: number;
+  y: number;
+}
+
+function getOrbSize() {
+  if (typeof window === "undefined") return 44;
+  return window.innerWidth >= 768 ? 48 : 44;
+}
+
+function clampPos(x: number, y: number): OrbPos {
+  if (typeof window === "undefined") return { x, y };
+  const size = getOrbSize();
+  const maxX = Math.max(EDGE_MARGIN, window.innerWidth - size - EDGE_MARGIN);
+  const maxY = Math.max(TOP_SAFE, window.innerHeight - size - BOTTOM_SAFE);
+  return {
+    x: Math.min(Math.max(EDGE_MARGIN, x), maxX),
+    y: Math.min(Math.max(TOP_SAFE, y), maxY),
+  };
+}
+
+function getDefaultPos(): OrbPos {
+  if (typeof window === "undefined") return { x: 0, y: 0 };
+  const size = getOrbSize();
+  const isMobile = window.innerWidth < 768;
+  // 默认放在右侧偏上，完全避开移动端底部导航栏与聊天发送按钮
+  const defaultBottom = isMobile ? 156 : 112;
+  return clampPos(
+    window.innerWidth - size - (isMobile ? 14 : 24),
+    window.innerHeight - size - defaultBottom,
+  );
+}
+
 export function FloatingAiOrb() {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [answer, setAnswer] = useState<string>("");
+  const [pos, setPos] = useState<OrbPos | null>(null);
+  const [dragging, setDragging] = useState(false);
   const setSpaceTab = useSetAtom(activeSpaceTabAtom);
   const setToast = useSetAtom(toastAtom);
+
+  const dragRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    originX: number;
+    originY: number;
+    moved: boolean;
+  } | null>(null);
+  const suppressClickRef = useRef(false);
+
+  // 初始化位置（优先读本地记忆，否则落在避开发送按钮的默认位）
+  useEffect(() => {
+    if (!featureFlags.enableAi || typeof window === "undefined") return;
+    let initial = getDefaultPos();
+    try {
+      const raw = window.localStorage.getItem(POS_STORAGE_KEY);
+      if (raw) {
+        const saved = JSON.parse(raw) as { side?: "left" | "right"; yRatio?: number };
+        if (typeof saved.yRatio === "number" && (saved.side === "left" || saved.side === "right")) {
+          const size = getOrbSize();
+          const x = saved.side === "left" ? EDGE_MARGIN : window.innerWidth - size - EDGE_MARGIN;
+          initial = clampPos(x, saved.yRatio * window.innerHeight);
+        }
+      }
+    } catch {
+      /* ignore invalid storage */
+    }
+    setPos(initial);
+
+    const onResize = () => {
+      setPos((prev) => (prev ? clampPos(prev.x, prev.y) : getDefaultPos()));
+    };
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
 
   useEffect(() => {
     if (!featureFlags.enableAi) return;
@@ -35,6 +111,73 @@ export function FloatingAiOrb() {
   }, []);
 
   if (!featureFlags.enableAi) return null;
+
+  function persistPos(next: OrbPos) {
+    if (typeof window === "undefined") return;
+    try {
+      const size = getOrbSize();
+      const side = next.x + size / 2 < window.innerWidth / 2 ? "left" : "right";
+      const yRatio = next.y / Math.max(1, window.innerHeight);
+      window.localStorage.setItem(POS_STORAGE_KEY, JSON.stringify({ side, yRatio }));
+    } catch {
+      /* ignore quota errors */
+    }
+  }
+
+  function handlePointerDown(e: React.PointerEvent<HTMLButtonElement>) {
+    if (e.button !== 0 && e.pointerType === "mouse") return;
+    const current = pos ?? getDefaultPos();
+    dragRef.current = {
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      originX: current.x,
+      originY: current.y,
+      moved: false,
+    };
+    suppressClickRef.current = false;
+    e.currentTarget.setPointerCapture(e.pointerId);
+  }
+
+  function handlePointerMove(e: React.PointerEvent<HTMLButtonElement>) {
+    const state = dragRef.current;
+    if (!state || state.pointerId !== e.pointerId) return;
+    const dx = e.clientX - state.startX;
+    const dy = e.clientY - state.startY;
+    if (!state.moved && Math.hypot(dx, dy) > 6) {
+      state.moved = true;
+      setDragging(true);
+    }
+    if (state.moved) {
+      setPos(clampPos(state.originX + dx, state.originY + dy));
+    }
+  }
+
+  function finishDrag(e: React.PointerEvent<HTMLButtonElement>) {
+    const state = dragRef.current;
+    if (!state || state.pointerId !== e.pointerId) return;
+    dragRef.current = null;
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
+    if (state.moved) {
+      suppressClickRef.current = true;
+      setDragging(false);
+      // 松手时自动吸附到最近的左/右边缘，不遮挡中间消息流
+      const size = getOrbSize();
+      const cur = clampPos(
+        state.originX + (e.clientX - state.startX),
+        state.originY + (e.clientY - state.startY),
+      );
+      const snapX =
+        cur.x + size / 2 < window.innerWidth / 2
+          ? EDGE_MARGIN
+          : window.innerWidth - size - EDGE_MARGIN;
+      const snapped = clampPos(snapX, cur.y);
+      setPos(snapped);
+      persistPos(snapped);
+    }
+  }
 
   function runAction(text: string, customReply?: string, gotoForum?: boolean) {
     setAnswer(
@@ -51,12 +194,38 @@ export function FloatingAiOrb() {
     <>
       <button
         type="button"
-        onClick={() => setOpen(true)}
-        aria-label="唤起奇点 AI 指令面板（⌘K）"
-        title="奇点 AI（⌘K）"
-        className="misto-orb fixed right-4 bottom-[84px] z-30 flex h-11 w-11 cursor-pointer items-center justify-center rounded-full text-white shadow-lg transition hover:scale-105 md:right-6 md:bottom-24 md:h-12 md:w-12"
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={finishDrag}
+        onPointerCancel={finishDrag}
+        onClick={() => {
+          if (suppressClickRef.current) {
+            suppressClickRef.current = false;
+            return;
+          }
+          setOpen(true);
+        }}
+        style={
+          pos
+            ? {
+                left: `${pos.x}px`,
+                top: `${pos.y}px`,
+                right: "auto",
+                bottom: "auto",
+              }
+            : undefined
+        }
+        aria-label="唤起奇点 AI 指令面板（⌘K，可拖动）"
+        title="奇点 AI（⌘K，可拖动位置）"
+        className={`misto-orb fixed z-30 flex h-11 w-11 touch-none select-none items-center justify-center rounded-full text-white shadow-lg md:h-12 md:w-12 ${
+          pos ? "" : "right-3.5 bottom-[156px] md:right-6 md:bottom-28"
+        } ${
+          dragging
+            ? "scale-105 cursor-grabbing opacity-90"
+            : "cursor-grab transition-[left,top,transform] duration-200 ease-out hover:scale-105"
+        }`}
       >
-        <Sparkles className="h-5 w-5" />
+        <Sparkles className="pointer-events-none h-5 w-5" />
       </button>
 
       <Dialog
