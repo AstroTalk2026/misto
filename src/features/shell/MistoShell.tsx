@@ -151,6 +151,7 @@ function MistoShellInner() {
 
   const canApproveJoin = hasPermission(persona, "approve_join", roles);
   const totalUnreadDm = peers.reduce((sum, p) => sum + p.unread, 0);
+  const totalChannelUnread = channels.reduce((sum, ch) => sum + (ch.unread ?? 0), 0);
 
   const tabs: readonly { key: SpaceTab; label: string }[] = [
     { key: "brief", label: t.nav.brief },
@@ -303,6 +304,11 @@ function MistoShellInner() {
                   }`}
                 >
                   <span>{t.label}</span>
+                  {t.key === "channel" && totalChannelUnread > 0 && !active && (
+                    <span className="inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[var(--e-danger)] px-1 text-[10px] font-semibold tabular-nums text-white">
+                      {totalChannelUnread > 99 ? "99+" : totalChannelUnread}
+                    </span>
+                  )}
                   {t.key === "voice" && joinedRoom && (
                     <span
                       className="relative flex h-2 w-2"
@@ -469,6 +475,11 @@ function MistoShellInner() {
               >
                 <span className="relative inline-flex items-center justify-center">
                   <Icon className="h-[18px] w-[18px]" strokeWidth={active ? 2.2 : 1.8} />
+                  {item.key === "channel" && totalChannelUnread > 0 && !active && (
+                    <span className="absolute -top-1.5 -right-2.5 inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[var(--e-danger)] px-1 text-[9.5px] font-semibold tabular-nums text-white">
+                      {totalChannelUnread > 99 ? "99+" : totalChannelUnread}
+                    </span>
+                  )}
                   {item.key === "voice" && joinedRoom && (
                     <span className="absolute -top-0.5 -right-1.5 flex h-2 w-2">
                       <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[var(--e-online)] opacity-75" />

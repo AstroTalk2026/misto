@@ -4,7 +4,7 @@ import { useEffect, useRef } from "react";
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import type { IMClient } from "@astro/sdk/browser";
 import { useMistoSdk } from "./MistoSdkProvider";
-import { notifPrefsAtom } from "@/shared/state/appAtoms";
+import { activeSpaceTabAtom, notifPrefsAtom } from "@/shared/state/appAtoms";
 import { playMistoSound } from "@/shared/lib/sound";
 import {
   DEFAULT_ROLES,
@@ -38,6 +38,49 @@ import {
   type ForumPost,
   type PersonaRole,
 } from "@/features/cosmos/model/mistoStore";
+
+const CHANNEL_UNREAD_STORAGE_PREFIX = "misto.channel_unread.v1.";
+
+function readChannelUnreadMap(userId: string): Record<string, number> {
+  if (typeof window === "undefined" || !userId) return {};
+  try {
+    const raw = window.localStorage.getItem(`${CHANNEL_UNREAD_STORAGE_PREFIX}${userId}`);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    const out: Record<string, number> = {};
+    for (const [k, v] of Object.entries(parsed)) {
+      const n = Number(v);
+      if (Number.isFinite(n) && n > 0) out[k] = Math.floor(n);
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+function writeChannelUnreadMap(userId: string, map: Record<string, number>) {
+  if (typeof window === "undefined" || !userId) return;
+  try {
+    const cleaned: Record<string, number> = {};
+    for (const [k, v] of Object.entries(map)) {
+      if (v > 0) cleaned[k] = Math.floor(v);
+    }
+    window.localStorage.setItem(`${CHANNEL_UNREAD_STORAGE_PREFIX}${userId}`, JSON.stringify(cleaned));
+  } catch {
+    /* ignore quota errors */
+  }
+}
+
+function updateStoredChannelUnread(userId: string, channelId: string, nextCount: number) {
+  if (!userId || !channelId) return;
+  const map = readChannelUnreadMap(userId);
+  if (nextCount <= 0) {
+    delete map[channelId];
+  } else {
+    map[channelId] = Math.floor(nextCount);
+  }
+  writeChannelUnreadMap(userId, map);
+}
 
 const AVATAR_COLORS = ["#5B5BF0", "#FB7185", "#F59E0B", "#0EA5E9", "#10B981", "#8B5CF6"];
 const GRADIENTS = [
@@ -518,6 +561,7 @@ export async function syncAllCommunityArticles(
 export function useMistoSdkSync() {
   const { client, user } = useMistoSdk();
   const notif = useAtomValue(notifPrefsAtom);
+  const spaceTab = useAtomValue(activeSpaceTabAtom);
 
   const [activeCosmosKey, setActiveCosmosKey] = useAtom(activeCosmosKeyAtom);
   const [activeChannelId, setActiveChannelId] = useAtom(activeChannelIdAtom);
@@ -751,6 +795,7 @@ export function useMistoSdkSync() {
         const fallbackGroupId = mappedGroups[0]?.id ?? "";
         setGroups(mappedGroups);
 
+        const storedUnread = readChannelUnreadMap(user.userId);
         const mappedChannels: CosmosChannel[] = await Promise.all(
           rawChannels.map(async (ch) => {
             let access: CosmosChannel["access"] = [];
@@ -773,6 +818,7 @@ export function useMistoSdkSync() {
               channelType: ch.channelType,
               isPrivate: ch.isPrivate,
               speakMode: ch.muteAll ? "admin_only" : "all",
+              unread: storedUnread[ch.channelId] ?? 0,
               access,
             };
           }),
@@ -958,14 +1004,26 @@ export function useMistoSdkSync() {
 
   const latestChannelSeqRef = useRef(0);
 
+  // 进入“频道”标签页查看当前频道时，清空该频道本地未读红点并持久化
+  useEffect(() => {
+    if (!user || !activeChannelId || spaceTab !== "channel") return;
+    updateStoredChannelUnread(user.userId, activeChannelId, 0);
+    setChannels((prev) =>
+      prev.map((ch) => (ch.id === activeChannelId && ch.unread ? { ...ch, unread: 0 } : ch)),
+    );
+  }, [user, activeChannelId, spaceTab, setChannels]);
+
   // 3. 切换频道时进入频道并拉取历史消息
   useEffect(() => {
     if (!client || !user || !activeChannelId) return;
     let cancelled = false;
     latestChannelSeqRef.current = 0;
-    setChannels((prev) =>
-      prev.map((ch) => (ch.id === activeChannelId && ch.unread ? { ...ch, unread: 0 } : ch)),
-    );
+    if (spaceTab === "channel") {
+      updateStoredChannelUnread(user.userId, activeChannelId, 0);
+      setChannels((prev) =>
+        prev.map((ch) => (ch.id === activeChannelId && ch.unread ? { ...ch, unread: 0 } : ch)),
+      );
+    }
     void (async () => {
       try {
         const { messages, hasMore } = await syncChannelHistory(
@@ -1058,6 +1116,20 @@ export function useMistoSdkSync() {
       }
     };
 
+    const bumpLocalChannelUnread = (chId: string, minCount?: number) => {
+      let nextVal = Math.max(1, minCount ?? 0);
+      setChannels((prev) =>
+        prev.map((ch) => {
+          if (ch.id !== chId) return ch;
+          nextVal = Math.max(minCount ?? 0, (ch.unread ?? 0) + 1);
+          return { ...ch, unread: nextVal };
+        }),
+      );
+      const stored = readChannelUnreadMap(user.userId);
+      const merged = Math.max(nextVal, (stored[chId] ?? 0) + 1, minCount ?? 0);
+      updateStoredChannelUnread(user.userId, chId, merged);
+    };
+
     const onChannelUnread = (event: {
       channelId?: string;
       unreadCount?: number;
@@ -1067,17 +1139,12 @@ export function useMistoSdkSync() {
       if (!chId) return;
       if (chId === activeChannelId) {
         void pullActiveChannel(false);
+        if (spaceTab !== "channel") {
+          bumpLocalChannelUnread(chId, event.unreadCount);
+          playMistoSound(notif.soundId, notif.soundEnabled && !notif.dnd);
+        }
       } else {
-        setChannels((prev) =>
-          prev.map((ch) =>
-            ch.id === chId
-              ? {
-                  ...ch,
-                  unread: Math.max(event.unreadCount ?? 0, (ch.unread ?? 0) + 1),
-                }
-              : ch,
-          ),
-        );
+        bumpLocalChannelUnread(chId, event.unreadCount);
         playMistoSound(notif.soundId, notif.soundEnabled && !notif.dnd);
       }
     };
@@ -1184,14 +1251,13 @@ export function useMistoSdkSync() {
         }
 
         if (!isMe) {
+          if (spaceTab !== "channel") {
+            bumpLocalChannelUnread(targetChannelId);
+          }
           playMistoSound(notif.soundId, notif.soundEnabled && !notif.dnd);
         }
       } else if (!isMe) {
-        setChannels((prev) =>
-          prev.map((ch) =>
-            ch.id === targetChannelId ? { ...ch, unread: (ch.unread ?? 0) + 1 } : ch,
-          ),
-        );
+        bumpLocalChannelUnread(targetChannelId);
         playMistoSound(notif.soundId, notif.soundEnabled && !notif.dnd);
       }
     });
@@ -1316,5 +1382,5 @@ export function useMistoSdkSync() {
       unsubMessage();
       unsubRtc();
     };
-  }, [client, user, activeChannelId, notif, setActiveCall, setChannelMessages, setChannels, setDmPeers]);
+  }, [client, user, activeChannelId, spaceTab, notif, setActiveCall, setChannelMessages, setChannels, setDmPeers]);
 }

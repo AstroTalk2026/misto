@@ -606,6 +606,7 @@ export function ChannelWorkspace({
                 ) : (
                   list.map((ch) => {
                     const active = activeChannel?.id === ch.id;
+                    const unread = !active ? (ch.unread ?? 0) : 0;
                     return (
                       <button
                         key={ch.id}
@@ -620,7 +621,9 @@ export function ChannelWorkspace({
                         className={`w-full h-9 md:h-8 px-2.5 rounded-lg text-left text-[13px] flex items-center gap-2 cursor-pointer transition ${
                           active
                             ? "bg-[var(--e-active)] text-[var(--e-accent)] font-semibold"
-                            : "text-[var(--e-ink2)] hover:bg-[var(--e-hover)]"
+                            : unread > 0
+                              ? "text-[var(--e-ink)] font-semibold hover:bg-[var(--e-hover)]"
+                              : "text-[var(--e-ink2)] hover:bg-[var(--e-hover)]"
                         }`}
                       >
                         <span className="opacity-70 shrink-0">
@@ -633,6 +636,11 @@ export function ChannelWorkspace({
                           )}
                         </span>
                         <span className="flex-1 truncate">{ch.name}</span>
+                        {unread > 0 && (
+                          <span className="inline-flex h-4 min-w-[16px] shrink-0 items-center justify-center rounded-full bg-[var(--e-danger)] px-1 text-[10px] font-semibold tabular-nums text-white">
+                            {unread > 99 ? "99+" : unread}
+                          </span>
+                        )}
                         {ch.channelType === "voice" && joinedRoom?.channelId === ch.id && (
                           <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[var(--e-success-soft)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--e-success)]">
                             <span className="h-1.5 w-1.5 rounded-full bg-[var(--e-online)]" />
@@ -672,6 +680,7 @@ export function ChannelWorkspace({
               </div>
               {ungrouped.map((ch) => {
                 const active = activeChannel?.id === ch.id;
+                const unread = !active ? (ch.unread ?? 0) : 0;
                 return (
                   <button
                     key={ch.id}
@@ -683,13 +692,20 @@ export function ChannelWorkspace({
                     className={`w-full h-9 md:h-8 px-2.5 rounded-lg text-left text-[13px] flex items-center gap-2 cursor-pointer transition ${
                       active
                         ? "bg-[var(--e-active)] text-[var(--e-accent)] font-semibold"
-                        : "text-[var(--e-ink2)] hover:bg-[var(--e-hover)]"
+                        : unread > 0
+                          ? "text-[var(--e-ink)] font-semibold hover:bg-[var(--e-hover)]"
+                          : "text-[var(--e-ink2)] hover:bg-[var(--e-hover)]"
                     }`}
                   >
                     <span className="opacity-70 shrink-0">
                       {ch.isPrivate ? <Lock size={13} /> : <Hash size={13} />}
                     </span>
                     <span className="flex-1 truncate">{ch.name}</span>
+                    {unread > 0 && (
+                      <span className="inline-flex h-4 min-w-[16px] shrink-0 items-center justify-center rounded-full bg-[var(--e-danger)] px-1 text-[10px] font-semibold tabular-nums text-white">
+                        {unread > 99 ? "99+" : unread}
+                      </span>
+                    )}
                     {ch.speakMode === "admin_only" && (
                       <span
                         title="全员禁言中（仅管理员可发言）"
