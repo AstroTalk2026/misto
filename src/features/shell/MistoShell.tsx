@@ -19,6 +19,7 @@ import {
 import {
   activeSpaceTabAtom,
   drawerAtom,
+  hubOpenAtom,
   type SpaceTab,
 } from "@/shared/state/appAtoms";
 import { useMistoT } from "@/shared/i18n/messages";
@@ -96,7 +97,7 @@ function MistoShellInner() {
   const setBlockedUsers = useSetAtom(blockedUsersAtom);
   const [toast, setToast] = useAtom(toastAtom);
 
-  const [hubOpen, setHubOpen] = useState(false);
+  const [hubOpen, setHubOpen] = useAtom(hubOpenAtom);
   const [inviteOpen, setInviteOpen] = useState(false);
   const [manageOpen, setManageOpen] = useState(false);
   const [manageTab, setManageTab] = useState<ManageTab>("general");

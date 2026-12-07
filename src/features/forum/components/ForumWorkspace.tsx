@@ -1,6 +1,6 @@
 "use client";
 /** 干货区工作台：高密度列表、帖子详情、发帖弹窗与管理员治理操作。 */
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import {
   Bookmark,
@@ -10,6 +10,7 @@ import {
   FileText,
   Flag,
   Heart,
+  Loader2,
   Lock,
   MessageSquare,
   Pencil,
@@ -86,6 +87,10 @@ export function ForumWorkspace({ onOpenManagePosts, onReportPost }: ForumWorkspa
   const [savingEdit, setSavingEdit] = useState(false);
   const [myCollectionPosts, setMyCollectionPosts] = useState<ForumPost[]>([]);
   const [myCollectionLoading, setMyCollectionLoading] = useState(false);
+  const [standalonePost, setStandalonePost] = useState<ForumPost | null>(null);
+  const loadedDetailIdRef = useRef<string | null>(null);
+  const channelsRef = useRef(channels);
+  channelsRef.current = channels;
   const [deleteConfirmPost, setDeleteConfirmPost] = useState<ForumPost | null>(null);
 
   const articleChannels = channels.filter((c) => c.articleEnabled);
@@ -102,7 +107,7 @@ export function ForumWorkspace({ onOpenManagePosts, onReportPost }: ForumWorkspa
   const activePost = activePostId
     ? posts.find((p) => p.id === activePostId) ??
       myCollectionPosts.find((p) => p.id === activePostId) ??
-      null
+      (standalonePost?.id === activePostId ? standalonePost : null)
     : null;
 
   // 切换到「我的帖子 / 我的收藏」时拉取服务端真实列表（listMyArticles / listMyBookmarks）
@@ -228,37 +233,39 @@ export function ForumWorkspace({ onOpenManagePosts, onReportPost }: ForumWorkspa
         const nameMap =
           userIds.length > 0 ? await resolveUserNames(client, userIds) : new Map<string, string>();
 
-        setPosts((prev) =>
-          prev.map((p) => {
-            if (p.id !== post.id) return p;
-            const nextComments = commentItems
-              ? commentItems.map((c) => ({
-                  id: c.commentId,
-                  author: nameMap.get(c.authorId) || c.authorId,
-                  authorId: c.authorId,
-                  time: formatShortTime(c.createdAt),
-                  text: c.body,
-                }))
-              : p.comments;
-            return {
-              ...p,
-              author: (detail?.authorId && nameMap.get(detail.authorId)) || p.author,
-              body: detail?.body ?? p.body,
-              version: detail?.version ?? p.version,
-              contentVersion: detail?.contentVersion ?? p.contentVersion,
-              pinned: detail ? Boolean(detail.pinned) : p.pinned,
-              essence: detail ? Boolean(detail.featured) : p.essence,
-              locked: detail ? Boolean(detail.moderatorClosed || detail.authorClosed) : p.locked,
-              previewable: detail ? Boolean(detail.previewable) : p.previewable,
-              previewApproved: detail ? Boolean(detail.previewApproved) : p.previewApproved,
-              likes: detail?.reactionCount ?? p.likes,
-              commentCount: Math.max(detail?.commentCount ?? p.commentCount ?? 0, nextComments.length),
-              reactedByMe: detail ? Boolean(detail.reactedByMe) : p.reactedByMe,
-              bookmarkedByMe: detail ? Boolean(detail.bookmarkedByMe) : p.bookmarkedByMe,
-              comments: nextComments,
-            };
-          }),
-        );
+        const applyPatch = (p: ForumPost): ForumPost => {
+          if (p.id !== post.id) return p;
+          const nextComments = commentItems
+            ? commentItems.map((c) => ({
+                id: c.commentId,
+                author: nameMap.get(c.authorId) || c.authorId,
+                authorId: c.authorId,
+                time: formatShortTime(c.createdAt),
+                text: c.body,
+              }))
+            : p.comments;
+          return {
+            ...p,
+            author: (detail?.authorId && nameMap.get(detail.authorId)) || p.author,
+            body: detail?.body ?? p.body,
+            version: detail?.version ?? p.version,
+            contentVersion: detail?.contentVersion ?? p.contentVersion,
+            pinned: detail ? Boolean(detail.pinned) : p.pinned,
+            essence: detail ? Boolean(detail.featured) : p.essence,
+            locked: detail ? Boolean(detail.moderatorClosed || detail.authorClosed) : p.locked,
+            previewable: detail ? Boolean(detail.previewable) : p.previewable,
+            previewApproved: detail ? Boolean(detail.previewApproved) : p.previewApproved,
+            likes: detail?.reactionCount ?? p.likes,
+            commentCount: Math.max(detail?.commentCount ?? p.commentCount ?? 0, nextComments.length),
+            reactedByMe: detail ? Boolean(detail.reactedByMe) : p.reactedByMe,
+            bookmarkedByMe: detail ? Boolean(detail.bookmarkedByMe) : p.bookmarkedByMe,
+            comments: nextComments,
+          };
+        };
+
+        setPosts((prev) => prev.map(applyPatch));
+        setMyCollectionPosts((prev) => prev.map(applyPatch));
+        setStandalonePost((prev) => (prev && prev.id === post.id ? applyPatch(prev) : prev));
       } finally {
         setDetailLoading(false);
       }
@@ -266,15 +273,112 @@ export function ForumWorkspace({ onOpenManagePosts, onReportPost }: ForumWorkspa
     [activeChannelId, client, setActivePostId, setPosts],
   );
 
-  // 从频道会话直接点击帖子跳入时，自动拉取完整正文与评论
+  // 从频道会话或「我的收藏」跨社群跳入时，自动定位并拉取完整正文与评论
   useEffect(() => {
-    if (!activePostId) return;
-    const matched = posts.find((p) => p.id === activePostId);
-    if (matched) {
-      void openPostDetail(matched);
+    if (!activePostId) {
+      loadedDetailIdRef.current = null;
+      setStandalonePost(null);
+      return;
     }
-    // 仅在切换到新的帖子 ID 时触发一次详情拉取
-  }, [activePostId]);
+    if (loadedDetailIdRef.current === activePostId) return;
+
+    const matched =
+      posts.find((p) => p.id === activePostId) ??
+      myCollectionPosts.find((p) => p.id === activePostId);
+    if (matched) {
+      loadedDetailIdRef.current = activePostId;
+      void openPostDetail(matched);
+      return;
+    }
+
+    // 跨社群跳转或列表尚未加载完成时，直接按 channelId + articleId 拉取原帖详情兜底
+    const targetChannelId =
+      selectedChannelId && selectedChannelId !== "all" ? selectedChannelId : "";
+    if (!client || !targetChannelId) return;
+
+    let cancelled = false;
+    let finished = false;
+    loadedDetailIdRef.current = activePostId;
+    setDetailLoading(true);
+    void (async () => {
+      try {
+        const [detail, commentsPage] = await Promise.all([
+          client.cmch.getArticle(targetChannelId, activePostId),
+          client.cmch
+            .listComments(targetChannelId, { articleId: activePostId, limit: 50 })
+            .catch(() => ({ items: [] })),
+        ]);
+        if (cancelled) return;
+        const commentItems = commentsPage.items ?? [];
+        const userIds = Array.from(
+          new Set(
+            [detail.authorId, ...commentItems.map((c) => c.authorId)].filter(Boolean),
+          ),
+        );
+        const nameMap =
+          userIds.length > 0 ? await resolveUserNames(client, userIds) : new Map<string, string>();
+        if (cancelled) return;
+        const ch = channelsRef.current.find((c) => c.id === detail.channelId);
+        const resolved: ForumPost = {
+          id: detail.articleId,
+          channelId: detail.channelId || targetChannelId,
+          channelName: ch?.name,
+          version: detail.version,
+          contentVersion: detail.contentVersion,
+          tag: detail.tags?.[0] || ch?.name || "干货帖",
+          tags: detail.tags ?? [],
+          title: detail.title || "未命名干货帖",
+          author: nameMap.get(detail.authorId) || detail.authorId,
+          authorId: detail.authorId,
+          time: formatShortTime(detail.createdAt),
+          aiSummary: detail.excerpt || "",
+          body: detail.body || detail.excerpt || "",
+          pinned: Boolean(detail.pinned),
+          essence: Boolean(detail.featured),
+          locked: Boolean(detail.moderatorClosed || detail.authorClosed),
+          previewable: Boolean(detail.previewable),
+          previewApproved: Boolean(detail.previewApproved),
+          likes: detail.reactionCount ?? 0,
+          commentCount: Math.max(detail.commentCount ?? 0, commentItems.length),
+          reactedByMe: Boolean(detail.reactedByMe),
+          bookmarkedByMe: Boolean(detail.bookmarkedByMe),
+          comments: commentItems.map((c) => ({
+            id: c.commentId,
+            author: nameMap.get(c.authorId) || c.authorId,
+            authorId: c.authorId,
+            time: formatShortTime(c.createdAt),
+            text: c.body,
+          })),
+        };
+        finished = true;
+        setStandalonePost(resolved);
+      } catch (err) {
+        if (cancelled) return;
+        finished = true;
+        loadedDetailIdRef.current = null;
+        setActivePostId(null);
+        setToast(err instanceof Error ? `无法打开原帖：${err.message}` : "无法打开原帖，可能已被删除或无访问权限");
+      } finally {
+        if (!cancelled) setDetailLoading(false);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      if (!finished && loadedDetailIdRef.current === activePostId) {
+        loadedDetailIdRef.current = null;
+      }
+    };
+  }, [
+    activePostId,
+    client,
+    myCollectionPosts,
+    openPostDetail,
+    posts,
+    selectedChannelId,
+    setActivePostId,
+    setToast,
+  ]);
 
   async function togglePreviewApproval(post: ForumPost) {
     if (!canManagePosts) return;
@@ -705,6 +809,30 @@ export function ForumWorkspace({ onOpenManagePosts, onReportPost }: ForumWorkspa
     } catch (err) {
       setToast(err instanceof Error ? `操作失败：${err.message}` : "切换评论权限失败");
     }
+  }
+
+  if (activePostId && !activePost) {
+    return (
+      <section className="mx-auto w-full max-w-[960px] px-5 py-7">
+        <div className="mb-4">
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              setActivePostId(null);
+              setStandalonePost(null);
+            }}
+          >
+            <ChevronLeft className="h-4 w-4" />
+            {t.forum.backToList}
+          </Button>
+        </div>
+        <div className="flex items-center justify-center gap-2 rounded-[16px] border border-[var(--e-border)] bg-[var(--e-surface-solid)] py-16 text-xs text-[var(--e-muted)]">
+          <Loader2 className="h-4 w-4 animate-spin" />
+          <span>正在定位并加载原帖…</span>
+        </div>
+      </section>
+    );
   }
 
   if (activePost) {

@@ -15,7 +15,7 @@ import { Button } from "@/shared/ui/Button";
 import { useMistoSdk } from "@/adapters/sdk/MistoSdkProvider";
 import { formatShortTime, resolveUserNames } from "@/adapters/sdk/mistoSdkSync";
 import { createRequestId } from "@/adapters/sdk/mistoBridge";
-import { activeSpaceTabAtom, drawerAtom } from "@/shared/state/appAtoms";
+import { activeSpaceTabAtom, drawerAtom, hubOpenAtom } from "@/shared/state/appAtoms";
 import {
   activeCosmosKeyAtom,
   activeForumChannelIdAtom,
@@ -53,6 +53,7 @@ export function GlobalBookmarksDialog({
   const setActiveForumChannelId = useSetAtom(activeForumChannelIdAtom);
   const setActiveForumPostId = useSetAtom(activeForumPostIdAtom);
   const setColdStart = useSetAtom(coldStartModeAtom);
+  const setHubOpen = useSetAtom(hubOpenAtom);
   const setSpaceTab = useSetAtom(activeSpaceTabAtom);
   const setDrawer = useSetAtom(drawerAtom);
   const setToast = useSetAtom(toastAtom);
@@ -116,6 +117,13 @@ export function GlobalBookmarksDialog({
     setDetailLoading(true);
     try {
       const full = await client.cmch.getArticle(item.channelId, item.id);
+      if (full?.communityId && !item.communityId) {
+        const patchedId = full.communityId;
+        setActiveItem((prev) => (prev?.id === item.id ? { ...prev, communityId: patchedId } : prev));
+        setItems((prev) =>
+          prev.map((x) => (x.id === item.id ? { ...x, communityId: patchedId } : x)),
+        );
+      }
       if (full?.body?.trim()) {
         setDetailBody(full.body);
       } else if (full?.excerpt?.trim()) {
@@ -133,6 +141,7 @@ export function GlobalBookmarksDialog({
       setActiveCosmosKey(item.communityId);
     }
     setColdStart(false);
+    setHubOpen(false);
     if (item.channelId) {
       setActiveForumChannelId(item.channelId);
     }
