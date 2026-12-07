@@ -11,6 +11,7 @@ import {
   Heart,
   Link2,
   Lock,
+  LogOut,
   MessageSquare,
   Mic,
   Pin,
@@ -47,6 +48,7 @@ import { CosmosMemberDirectoryDialog } from "./CosmosMemberDirectoryDialog";
 import { activeSpaceTabAtom } from "@/shared/state/appAtoms";
 import { useI18n } from "@/shared/i18n";
 import { Button } from "@/shared/ui/Button";
+import { Dialog } from "@/shared/ui/Dialog";
 import { MistoAvatar } from "@/shared/ui/MistoAvatar";
 import { featureFlags } from "@/shared/config/features";
 import { useMistoSdk } from "@/adapters/sdk/MistoSdkProvider";
@@ -74,8 +76,10 @@ export function CosmosBriefView({
   const { t } = useI18n();
   const { client, user } = useMistoSdk();
   const [cosmosList, setCosmosList] = useAtom(cosmosListAtom);
+  const [activeKey, setActiveKey] = useAtom(activeCosmosKeyAtom);
   const [joiningCosmos, setJoiningCosmos] = useState(false);
-  const activeKey = useAtomValue(activeCosmosKeyAtom);
+  const [leaveConfirmOpen, setLeaveConfirmOpen] = useState(false);
+  const [leavingCosmos, setLeavingCosmos] = useState(false);
   const groups = useAtomValue(channelGroupsAtom);
   const channels = useAtomValue(channelsAtom);
   const posts = useAtomValue(forumPostsAtom);
@@ -95,6 +99,35 @@ export function CosmosBriefView({
 
   const current = cosmosList.find((c) => c.key === activeKey) ?? cosmosList[0];
   if (!current) return null;
+
+  const isOwner = persona === "owner" || Boolean(current.ownerId && current.ownerId === user?.userId);
+
+  const handleLeaveCurrent = async () => {
+    if (leavingCosmos) return;
+    setLeavingCosmos(true);
+    try {
+      if (client) {
+        await client.cmty.leave(current.key);
+      }
+      setCosmosList((prev) =>
+        prev.map((c) =>
+          c.key === current.key
+            ? { ...c, joined: false, members: Math.max(0, c.members - 1) }
+            : c,
+        ),
+      );
+      setLeaveConfirmOpen(false);
+      const nextJoined = cosmosList.find((c) => c.joined && c.key !== current.key);
+      if (nextJoined) {
+        setActiveKey(nextJoined.key);
+      }
+      setToast(`已退出「${current.name}」`);
+    } catch (err) {
+      setToast(err instanceof Error ? `退出社群失败：${err.message}` : "退出社群失败");
+    } finally {
+      setLeavingCosmos(false);
+    }
+  };
 
   const handleJoinCurrent = async () => {
     if (joiningCosmos) return;
@@ -293,6 +326,18 @@ export function CosmosBriefView({
                 <span>{current.joined ? t("brief_enter_lobby") : "访客看聊天"}</span>
                 <ArrowRight size={14} />
               </Button>
+              {current.joined && !isOwner && (
+                <Button
+                  variant="ghost"
+                  size="md"
+                  title="退出当前社群"
+                  onClick={() => setLeaveConfirmOpen(true)}
+                  className="text-[var(--e-muted)] hover:text-[var(--e-danger)]"
+                >
+                  <LogOut size={14} />
+                  <span>退出社群</span>
+                </Button>
+              )}
               {onOpenReport && (
                 <Button
                   variant="ghost"
@@ -661,6 +706,31 @@ export function CosmosBriefView({
         ownerId={current.ownerId}
         roles={roles}
       />
+
+      <Dialog
+        open={leaveConfirmOpen}
+        onClose={() => setLeaveConfirmOpen(false)}
+        title="退出当前社群"
+        size="sm"
+        footer={
+          <>
+            <Button variant="glass" onClick={() => setLeaveConfirmOpen(false)}>
+              取消
+            </Button>
+            <Button
+              variant="danger"
+              disabled={leavingCosmos}
+              onClick={() => void handleLeaveCurrent()}
+            >
+              {leavingCosmos ? "退出中…" : "确认退出"}
+            </Button>
+          </>
+        }
+      >
+        <p className="text-[13px] leading-relaxed text-[var(--e-ink2)]">
+          确认退出「{current.name}」吗？退出后将不再接收该社群的消息推送，公开社群仍可随时重新加入。
+        </p>
+      </Dialog>
     </section>
   );
 }
