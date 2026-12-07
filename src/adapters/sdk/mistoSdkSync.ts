@@ -1092,6 +1092,110 @@ export function useMistoSdkSync() {
       wasOnline = isOnline;
     });
 
+    // 已进入频道的在线成员与同账号多端，服务端直接推送 CMCH/push（完整 ImMessage）
+    const unsubCmchPush = client.listen("CMCH", "push", (envelope) => {
+      const msg = (envelope?.payload ?? envelope) as {
+        serverMsgId?: string;
+        clientMsgId?: string;
+        conversationId?: string;
+        conversationSeq?: number;
+        from?: string;
+        to?: string;
+        nick?: string;
+        sendTime?: number;
+        recalled?: boolean;
+        deleted?: boolean;
+        payload?: Record<string, unknown>;
+      };
+      if (!msg || !msg.from || msg.deleted) return;
+      const targetChannelId = msg.to || msg.conversationId || "";
+      if (!targetChannelId) return;
+
+      const isMe = msg.from === user.userId;
+      if (targetChannelId === activeChannelId) {
+        const seq = Number(msg.conversationSeq || 0);
+        if (seq > latestChannelSeqRef.current) {
+          latestChannelSeqRef.current = seq;
+        }
+        const id = msg.serverMsgId || msg.clientMsgId || (seq ? `cm_${seq}` : `cm_live_${Date.now()}`);
+        const text = msg.recalled ? "消息已撤回" : extractPayloadText(msg.payload);
+        const time = formatShortTime(msg.sendTime);
+        const cached = client.user.getCachedProfile(msg.from);
+        const author =
+          msg.nick?.trim() ||
+          cached?.nickname?.trim() ||
+          (isMe ? user.nickname : msg.from);
+        const avatarUrl = cached?.avatar || undefined;
+
+        setChannelMessages((prev) => {
+          const exists = prev.some(
+            (m) =>
+              m.id === id ||
+              (msg.serverMsgId && m.serverMsgId === msg.serverMsgId) ||
+              (seq > 0 && m.seq === seq),
+          );
+          if (exists) {
+            if (!msg.recalled) return prev;
+            return prev.map((m) =>
+              m.id === id || (msg.serverMsgId && m.serverMsgId === msg.serverMsgId)
+                ? { ...m, recalled: true, text: "消息已撤回" }
+                : m,
+            );
+          }
+          const next: ChannelMessage = {
+            id,
+            serverMsgId: msg.serverMsgId,
+            seq: seq || undefined,
+            sentAtMs: msg.sendTime || Date.now(),
+            authorId: msg.from,
+            author,
+            avatar: Array.from(author.trim())[0] || "M",
+            avatarUrl,
+            color: pickAvatarColor(msg.from || author),
+            role: "",
+            time,
+            text,
+            recalled: Boolean(msg.recalled),
+          };
+          return [...prev, next].sort(
+            (a, b) => (a.seq || a.sentAtMs || 0) - (b.seq || b.sentAtMs || 0),
+          );
+        });
+
+        // 若发件人资料未命中缓存，异步补齐真实昵称与头像
+        if (!cached?.nickname && !isMe) {
+          const senderId = msg.from;
+          void resolveUserProfiles(client, [senderId]).then((map) => {
+            const p = map.get(senderId);
+            if (!p || disposed) return;
+            setChannelMessages((prev) =>
+              prev.map((m) =>
+                m.authorId === senderId
+                  ? {
+                      ...m,
+                      author: p.nickname || m.author,
+                      avatar: Array.from((p.nickname || m.author).trim())[0] || m.avatar,
+                      avatarUrl: p.avatar || m.avatarUrl,
+                    }
+                  : m,
+              ),
+            );
+          });
+        }
+
+        if (!isMe) {
+          playMistoSound(notif.soundId, notif.soundEnabled && !notif.dnd);
+        }
+      } else if (!isMe) {
+        setChannels((prev) =>
+          prev.map((ch) =>
+            ch.id === targetChannelId ? { ...ch, unread: (ch.unread ?? 0) + 1 } : ch,
+          ),
+        );
+        playMistoSound(notif.soundId, notif.soundEnabled && !notif.dnd);
+      }
+    });
+
     const unsubMessage = client.listen("MESSAGE", "receive", (envelope) => {
       const msg = (envelope?.payload ?? envelope) as {
         serverMsgId?: string;
@@ -1208,6 +1312,7 @@ export function useMistoSdkSync() {
       disposed = true;
       client.cmty.off("channel:unread", onChannelUnread);
       offConnWatch();
+      unsubCmchPush();
       unsubMessage();
       unsubRtc();
     };
