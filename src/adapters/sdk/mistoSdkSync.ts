@@ -1,6 +1,6 @@
 "use client";
 /** @astro/sdk 实时同步与数据拉取层：已登录时将宇宙、频道、干货、私聊、联系人、黑名单与通话全部接入真实后端。 */
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import type { IMClient } from "@astro/sdk/browser";
 import { useMistoSdk } from "./MistoSdkProvider";
@@ -307,25 +307,22 @@ export async function syncDmAndContacts(client: IMClient) {
   };
 }
 
-export async function syncChannelHistory(
+type RawChannelMessageRow = Awaited<
+  ReturnType<IMClient["cmch"]["getHistory"]>
+>["messages"][number];
+
+async function mapChannelRows(
   client: IMClient,
-  channelId: string,
+  list: readonly RawChannelMessageRow[],
   currentUserId: string,
-  beforeSeq?: number,
-): Promise<{ messages: ChannelMessage[]; hasMore: boolean }> {
-  if (!beforeSeq) {
-    await client.cmch.enterChannel(channelId).catch(() => {});
-  }
-  const history = await client.cmch.getHistory(channelId, {
-    size: 40,
-    ...(beforeSeq && beforeSeq > 0 ? { beforeSeq } : {}),
-  });
-  const list = history?.messages ?? [];
+): Promise<ChannelMessage[]> {
+  if (list.length === 0) return [];
   const profileMap = await resolveUserProfiles(
     client,
     list.map((m) => m.from).filter(Boolean),
   );
-  const messages: ChannelMessage[] = list
+  return list
+    .filter((m) => !m.deleted)
     .slice()
     .sort((a, b) => (a.conversationSeq || a.sendTime || 0) - (b.conversationSeq || b.sendTime || 0))
     .map((m) => {
@@ -350,10 +347,55 @@ export async function syncChannelHistory(
         recalled: Boolean(m.recalled),
       };
     });
+}
+
+export async function syncChannelHistory(
+  client: IMClient,
+  channelId: string,
+  currentUserId: string,
+  beforeSeq?: number,
+): Promise<{ messages: ChannelMessage[]; hasMore: boolean }> {
+  if (!beforeSeq) {
+    await client.cmch.enterChannel(channelId).catch(() => {});
+  }
+  const history = await client.cmch.getHistory(channelId, {
+    size: 40,
+    ...(beforeSeq && beforeSeq > 0 ? { beforeSeq } : {}),
+  });
+  const list = history?.messages ?? [];
+  const messages = await mapChannelRows(client, list, currentUserId);
   return {
     messages,
     hasMore: Boolean(history?.hasMore ?? list.length >= 40),
   };
+}
+
+export async function pullChannelUpdates(
+  client: IMClient,
+  channelId: string,
+  afterSeq: number,
+  currentUserId: string,
+): Promise<{ messages: ChannelMessage[]; maxSeq: number }> {
+  if (afterSeq <= 0) {
+    const { messages } = await syncChannelHistory(client, channelId, currentUserId);
+    const maxSeq = messages.reduce((acc, m) => Math.max(acc, m.seq ?? 0), 0);
+    return { messages, maxSeq };
+  }
+  const collected: RawChannelMessageRow[] = [];
+  let cursor = afterSeq;
+  for (let pageIdx = 0; pageIdx < 4; pageIdx += 1) {
+    const page = await client.cmch.pull(channelId, cursor, 50);
+    const rows = page?.messages ?? [];
+    if (rows.length > 0) collected.push(...rows);
+    const nextCursor = Math.max(cursor, page?.maxConvSeq ?? 0);
+    if (!page?.hasMore || nextCursor <= cursor) {
+      cursor = nextCursor;
+      break;
+    }
+    cursor = nextCursor;
+  }
+  const messages = await mapChannelRows(client, collected, currentUserId);
+  return { messages, maxSeq: cursor };
 }
 
 export async function syncForumArticles(
@@ -914,10 +956,16 @@ export function useMistoSdkSync() {
     setRoles,
   ]);
 
+  const latestChannelSeqRef = useRef(0);
+
   // 3. 切换频道时进入频道并拉取历史消息
   useEffect(() => {
     if (!client || !user || !activeChannelId) return;
     let cancelled = false;
+    latestChannelSeqRef.current = 0;
+    setChannels((prev) =>
+      prev.map((ch) => (ch.id === activeChannelId && ch.unread ? { ...ch, unread: 0 } : ch)),
+    );
     void (async () => {
       try {
         const { messages, hasMore } = await syncChannelHistory(
@@ -926,6 +974,7 @@ export function useMistoSdkSync() {
           user.userId,
         );
         if (!cancelled) {
+          latestChannelSeqRef.current = messages.reduce((acc, m) => Math.max(acc, m.seq ?? 0), 0);
           setChannelMessages(messages);
           setChannelHasMore(hasMore);
         }
@@ -939,11 +988,109 @@ export function useMistoSdkSync() {
     return () => {
       cancelled = true;
     };
-  }, [client, user, activeChannelId, setChannelMessages, setChannelHasMore]);
+  }, [client, user, activeChannelId, setChannelMessages, setChannelHasMore, setChannels]);
 
-  // 4. 实时推送监听：频道消息、1v1 私聊消息、干货帖子变更、1v1 RTC 来电
+  // 4. 实时推送监听：社群频道增量推送（channel:unread + pull）、1v1 私聊消息、1v1 RTC 来电
   useEffect(() => {
     if (!client || !user) return;
+    let disposed = false;
+    let pulling = false;
+    let pendingPull = false;
+
+    const pullActiveChannel = async (reenter = false) => {
+      if (!activeChannelId || disposed) return;
+      if (pulling) {
+        pendingPull = true;
+        return;
+      }
+      pulling = true;
+      try {
+        if (reenter) {
+          await client.cmch.enterChannel(activeChannelId).catch(() => {});
+        }
+        const { messages: pulled, maxSeq } = await pullChannelUpdates(
+          client,
+          activeChannelId,
+          latestChannelSeqRef.current,
+          user.userId,
+        );
+        if (disposed) return;
+        if (maxSeq > latestChannelSeqRef.current) {
+          latestChannelSeqRef.current = maxSeq;
+        }
+        if (pulled.length > 0) {
+          let hasNewPeerMsg = false;
+          setChannelMessages((prev) => {
+            const byId = new Set<string>();
+            const bySeq = new Set<number>();
+            for (const m of prev) {
+              if (m.id) byId.add(m.id);
+              if (m.serverMsgId) byId.add(m.serverMsgId);
+              if (m.seq && m.seq > 0) bySeq.add(m.seq);
+            }
+            const fresh: ChannelMessage[] = [];
+            for (const m of pulled) {
+              const dupById = byId.has(m.id) || (m.serverMsgId ? byId.has(m.serverMsgId) : false);
+              const dupBySeq = Boolean(m.seq && m.seq > 0 && bySeq.has(m.seq));
+              if (dupById || dupBySeq) continue;
+              if (m.authorId && m.authorId !== user.userId) {
+                hasNewPeerMsg = true;
+              }
+              fresh.push(m);
+            }
+            if (fresh.length === 0) return prev;
+            return [...prev, ...fresh].sort(
+              (a, b) => (a.seq || a.sentAtMs || 0) - (b.seq || b.sentAtMs || 0),
+            );
+          });
+          if (hasNewPeerMsg) {
+            playMistoSound(notif.soundId, notif.soundEnabled && !notif.dnd);
+          }
+        }
+      } catch {
+        /* 单次增量拉取失败不打断当前消息流，下次推送或重连自动补齐 */
+      } finally {
+        pulling = false;
+        if (pendingPull && !disposed) {
+          pendingPull = false;
+          void pullActiveChannel(false);
+        }
+      }
+    };
+
+    const onChannelUnread = (event: {
+      channelId?: string;
+      unreadCount?: number;
+      hasMention?: boolean;
+    }) => {
+      const chId = event?.channelId;
+      if (!chId) return;
+      if (chId === activeChannelId) {
+        void pullActiveChannel(false);
+      } else {
+        setChannels((prev) =>
+          prev.map((ch) =>
+            ch.id === chId
+              ? {
+                  ...ch,
+                  unread: Math.max(event.unreadCount ?? 0, (ch.unread ?? 0) + 1),
+                }
+              : ch,
+          ),
+        );
+        playMistoSound(notif.soundId, notif.soundEnabled && !notif.dnd);
+      }
+    };
+    client.cmty.on("channel:unread", onChannelUnread);
+
+    let wasOnline = client.connection.getSnapshot().availability === "online";
+    const offConnWatch = client.connection.watch((snapshot) => {
+      const isOnline = snapshot.availability === "online";
+      if (isOnline && !wasOnline && activeChannelId) {
+        void pullActiveChannel(true);
+      }
+      wasOnline = isOnline;
+    });
 
     const unsubMessage = client.listen("MESSAGE", "receive", (envelope) => {
       const msg = (envelope?.payload ?? envelope) as {
@@ -1058,8 +1205,11 @@ export function useMistoSdkSync() {
     });
 
     return () => {
+      disposed = true;
+      client.cmty.off("channel:unread", onChannelUnread);
+      offConnWatch();
       unsubMessage();
       unsubRtc();
     };
-  }, [client, user, activeChannelId, notif, setActiveCall, setChannelMessages, setDmPeers]);
+  }, [client, user, activeChannelId, notif, setActiveCall, setChannelMessages, setChannels, setDmPeers]);
 }

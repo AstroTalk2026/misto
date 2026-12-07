@@ -33,6 +33,8 @@ export interface CosmosChannel {
   articleEnabled?: boolean;
   /** 已开通频道帖时的帖子数 */
   articleCount?: number;
+  /** 频道实时未读消息数 */
+  unread?: number;
   isPrivate: boolean;
   speakMode: "all" | "admin_only";
   access: readonly ChannelAccessGrant[];
