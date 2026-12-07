@@ -137,7 +137,8 @@ function MistoShellInner() {
 
   useEffect(() => {
     if (!toast) return;
-    const timer = window.setTimeout(() => setToast(""), 2400);
+    const isError = /失败|错误|不可用|超时/.test(toast);
+    const timer = window.setTimeout(() => setToast(""), isError ? 4200 : 2400);
     return () => window.clearTimeout(timer);
   }, [toast, setToast]);
 

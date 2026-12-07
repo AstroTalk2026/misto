@@ -51,6 +51,8 @@ export interface ChannelMessage {
   hideTrans?: boolean;
   isImage?: boolean;
   recalled?: boolean;
+  status?: "sending" | "failed";
+  errorText?: string;
 }
 
 export interface ForumComment {
@@ -110,6 +112,8 @@ export interface DmMessage {
   hideTrans?: boolean;
   time: string;
   recalled?: boolean;
+  status?: "sending" | "failed";
+  errorText?: string;
 }
 
 export interface DmPeer {

@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import {
+  AlertCircle,
   Check,
   CheckCheck,
   ChevronLeft,
@@ -328,44 +329,101 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
     }
   }
 
-  async function sendDm() {
-    if (!activePeer) return;
-    const text = dmDraft.trim();
-    if (!text) return;
-    let serverMsgId: string | undefined;
-    let convId = activePeer.conversationId;
+  function extractErrorText(err: unknown, fallback: string): string {
+    if (err instanceof Error && err.message) return err.message;
+    if (typeof err === "object" && err !== null && "message" in err) {
+      const msg = String((err as { message?: unknown }).message ?? "").trim();
+      if (msg) return msg;
+    }
+    return fallback;
+  }
 
-    if (client) {
-      try {
-        const res = await client.message.sendTextMessage({
-          to: activePeer.id,
-          content: text,
-          conversationId: convId,
-          conversationType: 0 as never,
-        });
-        serverMsgId = res.serverMsgId;
-        convId = res.convId || convId;
-      } catch (err) {
-        setToast(err instanceof Error ? `私聊发送失败：${err.message}` : "私聊发送失败");
-        return;
-      }
+  async function sendDm(retryMsgId?: string, retryText?: string) {
+    if (!activePeer) return;
+    const text = (retryText ?? dmDraft).trim();
+    if (!text) return;
+    const targetPeerId = activePeer.id;
+    let convId = activePeer.conversationId;
+    const localId = retryMsgId || `dm_local_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+
+    if (!retryMsgId) {
+      setDmDraft("");
     }
 
-    const msgId = serverMsgId || `dm_${Date.now()}`;
+    // 乐观插入发送中气泡（或重试时恢复为发送中）
     setPeers((prev) =>
-      prev.map((p) =>
-        p.id === activePeer.id
-          ? {
-              ...p,
-              conversationId: convId,
-              preview: text,
-              time: "刚刚",
-              msgs: [...p.msgs, { id: msgId, serverMsgId, from: "me", text, time: "刚刚" }],
-            }
-          : p,
-      ),
+      prev.map((p) => {
+        if (p.id !== targetPeerId) return p;
+        const exists = p.msgs.some((m) => m.id === localId);
+        const nextMsgs = exists
+          ? p.msgs.map((m) =>
+              m.id === localId ? { ...m, status: "sending" as const, errorText: undefined } : m,
+            )
+          : [
+              ...p.msgs,
+              {
+                id: localId,
+                sentAtMs: Date.now(),
+                from: "me" as const,
+                text,
+                time: "刚刚",
+                status: client ? ("sending" as const) : undefined,
+              },
+            ];
+        return { ...p, preview: text, time: "刚刚", msgs: nextMsgs };
+      }),
     );
-    setDmDraft("");
+
+    if (!client) return;
+
+    try {
+      const res = await client.message.sendTextMessage({
+        to: targetPeerId,
+        content: text,
+        conversationId: convId,
+        conversationType: 0 as never,
+      });
+      const serverMsgId = res.serverMsgId;
+      convId = res.convId || convId;
+      setPeers((prev) =>
+        prev.map((p) =>
+          p.id === targetPeerId
+            ? {
+                ...p,
+                conversationId: convId,
+                msgs: p.msgs.map((m) =>
+                  m.id === localId
+                    ? {
+                        ...m,
+                        id: serverMsgId || localId,
+                        serverMsgId,
+                        status: undefined,
+                        errorText: undefined,
+                      }
+                    : m,
+                ),
+              }
+            : p,
+        ),
+      );
+    } catch (err) {
+      const reason = extractErrorText(err, "消息发送超时或服务端异常");
+      setPeers((prev) =>
+        prev.map((p) =>
+          p.id === targetPeerId
+            ? {
+                ...p,
+                msgs: p.msgs.map((m) =>
+                  m.id === localId
+                    ? { ...m, status: "failed" as const, errorText: reason }
+                    : m,
+                ),
+              }
+            : p,
+        ),
+      );
+      setToast(`私聊发送失败：${reason}`);
+    }
   }
 
   async function translateDm(peerId: string, msgId: string, text: string) {
@@ -818,51 +876,80 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
                         <div
                           className={`flex max-w-[78%] flex-col ${isMe ? "items-end" : "items-start"}`}
                         >
-                          <div
-                            className={`rounded-[16px] px-3.5 py-2.5 text-[13.5px] leading-relaxed shadow-[0_2px_10px_rgba(20,22,31,0.04)] ${
-                              m.recalled
-                                ? "rounded-[12px] bg-[var(--e-subtle)] text-[12.5px] italic text-[var(--e-muted)] shadow-none"
-                                : isMe
-                                  ? "rounded-tr-[5px] bg-[var(--e-accent)] text-[var(--e-accent-fg)]"
-                                  : "rounded-tl-[5px] border border-[var(--e-border)] bg-[var(--e-surface)] text-[var(--e-ink)]"
-                            }`}
-                          >
-                            {(() => {
-                              const imgMatch =
-                                !m.recalled &&
-                                m.text
-                                  .trim()
-                                  .match(/^!\[([^\]]*)\]\((https?:\/\/[^)\s]+|\/[^)\s]+)\)$/);
-                              if (imgMatch) {
-                                return (
-                                  <a
-                                    href={imgMatch[2]}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="block overflow-hidden rounded-[10px]"
-                                  >
-                                    <img
-                                      src={imgMatch[2]}
-                                      alt={imgMatch[1] || "图片消息"}
-                                      className="max-h-[240px] max-w-[220px] rounded-[10px] object-cover"
-                                    />
-                                  </a>
-                                );
-                              }
-                              return <div className="whitespace-pre-wrap break-words">{m.text}</div>;
-                            })()}
-                            {m.trans && !m.hideTrans && !m.recalled && (
-                              <div
-                                className={`mt-2 border-t pt-1.5 text-[12px] leading-relaxed ${
-                                  isMe
-                                    ? "border-white/20 text-white/90"
-                                    : "border-[var(--e-border)] text-[var(--e-ink2)]"
-                                }`}
+                          <div className="flex items-center gap-1.5">
+                            {isMe && m.status === "failed" && (
+                              <button
+                                type="button"
+                                title={m.errorText ? `发送失败：${m.errorText}（点击重发）` : "发送失败，点击重发"}
+                                onClick={() => void sendDm(m.id, m.text)}
+                                className="inline-flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-full bg-[var(--e-danger-soft)] text-[var(--e-danger)] transition hover:bg-[var(--e-danger)] hover:text-white"
                               >
-                                {m.trans}
-                              </div>
+                                <AlertCircle className="h-3.5 w-3.5" />
+                              </button>
                             )}
+                            <div
+                              className={`rounded-[16px] px-3.5 py-2.5 text-[13.5px] leading-relaxed shadow-[0_2px_10px_rgba(20,22,31,0.04)] ${
+                                m.recalled
+                                  ? "rounded-[12px] bg-[var(--e-subtle)] text-[12.5px] italic text-[var(--e-muted)] shadow-none"
+                                  : isMe
+                                    ? `rounded-tr-[5px] bg-[var(--e-accent)] text-[var(--e-accent-fg)] ${m.status === "sending" ? "opacity-75" : ""} ${m.status === "failed" ? "ring-1 ring-[var(--e-danger)]/60" : ""}`
+                                    : "rounded-tl-[5px] border border-[var(--e-border)] bg-[var(--e-surface)] text-[var(--e-ink)]"
+                              }`}
+                            >
+                              {(() => {
+                                const imgMatch =
+                                  !m.recalled &&
+                                  m.text
+                                    .trim()
+                                    .match(/^!\[([^\]]*)\]\((https?:\/\/[^)\s]+|\/[^)\s]+)\)$/);
+                                if (imgMatch) {
+                                  return (
+                                    <a
+                                      href={imgMatch[2]}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="block overflow-hidden rounded-[10px]"
+                                    >
+                                      <img
+                                        src={imgMatch[2]}
+                                        alt={imgMatch[1] || "图片消息"}
+                                        className="max-h-[240px] max-w-[220px] rounded-[10px] object-cover"
+                                      />
+                                    </a>
+                                  );
+                                }
+                                return <div className="whitespace-pre-wrap break-words">{m.text}</div>;
+                              })()}
+                              {m.trans && !m.hideTrans && !m.recalled && (
+                                <div
+                                  className={`mt-2 border-t pt-1.5 text-[12px] leading-relaxed ${
+                                    isMe
+                                      ? "border-white/20 text-white/90"
+                                      : "border-[var(--e-border)] text-[var(--e-ink2)]"
+                                  }`}
+                                >
+                                  {m.trans}
+                                </div>
+                              )}
+                            </div>
                           </div>
+
+                          {m.status === "sending" && (
+                            <span className="mt-1 px-1 text-[10.5px] text-[var(--e-muted)]">
+                              发送中…
+                            </span>
+                          )}
+                          {m.status === "failed" && (
+                            <button
+                              type="button"
+                              onClick={() => void sendDm(m.id, m.text)}
+                              className="mt-1 inline-flex cursor-pointer items-center gap-1 px-1 text-[11px] font-medium text-[var(--e-danger)] hover:underline"
+                            >
+                              <span>
+                                发送失败{m.errorText ? `（${m.errorText}）` : ""} · 点击重发
+                              </span>
+                            </button>
+                          )}
 
                           <div
                             className={`mt-1 flex h-5 items-center gap-2 px-1 text-[11px] text-[var(--e-muted)] ${

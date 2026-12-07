@@ -3,6 +3,7 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { useAtom, useSetAtom } from "jotai";
 import {
+  AlertCircle,
   ChevronDown,
   ChevronRight,
   FileText,
@@ -417,44 +418,81 @@ export function ChannelWorkspace({
     hasPermission(effectiveRoleCode, "manage_channels", roles) ||
     hasPermission(persona, "manage_channels", roles);
 
-  const handleSend = async () => {
+  const handleSend = async (retryMsgId?: string, retryText?: string, retryQuote?: string | null) => {
     if (!canSpeak) {
       if (speakBlockReason) notify(speakBlockReason);
       return;
     }
-    const text = draft.trim();
+    const text = (retryText ?? draft).trim();
     if (!text) return;
-    const composedText = replyTarget ? `> ${replyTarget}\n${text}` : text;
-    let serverMsgId: string | undefined;
+    const activeQuote = retryMsgId ? (retryQuote ?? null) : replyTarget;
+    const composedText = activeQuote ? `> ${activeQuote}\n${text}` : text;
+    const localId = retryMsgId || `m_local_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+
+    if (!retryMsgId) {
+      setDraft("");
+      setReplyTarget(null);
+    }
+
+    setMessages((prev) => {
+      const exists = prev.some((m) => m.id === localId);
+      if (exists) {
+        return prev.map((m) =>
+          m.id === localId ? { ...m, status: "sending" as const, errorText: undefined } : m,
+        );
+      }
+      return [
+        ...prev,
+        {
+          id: localId,
+          sentAtMs: Date.now(),
+          authorId: user?.userId,
+          author: senderMeta.author,
+          avatar: senderMeta.avatar,
+          avatarUrl: senderMeta.avatarUrl,
+          color: senderMeta.color,
+          role: senderMeta.role,
+          time: "刚刚",
+          text,
+          quote: activeQuote,
+          status: client && activeChannel ? ("sending" as const) : undefined,
+        },
+      ];
+    });
 
     if (client && activeChannel) {
       try {
         const ack = await client.cmch.sendTextMessage(activeChannel.id, composedText);
-        serverMsgId = ack.serverMsgId;
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === localId
+              ? {
+                  ...m,
+                  id: ack.serverMsgId || localId,
+                  serverMsgId: ack.serverMsgId,
+                  status: undefined,
+                  errorText: undefined,
+                }
+              : m,
+          ),
+        );
       } catch (err) {
-        notify(err instanceof Error ? `发送失败：${err.message}` : "频道消息发送失败");
-        return;
+        const detail =
+          err instanceof Error && err.message
+            ? err.message
+            : typeof err === "object" && err !== null && "message" in err
+              ? String((err as { message?: unknown }).message ?? "")
+              : "频道消息发送失败";
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === localId
+              ? { ...m, status: "failed" as const, errorText: detail || "发送失败" }
+              : m,
+          ),
+        );
+        notify(`发送失败：${detail || "频道消息发送失败"}`);
       }
     }
-
-    setMessages((prev) => [
-      ...prev,
-      {
-        id: serverMsgId || `m_${Date.now()}`,
-        serverMsgId,
-        authorId: user?.userId,
-        author: senderMeta.author,
-        avatar: senderMeta.avatar,
-        avatarUrl: senderMeta.avatarUrl,
-        color: senderMeta.color,
-        role: senderMeta.role,
-        time: "刚刚",
-        text,
-        quote: replyTarget,
-      },
-    ]);
-    setDraft("");
-    setReplyTarget(null);
   };
 
   const handleTranslate = async (msgId: string) => {
@@ -970,6 +1008,19 @@ export function ChannelWorkspace({
                       {resolveMessageRoleLabel(m.authorId, m.role)}
                     </span>
                     <span className="text-[11px] text-[var(--e-muted)]">{m.time}</span>
+                    {m.status === "sending" && (
+                      <span className="text-[10.5px] text-[var(--e-muted)]">发送中…</span>
+                    )}
+                    {m.status === "failed" && (
+                      <button
+                        type="button"
+                        onClick={() => void handleSend(m.id, m.text, m.quote)}
+                        className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-[var(--e-danger-soft)] px-2 py-0.5 text-[10.5px] font-medium text-[var(--e-danger)] hover:brightness-95"
+                      >
+                        <AlertCircle size={11} />
+                        <span>发送失败{m.errorText ? `（${m.errorText}）` : ""} · 点击重发</span>
+                      </button>
+                    )}
                   </div>
                   {m.quote && (
                     <div className="text-xs px-2.5 py-1 rounded-lg border-l-2 border-[var(--e-accent)] bg-[var(--e-subtle)] text-[var(--e-muted)] truncate">
