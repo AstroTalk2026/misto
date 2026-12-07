@@ -119,7 +119,13 @@ export function ForumWorkspace({ onOpenManagePosts, onReportPost }: ForumWorkspa
     void req
       .then(async (page) => {
         if (cancelled) return;
-        const items = page.items ?? [];
+        const rawItems = page.items ?? [];
+        // listMyBookmarks 为服务端全局收藏列表，社群干货页内按当前社群频道集合过滤，避免跨社群串台
+        const currentChannelIds = new Set(channels.map((c) => c.id));
+        const items =
+          filter === "my_bookmarks"
+            ? rawItems.filter((a) => currentChannelIds.has(a.channelId))
+            : rawItems;
         const authorIds = Array.from(new Set(items.map((a) => a.authorId).filter(Boolean)));
         const nameMap =
           authorIds.length > 0 ? await resolveUserNames(client, authorIds) : new Map<string, string>();

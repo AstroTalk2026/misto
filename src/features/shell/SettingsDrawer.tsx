@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import {
   AlertCircle,
+  Bookmark,
   Check,
   CheckCheck,
   ChevronLeft,
@@ -51,6 +52,7 @@ import { MistoAvatar } from "@/shared/ui/MistoAvatar";
 import { SegmentedControl } from "@/shared/ui/SegmentedControl";
 import { Switch } from "@/shared/ui/Switch";
 import type { ReportTarget } from "@/features/safety/ReportDialog";
+import { GlobalBookmarksDialog } from "@/features/forum/components/GlobalBookmarksDialog";
 import { useMistoSdk } from "@/adapters/sdk/MistoSdkProvider";
 import {
   bridgeDeactivateAccount,
@@ -130,6 +132,7 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
 
   const [autoTranslate, setAutoTranslate] = useState(true);
   const [editProfileOpen, setEditProfileOpen] = useState(false);
+  const [bookmarksOpen, setBookmarksOpen] = useState(false);
   const [profileNameDraft, setProfileNameDraft] = useState(profile.name);
   const [profileBioDraft, setProfileBioDraft] = useState(profile.bio);
   const [blacklistOpen, setBlacklistOpen] = useState(false);
@@ -1454,6 +1457,26 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
                 </Button>
               </div>
 
+              {/* 全局个人收藏入口（跨社群干货收藏统一归档） */}
+              <button
+                type="button"
+                onClick={() => setBookmarksOpen(true)}
+                className="flex w-full cursor-pointer items-center justify-between gap-3 rounded-[16px] bg-[var(--e-surface)] p-4 text-left shadow-[0_4px_18px_rgba(20,22,31,0.04)] transition hover:bg-[var(--e-hover)]"
+              >
+                <div className="flex min-w-0 items-center gap-3">
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[11px] bg-[var(--e-active)] text-[var(--e-accent)]">
+                    <Bookmark className="h-4 w-4" />
+                  </span>
+                  <div className="min-w-0">
+                    <div className="text-[13.5px] font-semibold text-[var(--e-ink)]">我的收藏</div>
+                    <div className="truncate text-[11.5px] text-[var(--e-muted)]">
+                      查看全站跨社群收藏的干货帖子
+                    </div>
+                  </div>
+                </div>
+                <ChevronRight className="h-4 w-4 shrink-0 text-[var(--e-muted)]" />
+              </button>
+
               {/* 安装到桌面（PWA 独立全屏应用模式） */}
               {!pwaStandalone && (
                 <div className="flex items-center justify-between gap-3 rounded-[16px] border border-[var(--e-accent)]/20 bg-[var(--e-active)]/60 p-3.5">
@@ -2000,6 +2023,11 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
           {deleteFriendTarget ? t.drawer.deleteFriendConfirm(deleteFriendTarget.name) : ""}
         </p>
       </Dialog>
+
+      <GlobalBookmarksDialog
+        open={bookmarksOpen}
+        onClose={() => setBookmarksOpen(false)}
+      />
     </>,
     document.body,
   );
