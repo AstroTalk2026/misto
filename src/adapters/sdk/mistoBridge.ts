@@ -39,6 +39,24 @@ export async function bridgeTranslate(
   return res.translatedText || content;
 }
 
+const REPORT_TIMEOUT_MS = 10_000;
+
+function withRpcTimeout<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(message)), ms);
+    promise.then(
+      (val) => {
+        clearTimeout(timer);
+        resolve(val);
+      },
+      (err) => {
+        clearTimeout(timer);
+        reject(err);
+      },
+    );
+  });
+}
+
 export async function bridgeSubmitReport(
   client: IMClient | null,
   input: BridgeReportInput,
@@ -53,15 +71,14 @@ export async function bridgeSubmitReport(
     ...(input.messageIds?.length ? { messageIds: input.messageIds } : {}),
   };
 
-  if (input.kind === "user" && input.targetId?.trim()) {
-    const res = await client.complaint.reportUser(input.targetId.trim(), commonOptions);
-    return { complaintId: res?.complaintId };
-  }
-  if (input.kind === "community" && input.targetId?.trim()) {
-    const res = await client.complaint.reportCommunity(input.targetId.trim(), commonOptions);
-    return { complaintId: res?.complaintId };
-  }
-  const res = await client.complaint.reportApp(commonOptions);
+  const rpc =
+    input.kind === "user" && input.targetId?.trim()
+      ? client.complaint.reportUser(input.targetId.trim(), commonOptions)
+      : input.kind === "community" && input.targetId?.trim()
+        ? client.complaint.reportCommunity(input.targetId.trim(), commonOptions)
+        : client.complaint.reportApp(commonOptions);
+
+  const res = await withRpcTimeout(rpc, REPORT_TIMEOUT_MS, "请求超时，服务端未响应，请稍后重试");
   return { complaintId: res?.complaintId };
 }
 

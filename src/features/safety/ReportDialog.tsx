@@ -56,7 +56,9 @@ export function ReportDialog({
   const [uploading, setUploading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [uploadError, setUploadError] = useState("");
+  const [submitError, setSubmitError] = useState("");
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const submitEpochRef = useRef(0);
 
   const canBlockUser = Boolean(
     target?.blockUserId && target.blockUserId !== user?.userId,
@@ -68,10 +70,13 @@ export function ReportDialog({
     setAlsoBlock(false);
     setEvidenceImages([]);
     setUploadError("");
+    setSubmitError("");
+    setSubmitting(false);
   };
 
+  // 绝不因请求进行中而锁死关闭/取消；递增 epoch 丢弃已取消请求的迟到回调
   const handleClose = () => {
-    if (submitting) return;
+    submitEpochRef.current += 1;
     resetForm();
     onClose();
   };
@@ -113,7 +118,9 @@ export function ReportDialog({
 
   const handleConfirm = async () => {
     if (submitting || uploading) return;
+    const epoch = ++submitEpochRef.current;
     setSubmitting(true);
+    setSubmitError("");
     try {
       const ok = await onSubmitted({
         reason,
@@ -121,12 +128,17 @@ export function ReportDialog({
         alsoBlock: canBlockUser && alsoBlock,
         evidenceImages,
       });
+      if (submitEpochRef.current !== epoch) return;
       if (ok !== false) {
         resetForm();
         onClose();
+      } else {
+        setSubmitError("提交未成功或服务端响应超时，你可以重试或点击取消关闭。");
       }
     } finally {
-      setSubmitting(false);
+      if (submitEpochRef.current === epoch) {
+        setSubmitting(false);
+      }
     }
   };
 
@@ -139,7 +151,7 @@ export function ReportDialog({
       size="md"
       footer={
         <>
-          <Button variant="glass" disabled={submitting} onClick={handleClose}>
+          <Button variant="glass" onClick={handleClose}>
             取消
           </Button>
           <Button
@@ -248,6 +260,12 @@ export function ReportDialog({
               提交举报的同时屏蔽 / 拉黑{target?.blockUserName ? `「${target.blockUserName}」` : "该用户"}
             </span>
           </label>
+        )}
+
+        {submitError && (
+          <p className="rounded-lg border border-[var(--e-danger)]/25 bg-[var(--e-danger-soft)] px-3 py-2 text-[11.5px] text-[var(--e-danger)]">
+            {submitError}
+          </p>
         )}
       </div>
     </Dialog>
