@@ -118,12 +118,18 @@ html,
 body {
   margin: 0;
   padding: 0;
+  width: 100%;
+  max-width: 100%;
   height: 100%;
+  overflow-x: hidden;
   background: var(--e-bg);
   color: var(--e-ink);
   font-family: "PingFang SC", "Noto Sans SC", -apple-system, BlinkMacSystemFont, "Inter", system-ui, sans-serif;
   font-size: 14px;
   -webkit-font-smoothing: antialiased;
+  -webkit-text-size-adjust: 100% !important;
+  text-size-adjust: 100% !important;
+  touch-action: manipulation;
 }
 
 /* 统一自定义下拉箭头间距，避免原生 select 箭头紧贴右侧边缘 */

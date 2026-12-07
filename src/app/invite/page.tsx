@@ -189,18 +189,20 @@ function InvitePageContent() {
     validation?.inviterNickname || validation?.inviterUsername || "社群成员";
 
   return (
-    <div className="relative flex min-h-screen items-center justify-center overflow-y-auto bg-[var(--e-bg)] px-4 py-10 text-[var(--e-ink)]">
+    <div className="relative flex h-dvh w-full items-center justify-center overflow-x-hidden overflow-y-auto bg-[var(--e-bg)] px-4 py-8 text-[var(--e-ink)]">
       {/* 晨雾双柔光晕 */}
-      <div
-        className="pointer-events-none fixed -top-24 right-8 h-[540px] w-[540px] rounded-full opacity-90 blur-2xl"
-        style={{ background: "var(--e-aura-1)" }}
-      />
-      <div
-        className="pointer-events-none fixed -bottom-28 left-1/5 h-[480px] w-[480px] rounded-full opacity-85 blur-2xl"
-        style={{ background: "var(--e-aura-2)" }}
-      />
+      <div className="pointer-events-none fixed inset-0 overflow-hidden">
+        <div
+          className="absolute -top-24 right-8 h-[540px] w-[540px] rounded-full opacity-90 blur-2xl"
+          style={{ background: "var(--e-aura-1)" }}
+        />
+        <div
+          className="absolute -bottom-28 left-1/5 h-[480px] w-[480px] rounded-full opacity-85 blur-2xl"
+          style={{ background: "var(--e-aura-2)" }}
+        />
+      </div>
 
-      <div className="relative z-10 w-full max-w-[460px] rounded-[24px] border border-[var(--e-border)] bg-[var(--e-glass)] p-7 backdrop-blur-xl shadow-[var(--e-shadow)]">
+      <div className="relative z-10 w-full max-w-[460px] rounded-[24px] border border-[var(--e-border)] bg-[var(--e-glass)] p-5 sm:p-7 backdrop-blur-xl shadow-[var(--e-shadow)]">
         {/* 顶部品牌条 */}
         <div className="mb-5 flex items-center justify-between">
           <Link href="/" className="flex items-center gap-2">

@@ -9,6 +9,8 @@ import "./globals.css";
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
+  maximumScale: 1,
+  userScalable: false,
   viewportFit: "cover",
   themeColor: [
     { media: "(prefers-color-scheme: light)", color: "#f8f9fc" },
@@ -39,7 +41,7 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="zh-CN" data-theme="light">
-      <body className="min-h-screen overflow-hidden">
+      <body className="h-dvh w-full overflow-hidden">
         <Provider>
           <PwaBootstrap />
           <MistoSdkProvider>{children}</MistoSdkProvider>

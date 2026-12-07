@@ -211,17 +211,19 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="relative min-h-screen flex items-center justify-center p-4 bg-[var(--e-bg)] text-[var(--e-ink)] overflow-hidden">
-      <div
-        className="pointer-events-none absolute -top-24 right-1/4 w-[460px] h-[460px] rounded-full opacity-80 blur-2xl"
-        style={{ background: "var(--e-aura-1)" }}
-      />
-      <div
-        className="pointer-events-none absolute -bottom-28 left-1/4 w-[420px] h-[420px] rounded-full opacity-80 blur-2xl"
-        style={{ background: "var(--e-aura-2)" }}
-      />
+    <div className="relative flex h-dvh w-full items-center justify-center overflow-x-hidden overflow-y-auto bg-[var(--e-bg)] p-4 text-[var(--e-ink)]">
+      <div className="pointer-events-none fixed inset-0 overflow-hidden">
+        <div
+          className="absolute -top-24 right-1/4 h-[460px] w-[460px] rounded-full opacity-80 blur-2xl"
+          style={{ background: "var(--e-aura-1)" }}
+        />
+        <div
+          className="absolute -bottom-28 left-1/4 h-[420px] w-[420px] rounded-full opacity-80 blur-2xl"
+          style={{ background: "var(--e-aura-2)" }}
+        />
+      </div>
 
-      <main className="relative z-10 w-full max-w-[420px] rounded-[20px] bg-[var(--e-glass)] backdrop-blur-xl border border-[var(--e-border)] shadow-[var(--e-dialog-shadow)] p-7 space-y-5">
+      <main className="relative z-10 w-full max-w-[420px] rounded-[20px] bg-[var(--e-glass)] backdrop-blur-xl border border-[var(--e-border)] shadow-[var(--e-dialog-shadow)] p-5 sm:p-7 space-y-5">
         <div className="flex flex-col items-center text-center gap-2">
           <div className="w-12 h-12 rounded-full misto-orb flex items-center justify-center text-white text-lg">
             ✦

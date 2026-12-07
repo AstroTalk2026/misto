@@ -38,9 +38,33 @@ export function PwaBootstrap() {
       setStandalone(true);
     };
 
+    // 微信内置浏览器（Android X5 / iOS WKWebView）锁定标准字体缩放，避免页面整体偏大
+    type WeixinBridge = {
+      invoke?: (api: string, params: Record<string, unknown>) => void;
+      on?: (event: string, cb: () => void) => void;
+    };
+    const lockWeChatFontSize = () => {
+      const bridge = (window as Window & { WeixinJSBridge?: WeixinBridge }).WeixinJSBridge;
+      if (!bridge?.invoke) return;
+      try {
+        bridge.invoke("setFontSizeCallback", { fontSize: 0 });
+        bridge.on?.("menu:setfont", () => {
+          bridge.invoke?.("setFontSizeCallback", { fontSize: 0 });
+        });
+      } catch {
+        /* 非微信环境忽略 */
+      }
+    };
+    if ((window as Window & { WeixinJSBridge?: WeixinBridge }).WeixinJSBridge) {
+      lockWeChatFontSize();
+    } else {
+      document.addEventListener("WeixinJSBridgeReady", lockWeChatFontSize, false);
+    }
+
     window.addEventListener("beforeinstallprompt", onBeforeInstall);
     window.addEventListener("appinstalled", onAppInstalled);
     return () => {
+      document.removeEventListener("WeixinJSBridgeReady", lockWeChatFontSize, false);
       window.removeEventListener("beforeinstallprompt", onBeforeInstall);
       window.removeEventListener("appinstalled", onAppInstalled);
     };
