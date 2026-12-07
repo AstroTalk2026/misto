@@ -1,7 +1,7 @@
 "use client";
 /** 今日宇宙简报（Bento 仪表盘）：全量基于 @astro/sdk 真实封面、在线人数、置顶/精华帖、语音大厅、成员头衔、频道导航与私聊动态。 */
 import { useState } from "react";
-import { useAtomValue, useSetAtom } from "jotai";
+import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import {
   ArrowRight,
   ChevronRight,
@@ -17,6 +17,7 @@ import {
   Radio,
   ShieldAlert,
   Sparkles,
+  UserPlus,
   Users,
   VolumeX,
 } from "lucide-react";
@@ -71,8 +72,9 @@ export function CosmosBriefView({
   onOpenReport,
 }: CosmosBriefViewProps) {
   const { t } = useI18n();
-  const { user } = useMistoSdk();
-  const cosmosList = useAtomValue(cosmosListAtom);
+  const { client, user } = useMistoSdk();
+  const [cosmosList, setCosmosList] = useAtom(cosmosListAtom);
+  const [joiningCosmos, setJoiningCosmos] = useState(false);
   const activeKey = useAtomValue(activeCosmosKeyAtom);
   const groups = useAtomValue(channelGroupsAtom);
   const channels = useAtomValue(channelsAtom);
@@ -93,6 +95,30 @@ export function CosmosBriefView({
 
   const current = cosmosList.find((c) => c.key === activeKey) ?? cosmosList[0];
   if (!current) return null;
+
+  const handleJoinCurrent = async () => {
+    if (joiningCosmos) return;
+    setJoiningCosmos(true);
+    try {
+      if (client) {
+        await client.cmty.join({ communityId: current.key });
+        if (current.accessRule === "apply") {
+          setToast("已提交入群申请，等待管理员审核");
+          return;
+        }
+      }
+      setCosmosList((prev) =>
+        prev.map((c) =>
+          c.key === current.key ? { ...c, joined: true, members: c.members + 1 } : c,
+        ),
+      );
+      setToast(`已加入「${current.name}」`);
+    } catch (err) {
+      setToast(err instanceof Error ? `加入社群失败：${err.message}` : "加入社群失败");
+    } finally {
+      setJoiningCosmos(false);
+    }
+  };
 
   const visibleChannels = channels.filter((c) =>
     canAccessChannel(c, user?.userId ?? "", persona),
@@ -224,29 +250,47 @@ export function CosmosBriefView({
             </div>
 
             <div className="flex shrink-0 flex-wrap items-center gap-2">
+              {!current.joined ? (
+                <Button
+                  variant="primary"
+                  size="md"
+                  disabled={joiningCosmos}
+                  onClick={() => void handleJoinCurrent()}
+                >
+                  <UserPlus size={14} />
+                  <span>
+                    {joiningCosmos
+                      ? "加入中…"
+                      : current.accessRule === "apply"
+                        ? "申请加入社群"
+                        : "加入社群"}
+                  </span>
+                </Button>
+              ) : (
+                <Button
+                  variant="glass"
+                  size="md"
+                  onClick={() => {
+                    if (onOpenInvite) {
+                      onOpenInvite();
+                    } else {
+                      void navigator.clipboard?.writeText(
+                        `${window.location.origin}/?cosmos=${current.key}`,
+                      );
+                      setToast(`已复制「${current.name}」邀请链接`);
+                    }
+                  }}
+                >
+                  <Link2 size={14} />
+                  <span>{t("brief_invite_friends")}</span>
+                </Button>
+              )}
               <Button
-                variant="glass"
-                size="md"
-                onClick={() => {
-                  if (onOpenInvite) {
-                    onOpenInvite();
-                  } else {
-                    void navigator.clipboard?.writeText(
-                      `${window.location.origin}/?cosmos=${current.key}`,
-                    );
-                    setToast(`已复制「${current.name}」邀请链接`);
-                  }
-                }}
-              >
-                <Link2 size={14} />
-                <span>{t("brief_invite_friends")}</span>
-              </Button>
-              <Button
-                variant="primary"
+                variant={current.joined ? "primary" : "glass"}
                 size="md"
                 onClick={() => enterTextChannel(textChannels[0]?.id)}
               >
-                <span>{t("brief_enter_lobby")}</span>
+                <span>{current.joined ? t("brief_enter_lobby") : "访客看聊天"}</span>
                 <ArrowRight size={14} />
               </Button>
               {onOpenReport && (

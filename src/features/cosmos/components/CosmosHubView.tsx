@@ -482,8 +482,17 @@ export function CosmosHubView({
             {discoverable.map((c, idx) => (
               <div
                 key={c.key}
+                role="button"
+                tabIndex={0}
+                onClick={() => onEnterCosmos(c.key)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    onEnterCosmos(c.key);
+                  }
+                }}
                 style={{ animationDelay: `${Math.min(idx, 6) * 45}ms` }}
-                className="misto-enter group relative flex h-[232px] flex-col justify-between overflow-hidden rounded-[24px] p-5 text-left text-white shadow-[0_14px_36px_rgba(15,18,36,0.12)] transition duration-300 hover:-translate-y-1.5 hover:shadow-[0_22px_48px_rgba(15,18,36,0.2)]"
+                className="misto-enter group relative flex h-[232px] cursor-pointer flex-col justify-between overflow-hidden rounded-[24px] p-5 text-left text-white shadow-[0_14px_36px_rgba(15,18,36,0.12)] transition duration-300 hover:-translate-y-1.5 hover:shadow-[0_22px_48px_rgba(15,18,36,0.2)]"
               >
                 {/* 与「我的社群」完全一致的全幅海报背景 */}
                 <div
@@ -500,7 +509,7 @@ export function CosmosHubView({
                 </div>
                 <div className="absolute inset-0 bg-gradient-to-t from-black/78 via-black/28 to-black/10" />
 
-                {/* 顶部角标 + 一键加入 */}
+                {/* 顶部角标 + 一键加入（点击卡片其余区域直接免加入访客预览） */}
                 <div className="relative z-10 flex items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5">
                     {c.cat && (
@@ -508,10 +517,16 @@ export function CosmosHubView({
                         {c.cat}
                       </span>
                     )}
+                    <span className="rounded-full bg-black/30 px-2 py-0.5 text-[10.5px] font-medium text-white/90 backdrop-blur-md">
+                      可预览
+                    </span>
                   </div>
                   <button
                     type="button"
-                    onClick={() => void handleJoinAndEnter(c.key)}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      void handleJoinAndEnter(c.key);
+                    }}
                     className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-full bg-white/90 px-3 text-[12px] font-semibold text-[#14161f] shadow-sm backdrop-blur-md transition hover:bg-white"
                   >
                     <Plus className="h-3.5 w-3.5" />

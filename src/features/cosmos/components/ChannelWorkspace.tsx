@@ -34,6 +34,7 @@ import {
   channelHasMoreHistoryAtom,
   channelMessagesAtom,
   channelsAtom,
+  cosmosListAtom,
   cosmosMembersAtom,
   dmPeersAtom,
   forumPostsAtom,
@@ -82,6 +83,8 @@ export function ChannelWorkspace({
   const [channels, setChannels] = useAtom(channelsAtom);
   const [activeId, setActiveId] = useAtom(activeChannelIdAtom);
   const [activeCosmosKey] = useAtom(activeCosmosKeyAtom);
+  const [cosmosList, setCosmosList] = useAtom(cosmosListAtom);
+  const [joiningCosmos, setJoiningCosmos] = useState(false);
   const [messages, setMessages] = useAtom(channelMessagesAtom);
   const [hasMoreHistory, setHasMoreHistory] = useAtom(channelHasMoreHistoryAtom);
   const [forumPosts] = useAtom(forumPostsAtom);
@@ -418,6 +421,36 @@ export function ChannelWorkspace({
     };
   }, [client, activeChannel?.id, effectiveRoleCode, effectiveRoleObj?.serverCode, persona]);
 
+  const currentCosmos = cosmosList.find((c) => c.key === activeCosmosKey) ?? null;
+  const isGuest = Boolean(currentCosmos && !currentCosmos.joined);
+
+  const handleJoinCurrentCosmos = async () => {
+    if (!currentCosmos || joiningCosmos) return;
+    setJoiningCosmos(true);
+    try {
+      if (client) {
+        await client.cmty.join({ communityId: currentCosmos.key });
+        if (currentCosmos.accessRule === "apply") {
+          notify("已提交入群申请，等待管理员审核");
+          return;
+        }
+      }
+      setCosmosList((prev) =>
+        prev.map((c) =>
+          c.key === currentCosmos.key ? { ...c, joined: true, members: c.members + 1 } : c,
+        ),
+      );
+      if (client && activeChannel?.id) {
+        await client.cmch.enterChannel(activeChannel.id).catch(() => {});
+      }
+      notify(`已加入「${currentCosmos.name}」，现在可以自由发言了`);
+    } catch (err) {
+      notify(err instanceof Error ? `加入社群失败：${err.message}` : "加入社群失败");
+    } finally {
+      setJoiningCosmos(false);
+    }
+  };
+
   const roleCanSpeakBase = activeChannel
     ? canSpeakInChannel(activeChannel, effectiveRoleCode, roles) ||
       canSpeakInChannel(activeChannel, persona, roles)
@@ -426,14 +459,16 @@ export function ChannelWorkspace({
     activeChannel?.speakMode === "admin_only" && channelSpeakOverride !== null
       ? channelSpeakOverride
       : roleCanSpeakBase;
-  const canSpeak = Boolean(activeChannel) && !selfMuted && roleCanSpeak;
+  const canSpeak = Boolean(activeChannel) && !isGuest && !selfMuted && roleCanSpeak;
   const speakBlockReason = !activeChannel
     ? null
-    : selfMuted
-      ? "你当前已被社群禁言，暂时无法发言"
-      : !roleCanSpeak
-        ? `当前身份「${myRoleLabel}」在禁言频道不可发言`
-        : null;
+    : isGuest
+      ? "当前以访客身份浏览公开频道，加入社群后即可发言"
+      : selfMuted
+        ? "你当前已被社群禁言，暂时无法发言"
+        : !roleCanSpeak
+          ? `当前身份「${myRoleLabel}」在禁言频道不可发言`
+          : null;
   const canModPosts =
     hasPermission(effectiveRoleCode, "manage_posts", roles) ||
     hasPermission(persona, "manage_posts", roles);
@@ -1254,6 +1289,27 @@ export function ChannelWorkspace({
           {!activeChannel ? (
             <div className="rounded-lg py-2 text-center text-xs bg-[var(--e-subtle)] text-[var(--e-muted)]">
               当前社群暂无可用频道，管理员可在顶栏「管理」中新建频道
+            </div>
+          ) : isGuest ? (
+            <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-[var(--e-accent)]/25 bg-[var(--e-active)]/60 px-3.5 py-2.5">
+              <span className="text-[12.5px] font-medium text-[var(--e-ink)]">
+                正在以访客身份预览公开频道 · 加入社群后即可发言互动
+              </span>
+              <Button
+                variant="primary"
+                size="sm"
+                disabled={joiningCosmos}
+                onClick={() => void handleJoinCurrentCosmos()}
+              >
+                <UserPlus size={13} />
+                <span>
+                  {joiningCosmos
+                    ? "加入中…"
+                    : currentCosmos?.accessRule === "apply"
+                      ? "申请加入社群"
+                      : "立即加入社群"}
+                </span>
+              </Button>
             </div>
           ) : (
             <div
