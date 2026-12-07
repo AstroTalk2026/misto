@@ -55,9 +55,14 @@ export function VoiceRoomView({ onReturnToVoice }: VoiceRoomViewProps) {
     resumeAudioFn,
     joinedOnlineUserIds,
     joinedProfiles,
+    speakingLevels,
+    audioInputs,
+    selectedMicId,
+    mutedUserIds,
     joinRoom,
     leaveRoom,
     toggleMicrophone,
+    selectMicrophone,
     muteParticipant,
     resumeAudio,
   } = useVoiceRoom();
@@ -122,12 +127,17 @@ export function VoiceRoomView({ onReturnToVoice }: VoiceRoomViewProps) {
   const onlineUserIds = isJoinedCurrent ? joinedOnlineUserIds : previewOnlineIds;
   const resolvedProfiles = isJoinedCurrent ? joinedProfiles : previewProfiles;
 
+  const myUserId = user?.userId || "me";
+  const isMeActivelySpeaking =
+    isJoinedCurrent && publishing && (speakingLevels[myUserId] ?? 0) >= 6;
+
   const participants = onlineUserIds
     .filter((id) => id !== user?.userId)
     .map((id) => {
       const m = members.find((item) => item.id === id);
       const prof = resolvedProfiles[id];
       const name = m?.name || prof?.nickname || id;
+      const volume = speakingLevels[id] ?? 0;
       return {
         id,
         name,
@@ -135,7 +145,8 @@ export function VoiceRoomView({ onReturnToVoice }: VoiceRoomViewProps) {
         avatar: Array.from(name.trim())[0] || "M",
         avatarUrl: m?.avatarUrl || prof?.avatar,
         color: m?.color || pickAvatarColor(id),
-        speaking: false,
+        speaking: isJoinedCurrent && volume >= 6,
+        volume,
         isMe: false,
       };
     });
@@ -143,13 +154,14 @@ export function VoiceRoomView({ onReturnToVoice }: VoiceRoomViewProps) {
   const speakers = isJoinedCurrent
     ? [
         {
-          id: user?.userId || "me",
+          id: myUserId,
           name: `${user?.nickname || profile.name || "我"}（我）`,
-          role: publishing ? "发言中" : "旁听中（静音）",
+          role: publishing ? (isMeActivelySpeaking ? "正在说话" : "发言中") : "旁听中（静音）",
           avatar: Array.from((user?.nickname || profile.name || "我").trim())[0] || "我",
           avatarUrl: user?.avatar,
           color: "#5B5BF0",
-          speaking: publishing,
+          speaking: isMeActivelySpeaking,
+          volume: speakingLevels[myUserId] ?? 0,
           isMe: true,
         },
         ...participants,
@@ -265,14 +277,38 @@ export function VoiceRoomView({ onReturnToVoice }: VoiceRoomViewProps) {
               </Button>
             ) : (
               <>
-                <Button
-                  variant={publishing ? "primary" : "soft"}
-                  size="md"
-                  onClick={() => void toggleMicrophone()}
-                >
-                  {publishing ? <Mic className="h-4 w-4" /> : <MicOff className="h-4 w-4" />}
-                  <span>{publishing ? t.voice.micOn : t.voice.openMic}</span>
-                </Button>
+                {audioInputs.length > 0 && (
+                  <select
+                    aria-label="选择麦克风"
+                    value={selectedMicId}
+                    onChange={(e) => void selectMicrophone(e.target.value)}
+                    className="h-9 max-w-[200px] truncate rounded-[10px] border border-[var(--e-border-strong)] bg-[var(--e-surface)] pl-3 text-[12px] text-[var(--e-ink)] outline-none focus:border-[var(--e-accent)]"
+                  >
+                    <option value="">默认麦克风</option>
+                    {audioInputs.map((mic) => (
+                      <option key={mic.deviceId} value={mic.deviceId}>
+                        {mic.label}
+                      </option>
+                    ))}
+                  </select>
+                )}
+                <div className="relative inline-flex">
+                  {isMeActivelySpeaking && (
+                    <>
+                      <span className="misto-voice-ripple pointer-events-none absolute inset-0 rounded-[10px] border-2 border-[var(--e-online)]" />
+                      <span className="misto-voice-ripple-delay pointer-events-none absolute inset-0 rounded-[10px] border-2 border-[var(--e-online)]" />
+                    </>
+                  )}
+                  <Button
+                    variant={publishing ? "primary" : "soft"}
+                    size="md"
+                    onClick={() => void toggleMicrophone()}
+                    className="relative z-10"
+                  >
+                    {publishing ? <Mic className="h-4 w-4" /> : <MicOff className="h-4 w-4" />}
+                    <span>{publishing ? t.voice.micOn : t.voice.openMic}</span>
+                  </Button>
+                </div>
                 <Button variant="danger" size="md" onClick={() => void leaveRoom()}>
                   <LogOut className="h-4 w-4" />
                   <span>{t.voice.leaveRoom}</span>
@@ -305,38 +341,63 @@ export function VoiceRoomView({ onReturnToVoice }: VoiceRoomViewProps) {
           </div>
         ) : (
           <div className="mt-6 grid grid-cols-2 gap-3.5 sm:grid-cols-4">
-            {speakers.map((s) => (
-              <div
-                key={s.id}
-                className="relative flex flex-col items-center rounded-[16px] border border-[var(--e-border)] bg-[var(--e-surface)] px-3 py-5 text-center"
-              >
-                <MistoAvatar
-                  src={s.avatarUrl}
-                  fallback={s.avatar}
-                  bg={s.color}
-                  alt={s.name}
-                  className={`h-12 w-12 rounded-full text-[16px] transition-shadow ${
-                    s.speaking ? "ring-4 ring-[var(--e-accent-soft)]" : ""
+            {speakers.map((s) => {
+              const isMutedByAdmin = Boolean(mutedUserIds[s.id]);
+              return (
+                <div
+                  key={s.id}
+                  className={`relative flex flex-col items-center rounded-[16px] border bg-[var(--e-surface)] px-3 py-5 text-center transition-colors ${
+                    s.speaking
+                      ? "border-[var(--e-online)]/60 shadow-[0_0_0_1px_rgba(16,185,129,0.22)]"
+                      : "border-[var(--e-border)]"
                   }`}
-                />
-                <div className="mt-2.5 max-w-full truncate text-[13.5px] font-semibold text-[var(--e-text)]">
-                  {s.name}
-                </div>
-                <div className="mt-0.5 text-[11.5px] text-[var(--e-text-3)]">{s.role}</div>
-
-                {canMuteOthers && !s.isMe && isJoinedCurrent && (
-                  <button
-                    type="button"
-                    onClick={() => void muteParticipant(s.id, s.name)}
-                    title={`将 ${s.name} 静音`}
-                    className="mt-2.5 inline-flex cursor-pointer items-center gap-1 rounded-[7px] border border-[var(--e-border)] bg-[var(--e-surface-soft)] px-2 py-0.5 text-[11px] text-[var(--e-text-2)] transition hover:border-[var(--e-danger)] hover:text-[var(--e-danger)]"
+                >
+                  <div className="relative flex h-12 w-12 items-center justify-center">
+                    {s.speaking && (
+                      <>
+                        <span className="misto-voice-ripple pointer-events-none absolute inset-0 rounded-full border-2 border-[var(--e-online)]" />
+                        <span className="misto-voice-ripple-delay pointer-events-none absolute inset-0 rounded-full border-2 border-[var(--e-online)]" />
+                      </>
+                    )}
+                    <MistoAvatar
+                      src={s.avatarUrl}
+                      fallback={s.avatar}
+                      bg={s.color}
+                      alt={s.name}
+                      className={`relative z-10 h-12 w-12 rounded-full text-[16px] transition-shadow ${
+                        s.speaking ? "ring-2 ring-[var(--e-online)] ring-offset-2 ring-offset-[var(--e-surface)]" : ""
+                      }`}
+                    />
+                  </div>
+                  <div className="mt-2.5 max-w-full truncate text-[13.5px] font-semibold text-[var(--e-text)]">
+                    {s.name}
+                  </div>
+                  <div
+                    className={`mt-0.5 text-[11.5px] ${
+                      s.speaking ? "font-medium text-[var(--e-online)]" : "text-[var(--e-text-3)]"
+                    }`}
                   >
-                    <VolumeX className="h-3 w-3" />
-                    <span>闭麦</span>
-                  </button>
-                )}
-              </div>
-            ))}
+                    {s.speaking ? "正在说话…" : s.role}
+                  </div>
+
+                  {canMuteOthers && !s.isMe && isJoinedCurrent && (
+                    <button
+                      type="button"
+                      onClick={() => void muteParticipant(s.id, s.name, !isMutedByAdmin)}
+                      title={isMutedByAdmin ? `为 ${s.name} 解除静音` : `将 ${s.name} 静音`}
+                      className={`mt-2.5 inline-flex cursor-pointer items-center gap-1 rounded-[7px] border px-2 py-0.5 text-[11px] transition ${
+                        isMutedByAdmin
+                          ? "border-[var(--e-online)]/40 bg-[var(--e-success-soft)] text-[var(--e-online)] hover:border-[var(--e-online)]"
+                          : "border-[var(--e-border)] bg-[var(--e-surface-soft)] text-[var(--e-text-2)] hover:border-[var(--e-danger)] hover:text-[var(--e-danger)]"
+                      }`}
+                    >
+                      {isMutedByAdmin ? <Volume2 className="h-3 w-3" /> : <VolumeX className="h-3 w-3" />}
+                      <span>{isMutedByAdmin ? "解麦" : "闭麦"}</span>
+                    </button>
+                  )}
+                </div>
+              );
+            })}
           </div>
         )}
       </div>

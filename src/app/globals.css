@@ -193,10 +193,31 @@ select {
   animation: misto-drift 18s ease-in-out infinite;
 }
 
+@keyframes misto-voice-ripple {
+  0% {
+    transform: scale(1);
+    opacity: 0.72;
+  }
+  100% {
+    transform: scale(1.72);
+    opacity: 0;
+  }
+}
+
+.misto-voice-ripple {
+  animation: misto-voice-ripple 1.35s cubic-bezier(0.22, 0.61, 0.36, 1) infinite;
+}
+
+.misto-voice-ripple-delay {
+  animation: misto-voice-ripple 1.35s cubic-bezier(0.22, 0.61, 0.36, 1) 0.55s infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .misto-orb,
   .misto-enter,
-  .misto-drift {
+  .misto-drift,
+  .misto-voice-ripple,
+  .misto-voice-ripple-delay {
     animation: none;
   }
 }

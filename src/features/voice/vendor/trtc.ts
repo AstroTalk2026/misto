@@ -8,6 +8,7 @@ export async function joinTrtc(c: VoiceCredential, userId: string, events: Voice
   const client = TRTC.create();
   const captured = new Map<"audio" | "video", MediaStreamTrack>();
   const status = { audio: 0, video: 0 };
+  let preferredMicId = "";
   const leave = async () => {
     for (const track of captured.values()) track.stop();
     captured.clear();
@@ -16,6 +17,15 @@ export async function joinTrtc(c: VoiceCredential, userId: string, events: Voice
   owner.cleanup(leave);
   client.on(TRTC.EVENT.AUTOPLAY_FAILED, ({ resume }) => events.playbackBlocked(resume));
   client.on(TRTC.EVENT.REMOTE_USER_ENTER, events.participantsChanged);
+  client.on(TRTC.EVENT.AUDIO_VOLUME, (event) => {
+    if (owner.closed() || !events.audioVolume) return;
+    const levels: Record<string, number> = {};
+    for (const item of event.result ?? []) {
+      const uid = item.userId || userId;
+      levels[uid] = item.volume ?? 0;
+    }
+    events.audioVolume(levels);
+  });
   client.on(TRTC.EVENT.REMOTE_USER_EXIT, event => {
     events.participantsChanged();
     if (call && event.userId === call.peerId) {
@@ -67,7 +77,15 @@ export async function joinTrtc(c: VoiceCredential, userId: string, events: Voice
   }
   await client.enterRoom({ sdkAppId, ...room, userId, userSig: c.userSig,
     ...(privateMapKey && { privateMapKey }), autoReceiveAudio: !call });
-  const toggle = async (kind: "audio" | "video", on: boolean) => {
+  try {
+    client.enableAudioVolumeEvaluation(200);
+  } catch {
+    /* 音量回调初始化失败不影响通话主链路 */
+  }
+  const toggle = async (kind: "audio" | "video", on: boolean, deviceId?: string) => {
+    if (kind === "audio" && deviceId !== undefined) {
+      preferredMicId = deviceId;
+    }
     const previous = captured.get(kind);
     if (owner.closed()) throw new Error("Room left");
     if (!on) {
@@ -78,7 +96,13 @@ export async function joinTrtc(c: VoiceCredential, userId: string, events: Voice
       return;
     }
     if (previous) return;
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: kind === "audio", video: kind === "video" });
+    const audioConstraint: boolean | MediaTrackConstraints =
+      kind === "audio"
+        ? preferredMicId
+          ? { deviceId: { exact: preferredMicId } }
+          : true
+        : false;
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: audioConstraint, video: kind === "video" });
     const [track] = stream.getTracks();
     if (owner.closed() || !track) {
       stream.getTracks().forEach(t => t.stop());
@@ -91,5 +115,28 @@ export async function joinTrtc(c: VoiceCredential, userId: string, events: Voice
       else await client.startLocalVideo({ view: call?.localView, option: { videoTrack: track } });
     } catch (error) { captured.delete(kind); track.stop(); throw error; }
   };
-  return { setPublishing: on => toggle("audio", on), setCamera: on => toggle("video", on), leave };
+  const setInputDevice = async (deviceId: string) => {
+    preferredMicId = deviceId;
+    const previous = captured.get("audio");
+    if (!previous || owner.closed()) return;
+    const audioConstraint: boolean | MediaTrackConstraints = deviceId
+      ? { deviceId: { exact: deviceId } }
+      : true;
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: audioConstraint, video: false });
+    const [track] = stream.getTracks();
+    if (owner.closed() || !track) {
+      stream.getTracks().forEach(t => t.stop());
+      throw new Error("Capture unavailable");
+    }
+    await client.updateLocalAudio({ option: { audioTrack: track } });
+    previous.stop();
+    captured.set("audio", track);
+    track.onended = () => { if (!owner.closed()) call?.onError("capture"); };
+  };
+  return {
+    setPublishing: (on, deviceId) => toggle("audio", on, deviceId),
+    setInputDevice,
+    setCamera: on => toggle("video", on),
+    leave,
+  };
 }

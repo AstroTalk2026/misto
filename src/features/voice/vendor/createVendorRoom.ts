@@ -2,7 +2,8 @@ import type { IMClient } from "@astro/sdk/browser";
 
 export type VoiceCredential = Pick<Awaited<ReturnType<IMClient["rtc"]["rtcSig"]>>, "channelType" | "roomId" | "sdkAppId" | "userSig"> & { privateMapKey?: string };
 export interface VendorRoom {
-  setPublishing(on: boolean): Promise<void>;
+  setPublishing(on: boolean, deviceId?: string): Promise<void>;
+  setInputDevice?(deviceId: string): Promise<void>;
   setCamera?(on: boolean): Promise<void>;
   leave(): Promise<void>;
 }
@@ -10,6 +11,7 @@ export interface VoiceMediaEvents {
   playbackBlocked(resume: () => Promise<void>): void;
   playbackFailed(): void;
   participantsChanged(): void;
+  audioVolume?(levels: Record<string, number>): void;
 }
 export interface CallSurface {
   peerId: string;

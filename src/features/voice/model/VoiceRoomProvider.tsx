@@ -25,6 +25,11 @@ export interface JoinedVoiceRoom {
   description?: string;
 }
 
+export interface AudioInputOption {
+  deviceId: string;
+  label: string;
+}
+
 interface VoiceRoomContextValue {
   joinedRoom: JoinedVoiceRoom | null;
   joining: boolean;
@@ -34,10 +39,15 @@ interface VoiceRoomContextValue {
   resumeAudioFn: (() => Promise<void>) | null;
   joinedOnlineUserIds: string[];
   joinedProfiles: Record<string, { nickname: string; avatar?: string }>;
+  speakingLevels: Record<string, number>;
+  audioInputs: AudioInputOption[];
+  selectedMicId: string;
+  mutedUserIds: Record<string, boolean>;
   joinRoom: (target: JoinedVoiceRoom) => Promise<void>;
   leaveRoom: () => Promise<void>;
   toggleMicrophone: () => Promise<void>;
-  muteParticipant: (targetUserId: string, targetName: string) => Promise<void>;
+  selectMicrophone: (deviceId: string) => Promise<void>;
+  muteParticipant: (targetUserId: string, targetName: string, mute?: boolean) => Promise<void>;
   resumeAudio: () => Promise<void>;
   refreshJoinedRoster: () => Promise<void>;
 }
@@ -90,6 +100,10 @@ export function VoiceRoomProvider({ children }: { children: ReactNode }) {
   const [joinedProfiles, setJoinedProfiles] = useState<
     Record<string, { nickname: string; avatar?: string }>
   >({});
+  const [speakingLevels, setSpeakingLevels] = useState<Record<string, number>>({});
+  const [audioInputs, setAudioInputs] = useState<AudioInputOption[]>([]);
+  const [selectedMicId, setSelectedMicId] = useState("");
+  const [mutedUserIds, setMutedUserIds] = useState<Record<string, boolean>>({});
 
   const vendorRoomRef = useRef<VendorRoom | null>(null);
   const abortRef = useRef<AbortController | null>(null);
@@ -97,6 +111,33 @@ export function VoiceRoomProvider({ children }: { children: ReactNode }) {
   const joinEpochRef = useRef(0);
   const clientRef = useRef(client);
   clientRef.current = client;
+
+  const refreshAudioInputs = useCallback(async () => {
+    if (typeof navigator === "undefined" || !navigator.mediaDevices?.enumerateDevices) return;
+    try {
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      const mics = devices
+        .filter((d) => d.kind === "audioinput")
+        .map((d, idx) => ({
+          deviceId: d.deviceId,
+          label: d.label?.trim() || `麦克风 ${idx + 1}`,
+        }));
+      setAudioInputs(mics);
+    } catch {
+      /* 忽略枚举设备失败 */
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!joinedRoom) return;
+    void refreshAudioInputs();
+    const md = typeof navigator !== "undefined" ? navigator.mediaDevices : undefined;
+    const onChange = () => void refreshAudioInputs();
+    md?.addEventListener?.("devicechange", onChange);
+    return () => {
+      md?.removeEventListener?.("devicechange", onChange);
+    };
+  }, [joinedRoom, refreshAudioInputs]);
 
   const fetchRoster = useCallback(
     async (channelId: string) => {
@@ -168,6 +209,8 @@ export function VoiceRoomProvider({ children }: { children: ReactNode }) {
     setMediaNotice(null);
     setResumeAudioFn(null);
     setJoinedOnlineUserIds([]);
+    setSpeakingLevels({});
+    setMutedUserIds({});
 
     const room = vendorRoomRef.current;
     vendorRoomRef.current = null;
@@ -236,6 +279,7 @@ export function VoiceRoomProvider({ children }: { children: ReactNode }) {
               playbackBlocked: (resume) => setResumeAudioFn(() => resume),
               playbackFailed: () => setToast("远端音频播放受阻，请检查浏览器音频权限"),
               participantsChanged: () => void fetchRoster(target.channelId),
+              audioVolume: (levels) => setSpeakingLevels(levels),
             },
             abort.signal,
           ),
@@ -290,28 +334,49 @@ export function VoiceRoomProvider({ children }: { children: ReactNode }) {
         await c.cmch.speak(chId);
       }
       if (vendorRoomRef.current) {
-        await vendorRoomRef.current.setPublishing(next);
+        await vendorRoomRef.current.setPublishing(next, selectedMicId || undefined);
       }
       setPublishing(next);
+      if (next) {
+        void refreshAudioInputs();
+      }
       setToast(next ? "已开启麦克风发言" : "已静音麦克风");
     } catch (err) {
       setToast(err instanceof Error ? `麦克风切换失败：${err.message}` : "麦克风切换失败");
     }
-  }, [publishing, setToast]);
+  }, [publishing, selectedMicId, refreshAudioInputs, setToast]);
+
+  const selectMicrophone = useCallback(
+    async (deviceId: string) => {
+      setSelectedMicId(deviceId);
+      try {
+        if (vendorRoomRef.current?.setInputDevice) {
+          await vendorRoomRef.current.setInputDevice(deviceId);
+        }
+        const label = audioInputs.find((d) => d.deviceId === deviceId)?.label;
+        setToast(label ? `已切换麦克风：${label}` : "已切换麦克风");
+      } catch (err) {
+        setToast(err instanceof Error ? `切换麦克风失败：${err.message}` : "切换麦克风失败");
+      }
+    },
+    [audioInputs, setToast],
+  );
 
   const muteParticipant = useCallback(
-    async (targetUserId: string, targetName: string) => {
+    async (targetUserId: string, targetName: string, mute?: boolean) => {
       const c = clientRef.current;
       const chId = joinedRoomRef.current?.channelId;
       if (!c || !chId) return;
+      const nextMute = mute ?? !mutedUserIds[targetUserId];
       try {
-        await c.cmch.muteOthers(chId, targetUserId, true);
-        setToast(`已将 ${targetName} 静音`);
+        await c.cmch.muteOthers(chId, targetUserId, nextMute);
+        setMutedUserIds((prev) => ({ ...prev, [targetUserId]: nextMute }));
+        setToast(nextMute ? `已将 ${targetName} 静音` : `已为 ${targetName} 解除静音`);
       } catch (err) {
-        setToast(err instanceof Error ? `静音操作失败：${err.message}` : "静音操作失败");
+        setToast(err instanceof Error ? `控麦操作失败：${err.message}` : "控麦操作失败");
       }
     },
-    [setToast],
+    [mutedUserIds, setToast],
   );
 
   const resumeAudio = useCallback(async () => {
@@ -330,9 +395,14 @@ export function VoiceRoomProvider({ children }: { children: ReactNode }) {
       resumeAudioFn,
       joinedOnlineUserIds,
       joinedProfiles,
+      speakingLevels,
+      audioInputs,
+      selectedMicId,
+      mutedUserIds,
       joinRoom,
       leaveRoom,
       toggleMicrophone,
+      selectMicrophone,
       muteParticipant,
       resumeAudio,
       refreshJoinedRoster,
@@ -346,9 +416,14 @@ export function VoiceRoomProvider({ children }: { children: ReactNode }) {
       resumeAudioFn,
       joinedOnlineUserIds,
       joinedProfiles,
+      speakingLevels,
+      audioInputs,
+      selectedMicId,
+      mutedUserIds,
       joinRoom,
       leaveRoom,
       toggleMicrophone,
+      selectMicrophone,
       muteParticipant,
       resumeAudio,
       refreshJoinedRoster,
