@@ -2,6 +2,7 @@
 // 生产采用静态导出，无服务端运行时；环境变量构建期固化。
 const nextConfig = {
   output: "export",
+  ...(process.env.NEXT_DIST_DIR ? { distDir: process.env.NEXT_DIST_DIR } : {}),
   reactStrictMode: true,
   images: { unoptimized: true },
   trailingSlash: true,
