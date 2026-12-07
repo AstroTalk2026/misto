@@ -1137,6 +1137,14 @@ export function useMistoSdkSync() {
     }) => {
       const chId = event?.channelId;
       if (!chId) return;
+      // 服务端推回 unreadCount === 0 表示已读清空，不弹提示音也不累加未读
+      if (typeof event.unreadCount === "number" && event.unreadCount <= 0) {
+        updateStoredChannelUnread(user.userId, chId, 0);
+        setChannels((prev) =>
+          prev.map((ch) => (ch.id === chId && ch.unread ? { ...ch, unread: 0 } : ch)),
+        );
+        return;
+      }
       if (chId === activeChannelId) {
         void pullActiveChannel(false);
         if (spaceTab !== "channel") {
@@ -1166,6 +1174,7 @@ export function useMistoSdkSync() {
         clientMsgId?: string;
         conversationId?: string;
         conversationSeq?: number;
+        messageType?: number;
         from?: string;
         to?: string;
         nick?: string;
@@ -1174,7 +1183,8 @@ export function useMistoSdkSync() {
         deleted?: boolean;
         payload?: Record<string, unknown>;
       };
-      if (!msg || !msg.from || msg.deleted) return;
+      // 过滤已读回执/状态类消息（STATUS=30）与已删除消息
+      if (!msg || !msg.from || msg.deleted || msg.messageType === 30) return;
       const targetChannelId = msg.to || msg.conversationId || "";
       if (!targetChannelId) return;
 
@@ -1250,13 +1260,13 @@ export function useMistoSdkSync() {
           });
         }
 
-        if (!isMe) {
+        if (!isMe && !msg.recalled) {
           if (spaceTab !== "channel") {
             bumpLocalChannelUnread(targetChannelId);
           }
           playMistoSound(notif.soundId, notif.soundEnabled && !notif.dnd);
         }
-      } else if (!isMe) {
+      } else if (!isMe && !msg.recalled) {
         bumpLocalChannelUnread(targetChannelId);
         playMistoSound(notif.soundId, notif.soundEnabled && !notif.dnd);
       }
@@ -1267,13 +1277,19 @@ export function useMistoSdkSync() {
         serverMsgId?: string;
         clientMsgId?: string;
         conversationId?: string;
+        messageType?: number;
         from?: string;
         to?: string;
         nick?: string;
         sendTime?: number;
+        recalled?: boolean;
+        deleted?: boolean;
         payload?: Record<string, unknown>;
       };
       if (!msg || !msg.from) return;
+      // 过滤已读回执/状态类（STATUS=30）、系统类（SYSTEM=21）、已撤回/删除或非实时推送（如 pull 补洞）
+      if (msg.messageType === 30 || msg.messageType === 21 || msg.deleted) return;
+      const isLivePush = !envelope?.method || envelope.method === "push";
       const text = extractPayloadText(msg.payload);
       const time = formatShortTime(msg.sendTime);
       const isMe = msg.from === user.userId;
@@ -1345,7 +1361,7 @@ export function useMistoSdkSync() {
         });
       }
 
-      if (!isMe) {
+      if (!isMe && isLivePush && !msg.recalled) {
         playMistoSound(notif.soundId, notif.soundEnabled && !notif.dnd);
       }
     });
