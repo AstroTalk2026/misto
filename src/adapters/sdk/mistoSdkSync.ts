@@ -373,6 +373,20 @@ type RawChannelMessageRow = Awaited<
   ReturnType<IMClient["cmch"]["getHistory"]>
 >["messages"][number];
 
+function compareChannelMessageOrder(
+  a: { seq?: number; sentAtMs?: number },
+  b: { seq?: number; sentAtMs?: number },
+): number {
+  const aSeq = a.seq ?? 0;
+  const bSeq = b.seq ?? 0;
+  if (aSeq > 0 && bSeq > 0) {
+    return aSeq - bSeq;
+  }
+  const timeDiff = (a.sentAtMs ?? 0) - (b.sentAtMs ?? 0);
+  if (timeDiff !== 0) return timeDiff;
+  return aSeq - bSeq;
+}
+
 async function mapChannelRows(
   client: IMClient,
   list: readonly RawChannelMessageRow[],
@@ -386,7 +400,12 @@ async function mapChannelRows(
   return list
     .filter((m) => !m.deleted)
     .slice()
-    .sort((a, b) => (a.conversationSeq || a.sendTime || 0) - (b.conversationSeq || b.sendTime || 0))
+    .sort((a, b) =>
+      compareChannelMessageOrder(
+        { seq: a.conversationSeq, sentAtMs: a.sendTime },
+        { seq: b.conversationSeq, sentAtMs: b.sendTime },
+      ),
+    )
     .map((m) => {
       const resolved = profileMap.get(m.from);
       const authorName =
@@ -1249,9 +1268,7 @@ export function useMistoSdkSync() {
               fresh.push(m);
             }
             if (fresh.length === 0) return prev;
-            return [...prev, ...fresh].sort(
-              (a, b) => (a.seq || a.sentAtMs || 0) - (b.seq || b.sentAtMs || 0),
-            );
+            return [...prev, ...fresh].sort(compareChannelMessageOrder);
           });
           if (latestPeerMsg && !isRecentlySelfSent(activeChannelId)) {
             const peerMsg = latestPeerMsg as ChannelMessage;
@@ -1438,12 +1455,21 @@ export function useMistoSdkSync() {
               (seq > 0 && m.seq === seq),
           );
           if (exists) {
-            if (!msg.recalled) return prev;
-            return prev.map((m) =>
-              m.id === id || (msg.serverMsgId && m.serverMsgId === msg.serverMsgId)
-                ? { ...m, recalled: true, text: "消息已撤回" }
-                : m,
-            );
+            return prev
+              .map((m) => {
+                const matched =
+                  m.id === id ||
+                  (msg.serverMsgId && m.serverMsgId === msg.serverMsgId) ||
+                  (seq > 0 && m.seq === seq);
+                if (!matched) return m;
+                return {
+                  ...m,
+                  seq: seq > 0 ? seq : m.seq,
+                  sentAtMs: msg.sendTime || m.sentAtMs,
+                  ...(msg.recalled ? { recalled: true, text: "消息已撤回" } : {}),
+                };
+              })
+              .sort(compareChannelMessageOrder);
           }
           const next: ChannelMessage = {
             id,
@@ -1460,9 +1486,7 @@ export function useMistoSdkSync() {
             text,
             recalled: Boolean(msg.recalled),
           };
-          return [...prev, next].sort(
-            (a, b) => (a.seq || a.sentAtMs || 0) - (b.seq || b.sentAtMs || 0),
-          );
+          return [...prev, next].sort(compareChannelMessageOrder);
         });
 
         // 若发件人资料未命中缓存，异步补齐真实昵称与头像
