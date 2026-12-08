@@ -44,7 +44,7 @@ import {
 } from "@/shared/state/appAtoms";
 import { useMistoT } from "@/shared/i18n/messages";
 import { MISTO_SOUNDS, playMistoSound, type MistoSoundId } from "@/shared/lib/sound";
-import { markSelfMessageSent } from "@/shared/lib/selfSendGuard";
+import { markSelfMessageId, markSelfMessageSent } from "@/shared/lib/selfSendGuard";
 import { formatSystemNotification } from "@/shared/lib/formatSystemNotification";
 import { Button } from "@/shared/ui/Button";
 import { Dialog } from "@/shared/ui/Dialog";
@@ -475,6 +475,8 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
       });
       const serverMsgId = res.serverMsgId;
       convId = res.convId || convId;
+      markSelfMessageSent(convId || targetPeerId);
+      markSelfMessageId(serverMsgId);
       setPeers((prev) =>
         prev.map((p) =>
           p.id === targetPeerId
@@ -1202,6 +1204,8 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
                         });
                         const msgId = res.serverMsgId || `dm_img_${Date.now()}`;
                         const nextConvId = res.convId || activePeer.conversationId;
+                        markSelfMessageSent(nextConvId || activePeer.id);
+                        markSelfMessageId(res.serverMsgId);
                         setPeers((prev) =>
                           prev.map((p) =>
                             p.id === activePeer.id

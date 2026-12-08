@@ -11,7 +11,12 @@ import {
   notifPrefsAtom,
 } from "@/shared/state/appAtoms";
 import { playMistoSound } from "@/shared/lib/sound";
-import { isRecentlySelfSent, isSelfUserId } from "@/shared/lib/selfSendGuard";
+import {
+  isKnownSelfMessageId,
+  isRecentlySelfSent,
+  isRecentlySelfSentGlobal,
+  isSelfUserId,
+} from "@/shared/lib/selfSendGuard";
 import { formatSystemNotification } from "@/shared/lib/formatSystemNotification";
 import {
   DEFAULT_ROLES,
@@ -1096,11 +1101,19 @@ export function useMistoSdkSync() {
     let pulling = false;
     let pendingPull = false;
 
-    const triggerPeerSound = () => {
+    const triggerPeerSound = (
+      source: string,
+      opts?: { targetId?: string; bypassSelfWindow?: boolean },
+    ) => {
       if (!notif.soundEnabled || notif.dnd) return;
+      if (!opts?.bypassSelfWindow) {
+        if (opts?.targetId && isRecentlySelfSent(opts.targetId)) return;
+        if (isRecentlySelfSentGlobal(2000)) return;
+      }
       const now = Date.now();
       if (now - lastSoundAtRef.current < 600) return;
       lastSoundAtRef.current = now;
+      console.debug("[misto:sound]", source, opts?.targetId || "");
       playMistoSound(notif.soundId, true);
     };
 
@@ -1167,7 +1180,13 @@ export function useMistoSdkSync() {
               const dupById = byId.has(m.id) || (m.serverMsgId ? byId.has(m.serverMsgId) : false);
               const dupBySeq = Boolean(m.seq && m.seq > 0 && bySeq.has(m.seq));
               if (dupById || dupBySeq) continue;
-              if (m.authorId && !isSelfUserId(m.authorId, user.userId) && !m.recalled) {
+              if (
+                m.authorId &&
+                !isSelfUserId(m.authorId, user.userId, client.user.getCurrentUser()?.userId) &&
+                !isKnownSelfMessageId(m.serverMsgId) &&
+                !isKnownSelfMessageId(m.id) &&
+                !m.recalled
+              ) {
                 latestPeerMsg = m;
               }
               fresh.push(m);
@@ -1179,7 +1198,7 @@ export function useMistoSdkSync() {
           });
           if (latestPeerMsg && !isRecentlySelfSent(activeChannelId)) {
             const peerMsg = latestPeerMsg as ChannelMessage;
-            triggerPeerSound();
+            triggerPeerSound("pullActiveChannel", { targetId: activeChannelId });
             const isViewingThisChannel =
               spaceTab === "channel" &&
               !hubOpenRef.current &&
@@ -1242,7 +1261,7 @@ export function useMistoSdkSync() {
         return;
       }
       // 本端刚向该频道发出的消息回推 unread 事件时直接忽略，不响提示音不弹窗
-      if (isRecentlySelfSent(chId)) return;
+      if (isRecentlySelfSent(chId) || isRecentlySelfSentGlobal(2000)) return;
 
       if (chId === activeChannelId) {
         void pullActiveChannel(false);
@@ -1251,7 +1270,7 @@ export function useMistoSdkSync() {
         }
       } else {
         bumpLocalChannelUnread(chId, event.unreadCount);
-        triggerPeerSound();
+        triggerPeerSound("channel:unread", { targetId: chId });
         const chName = channelsRef.current.find((c) => c.id === chId)?.name || "频道";
         pushAlert({
           id: `ch_unread_${chId}_${Date.now()}`,
@@ -1300,7 +1319,10 @@ export function useMistoSdkSync() {
       const targetChannelId = msg.to || msg.conversationId || "";
       if (!targetChannelId) return;
 
-      const isMe = isSelfUserId(senderId, user.userId);
+      const isMe =
+        isSelfUserId(senderId, user.userId, client.user.getCurrentUser()?.userId) ||
+        isKnownSelfMessageId(msg.serverMsgId) ||
+        isKnownSelfMessageId(msg.clientMsgId);
       const id =
         msg.serverMsgId ||
         msg.clientMsgId ||
@@ -1396,11 +1418,11 @@ export function useMistoSdkSync() {
               channelId: targetChannelId,
             });
           }
-          triggerPeerSound();
+          triggerPeerSound("CMCH/push:active", { targetId: targetChannelId });
         }
       } else if (!isMe && !msg.recalled) {
         bumpLocalChannelUnread(targetChannelId);
-        triggerPeerSound();
+        triggerPeerSound("CMCH/push:other", { targetId: targetChannelId });
         const chName =
           channelsRef.current.find((c) => c.id === targetChannelId)?.name || "频道消息";
         pushAlert({
@@ -1439,7 +1461,10 @@ export function useMistoSdkSync() {
       const isLivePush = !envelope?.method || envelope.method === "push";
       const text = extractPayloadText(msg.payload);
       const time = formatShortTime(msg.sendTime);
-      const isMe = isSelfUserId(senderId, user.userId);
+      const isMe =
+        isSelfUserId(senderId, user.userId, client.user.getCurrentUser()?.userId) ||
+        isKnownSelfMessageId(msg.serverMsgId) ||
+        isKnownSelfMessageId(msg.clientMsgId);
 
       if (msg.to === activeChannelId || msg.conversationId === activeChannelId) {
         setChannelMessages((prev) => {
@@ -1527,7 +1552,7 @@ export function useMistoSdkSync() {
       }
 
       if (!isMe && isLivePush && !msg.recalled) {
-        triggerPeerSound();
+        triggerPeerSound("MESSAGE/receive", { targetId: msg.conversationId || senderId });
       }
     });
 
@@ -1557,7 +1582,7 @@ export function useMistoSdkSync() {
         return next;
       });
       if (sync === "upsert" && !item.read) {
-        triggerPeerSound();
+        triggerPeerSound("APP/s_ntfs", { bypassSelfWindow: true });
         const formatted = formatSystemNotification(item);
         pushAlert({
           id: `ntf_${item.eventId}`,
@@ -1583,7 +1608,7 @@ export function useMistoSdkSync() {
           direction: "incoming",
           status: "ringing",
         });
-        triggerPeerSound();
+        triggerPeerSound("RTC/s_call", { bypassSelfWindow: true });
       } else if (
         status === "ended" ||
         status === "rejected" ||

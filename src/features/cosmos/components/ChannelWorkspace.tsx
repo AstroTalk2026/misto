@@ -58,7 +58,7 @@ import { Button } from "@/shared/ui/Button";
 import { Dialog } from "@/shared/ui/Dialog";
 import { MistoAvatar } from "@/shared/ui/MistoAvatar";
 import { useMistoSdk } from "@/adapters/sdk/MistoSdkProvider";
-import { markSelfMessageSent } from "@/shared/lib/selfSendGuard";
+import { markSelfMessageId, markSelfMessageSent } from "@/shared/lib/selfSendGuard";
 import { bridgeTranslate } from "@/adapters/sdk/mistoBridge";
 import {
   formatDateDivider,
@@ -523,6 +523,9 @@ export function ChannelWorkspace({
       markSelfMessageSent(activeChannel.id);
       try {
         const ack = await client.cmch.sendTextMessage(activeChannel.id, composedText);
+        markSelfMessageSent(activeChannel.id);
+        markSelfMessageId(ack.serverMsgId);
+        markSelfMessageId(ack.clientMsgId);
         setMessages((prev) =>
           prev.map((m) =>
             m.id === localId
@@ -1376,6 +1379,9 @@ export function ChannelWorkspace({
                     const content = `![${file.name}](${imageUrl})`;
                     markSelfMessageSent(activeChannel.id);
                     const res = await client.cmch.sendTextMessage(activeChannel.id, content);
+                    markSelfMessageSent(activeChannel.id);
+                    markSelfMessageId(res.serverMsgId);
+                    markSelfMessageId(res.clientMsgId);
                     setMessages((prev) => [
                       ...prev,
                       {
