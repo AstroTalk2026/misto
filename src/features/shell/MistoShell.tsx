@@ -165,9 +165,7 @@ function MistoShellInner() {
   const totalBellCount =
     systemNotifUnread +
     friendRequests.length +
-    (canApproveJoin ? joinRequests.length : 0) +
-    totalUnreadDm +
-    totalChannelUnread;
+    (canApproveJoin ? joinRequests.length : 0);
 
   const tabs: readonly { key: SpaceTab; label: string }[] = [
     { key: "brief", label: t.nav.brief },
