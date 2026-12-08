@@ -1,82 +1,61 @@
 # Misto · 奇点俱乐部
 
-> **少爬楼，多同频，找到一起聊、一起玩的人。**
+> **基于 [AstroIM](https://github.com/AstroTalk2026)（`@astro/sdk`）开发的现代轻兴趣社群 Web 客户端。**
+> 少爬楼，多同频，聚焦 **社群频道 × 干货沉淀 × 实时语音房 × 1 对 1 私聊**。
 
-- **英文品牌 / 仓库名**：`Misto`
-- **中文简称**：奇点俱乐部
-- **App 上架 / 备案全称**：奇点俱乐部
-- **在线 Demo 体验**：https://misto.astro.codepixel.top/
-- **技术栈**：Next.js 15（静态导出）+ React 19 + TypeScript + Tailwind CSS 4 + Jotai + `@astro/sdk`
+- **在线 Demo 体验**：[https://misto.astro.codepixel.top/](https://misto.astro.codepixel.top/)（桌面端与移动端浏览器均可直接体验）
+- **核心技术栈**：Next.js 15 + React 19 + TypeScript + Tailwind CSS 4 + Jotai + `@astro/sdk` + TRTC
+
+---
+
+## 这个项目是干什么的
+
+Misto 是一个面向兴趣社群与创作者社区的开箱即用 Web 客户端，完整展示了 **AstroIM SDK** 在社群实时通信与协作场景下的落地能力：
+
+### 核心功能一览
+
+- **社群空间（公开 / 私密）**
+  - 支持社群广场发现、关键词检索、公开社群访客免加入预览、邀请链接直达与入群审批。
+  - 完整的社群角色与权限体系（社群主 / 管理员 / 自定义角色 / 成员），支持禁言、踢出、封禁、角色分配与群主转让。
+- **多分组实时频道**
+  - 支持频道分组折叠、频道级未读计数、实时消息推送、历史消息分页加载与本地消息缓存瞬开。
+  - 支持图片乐观上屏与失败重发、引用回复、消息翻译、撤回、搜索以及成员名片预览。
+- **干货长文沉淀区**
+  - 内置可视化 Markdown 编辑器（工具栏排版、粘贴/上传插图、实时预览），支持置顶、加精、锁评、审核展示与评论互动。
+  - 支持全站「我的收藏」集中管理、Markdown 正文阅读与一键跳回原帖。
+- **实时语音房 & 1v1 音视频通话**
+  - 基于 TRTC 实现低延迟多人语音房（上麦/下麦、说话声波反馈、麦克风热切换、管理员闭麦）与 1 对 1 实时音视频通话。
+- **1 对 1 私聊与联系人**
+  - 支持好友申请（收到的 / 我发出的 / 撤回）、在线状态实时推送、非好友私信隐私控制、黑名单与安全举报。
+- **实时通知与多端体验**
+  - 支持前台即时浮窗与后台浏览器桌面通知（点击直达会话）、3 套本地提示音与 PWA 移动端自适应布局。
 
 ---
 
 ## 在线 Demo 与凭证申请
 
-- **在线体验（Demo）**：直接访问 [https://misto.astro.codepixel.top/](https://misto.astro.codepixel.top/)（支持桌面端与移动端浏览器，免安装直接体验社群频道、干货沉淀、语音房、1 对 1 私聊与实时通知）。
-- **本地运行 / 私有部署凭证申请**：本客户端基于 `@astro/sdk` 连接后端 IM 与社群服务，本地跑通需要配置以下凭证（详见下文 `.env.local` 说明）：
+- **在线体验**：[https://misto.astro.codepixel.top/](https://misto.astro.codepixel.top/)
+- **本地运行需要申请 AstroIM 凭证**：项目通过 `@astro/sdk` 连接 AstroIM 后端服务，本地启动需填写以下环境变量：
   - `NEXT_PUBLIC_IM_APP_ID`（应用 ID）
-  - `NEXT_PUBLIC_IM_CLIENT_SECRET`（Web 客户端密钥）
+  - `NEXT_PUBLIC_IM_CLIENT_SECRET`（客户端密钥）
   - `NEXT_PUBLIC_IM_NAV_HTTP_URLS` / `NEXT_PUBLIC_IM_NAV_WS_URLS`（导航网关地址）
 
-如需获取测试环境 `AppID` / `Client Secret`、接入文档或合作交流，请扫码添加 **代码像素** 微信（添加时请备注 **`Misto 申请 Key`**）：
+如需申请测试环境 **AppID / Secret**、了解 **AstroIM** 接入方案或技术交流，欢迎扫码添加 **代码像素** 微信（备注 **`Misto`**）：
 
 <p align="left">
   <img src="./docs/wechat-contact.jpg" width="220" alt="代码像素微信二维码" />
 </p>
 
-> 也可以在 GitHub 仓库提交 Issue 或联系 `@Jarven89`。
+> 也可以直接在仓库提交 Issue 联系我们。
 
 ---
 
-## 仓库定位与边界
+## 快速开始
 
-- **`misto`（本仓库）**：独立面向终端用户的轻兴趣社群 Web 客户端。视觉采用「晨雾星尘 · Ethereal Aura」，去掉传统 IM 的重左侧栏、群聊与钱包负担，聚焦 **宇宙（公开/私密）× 频道 × 干货区 × 语音房 × 1 对 1 私聊**。
-- **`../im-web`**：完整的 IM / SDK 全能力演示与工程验证端，两边完全独立，底层复用同一套 `@astro/sdk` 能力层（本地 `vendor/` 离线包）。
+### 环境要求
 
----
-
-## 环境要求
-
-- **Node.js**：`>= 20`（推荐 `v22`）
-- **包管理器**：`pnpm 9.12.2`（支持通过 `corepack pnpm` 直接调用，无需全局安装）
-
----
-
-## 项目配置说明
-
-项目所有构建期公开配置统一由环境变量驱动，模板见 [`.env.example`](./.env.example)。
-
-### 1. 创建本地配置文件
-
-```bash
-cp .env.example .env.local
-```
-
-> `.env.local` 已加入 `.gitignore`，严禁将真实应用密钥或用户令牌提交到 Git 仓库。
-
-### 2. 环境变量说明
-
-| 变量名 | 必填 | 默认值 | 说明 |
-| --- | --- | --- | --- |
-| `NEXT_PUBLIC_APP_NAME` | 否 | `奇点俱乐部` | 顶部栏与标题简称 |
-| `NEXT_PUBLIC_APP_FULL_NAME` | 否 | `奇点俱乐部` | 登录页与合规协议全称 |
-| `NEXT_PUBLIC_ASTRO_ENVIRONMENT` | 是 | `test` | 运行环境：`test`（测试）或 `prod`（生产） |
-| `NEXT_PUBLIC_IM_APP_ID` | 是 | — | `@astro/sdk` 应用 ID |
-| `NEXT_PUBLIC_IM_CLIENT_SECRET` | 是 | — | `@astro/sdk` Web 客户端应用凭证 |
-| `NEXT_PUBLIC_IM_NAV_HTTP_URLS` | 条件必填 | — | HTTP 导航地址，多个以英文逗号分隔（与直连地址二选一） |
-| `NEXT_PUBLIC_IM_NAV_WS_URLS` | 条件必填 | — | WebSocket 导航地址，多个以英文逗号分隔 |
-| `NEXT_PUBLIC_IM_SERVER_URL` | 否 | — | 可选直连网关地址（跳过导航时填写） |
-| `NEXT_PUBLIC_IM_ALLOW_INSECURE_TRANSPORT` | 否 | `false` | 是否允许 `http://` / `ws://` 明文联调（测试环境可设为 `true`） |
-| `NEXT_PUBLIC_ENABLE_AI` | 否 | `true` | 是否开启轻量 AI 入口与提示（中国大陆 iOS 首发可按需关闭） |
-| `NEXT_PUBLIC_ENABLE_PUBLIC_VOICE` | 否 | `true` | 是否展示公开语音房入口 |
-| `NEXT_PUBLIC_ENABLE_OAUTH` | 否 | `false` | 是否展示微信 / Apple 等三方登录入口 |
-| `NEXT_PUBLIC_ENABLE_GOOGLE_LOGIN` | 否 | `false` | 是否展示海外 Google 登录入口 |
-
-> **提示**：修改 `.env.local` 后，需要**重启开发服务器**才会重新加载新配置。
-
----
-
-## 安装与启动脚本
+- **Node.js** `>= 20`（推荐 `v22`）
+- **pnpm** `9.12.2`（推荐使用 `corepack pnpm`）
 
 ### 1. 安装依赖
 
@@ -84,24 +63,44 @@ cp .env.example .env.local
 corepack pnpm install
 ```
 
-### 2. 常用脚本一览
+### 2. 配置环境变量
 
-| 命令 | 实际执行 | 说明 |
-| --- | --- | --- |
-| `corepack pnpm dev` | `next dev -p 3010` | 启动本地开发服务器，访问 `http://localhost:3010`（未登录自动跳转 `/login`） |
-| `corepack pnpm build` | `next build` | 执行 Next.js 生产构建并静态导出至 `out/` 目录 |
-| `corepack pnpm start` | `serve out -l 3010` | 在 `3010` 端口静态预览 `build` 产物 |
-| `corepack pnpm typecheck` | `tsc --noEmit --incremental false` | 全量 TypeScript 类型检查 |
-| `corepack pnpm lint` | `eslint src --max-warnings=0` | 严格 ESLint 静态检查（0 warning 门禁） |
-| `corepack pnpm test` | `vitest run` | 运行 Vitest 单元测试（权限矩阵与核心逻辑） |
-
-### 3. 一键全量校验
+复制模板并填入申请到的 AstroIM 凭证：
 
 ```bash
-corepack pnpm typecheck && corepack pnpm lint && corepack pnpm test && corepack pnpm build
+cp .env.example .env.local
 ```
 
-> **开发注意事项**：请勿在 `pnpm dev` 运行期间同时执行 `pnpm build`，两者共用 `.next/` 缓存目录，混跑会导致开发服静态资源 404；如遇异常可先停止 dev，执行 `rm -rf .next` 后重启 `corepack pnpm dev`。
+核心配置项说明：
+
+| 变量名 | 必填 | 说明 |
+| --- | --- | --- |
+| `NEXT_PUBLIC_ASTRO_ENVIRONMENT` | 是 | 运行环境：`test` 或 `prod` |
+| `NEXT_PUBLIC_IM_APP_ID` | 是 | AstroIM 应用 ID |
+| `NEXT_PUBLIC_IM_CLIENT_SECRET` | 是 | AstroIM Web 客户端密钥 |
+| `NEXT_PUBLIC_IM_NAV_HTTP_URLS` | 是 | HTTP 导航地址（多个用英文逗号分隔） |
+| `NEXT_PUBLIC_IM_NAV_WS_URLS` | 是 | WebSocket 导航地址（多个用英文逗号分隔） |
+| `NEXT_PUBLIC_IM_SERVER_URL` | 否 | 可选直连网关地址（跳过导航时填写） |
+| `NEXT_PUBLIC_ENABLE_PUBLIC_VOICE` | 否 | 是否开启语音房入口（默认 `true`） |
+| `NEXT_PUBLIC_ENABLE_AI` | 否 | 是否开启 AI 辅助入口（默认 `true`） |
+
+> `.env.local` 已加入 `.gitignore`，请勿将真实密钥提交到仓库。修改环境变量后需重启开发服务。
+
+### 3. 启动与构建
+
+```bash
+# 启动本地开发服务（默认 http://localhost:3010）
+corepack pnpm dev
+
+# 生产构建（静态导出至 out/）
+corepack pnpm build
+
+# 静态预览构建产物
+corepack pnpm start
+
+# 类型检查 / 代码规范 / 单元测试
+corepack pnpm typecheck && corepack pnpm lint && corepack pnpm test
+```
 
 ---
 
@@ -110,26 +109,16 @@ corepack pnpm typecheck && corepack pnpm lint && corepack pnpm test && corepack 
 ```text
 misto/
 ├── src/
-│   ├── app/                 # Next.js App Router（/ 主工作区、/login 登录注册、globals.css）
-│   ├── adapters/sdk/        # @astro/sdk 窄契约适配、会话管理、实时事件同步与业务桥接
+│   ├── app/                 # Next.js App Router 页面入口（/、/login、/invite）
+│   ├── adapters/sdk/        # @astro/sdk 适配层、连接管理、实时事件同步与业务桥接
 │   ├── features/
-│   │   ├── shell/           # 顶栏极简主壳、右侧 IM/联系人/通知/设置抽屉
-│   │   ├── cosmos/          # 宇宙首页、切换器、发现/创建、简报、频道工作台、管理弹窗与权限引擎
-│   │   ├── forum/           # 干货沉淀区（列表、详情、发帖、评论与治理）
-│   │   ├── voice/           # 语音交流房（实时在线成员、上麦/下麦）
-│   │   ├── safety/          # 统一举报与拉黑弹窗
-│   │   └── ai/              # 冷启动个人空间与悬浮指令光球（按特性开关控制）
-│   └── shared/              # 共享 UI（Button / Dialog / SegmentedControl / Switch）、提示音与全局状态
-├── public/sounds/           # 3 套无损 WAV 消息提示音（晨露 / 星尘 / 轻木）
-├── vendor/                  # 本地 @astro/sdk 与 @astro/proto 离线包
-└── prototype/               # 冻结版静态高保真交互原型
+│   │   ├── shell/           # 主框架、私聊/联系人/通知/设置抽屉与即时浮窗
+│   │   ├── cosmos/          # 社群广场、切换器、简报、频道工作台与管理权限
+│   │   ├── forum/           # 干货长文区、Markdown 编辑器与全站收藏
+│   │   ├── voice/           # 多人语音房与 1v1 音视频通话（TRTC）
+│   │   ├── safety/          # 举报与安全风控
+│   │   └── pwa/             # Service Worker 多媒体缓存与 PWA 引导
+│   └── shared/              # 共享 UI 组件、多语言、提示音与状态管理
+├── public/                  # 图标、提示音、预置封面与 Service Worker
+└── vendor/                  # 本地 @astro/sdk 与 @astro/proto 依赖包
 ```
-
----
-
-## 文档索引
-
-- [PRODUCT.md](./PRODUCT.md) — 产品定位、核心能力清单（MVP / V1.5）与冷启动策略
-- [DESIGN.md](./DESIGN.md) — 「晨雾星尘 · Ethereal Aura」视觉规范与弹窗/列表标准
-- [CODING_STANDARDS.md](./CODING_STANDARDS.md) — 目录分层、单向依赖、权限隔离与代码质量门禁
-- [prototype/index.html](./prototype/index.html) — 模块化完整交互原型
