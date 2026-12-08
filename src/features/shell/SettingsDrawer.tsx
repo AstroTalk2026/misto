@@ -49,6 +49,7 @@ import { formatSystemNotification } from "@/shared/lib/formatSystemNotification"
 import {
   getDesktopNotificationPermission,
   requestDesktopNotificationPermission,
+  showDesktopNotification,
 } from "@/shared/lib/desktopNotification";
 import { Button } from "@/shared/ui/Button";
 import { Dialog } from "@/shared/ui/Dialog";
@@ -1930,9 +1931,30 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
                         </div>
                       </div>
                       {desktopNotifPerm === "granted" ? (
-                        <span className="shrink-0 rounded-full bg-[var(--e-success-soft)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--e-success)]">
-                          已开启
-                        </span>
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          <span className="rounded-full bg-[var(--e-success-soft)] px-2 py-0.5 text-[11px] font-medium text-[var(--e-success)]">
+                            已开启
+                          </span>
+                          <Button
+                            variant="soft"
+                            size="sm"
+                            onClick={() => {
+                              const ok = showDesktopNotification({
+                                title: "Misto · 桌面通知测试",
+                                body: "如果你看到这条弹窗，说明系统桌面通知已正常工作",
+                                tag: `misto_test_${Date.now()}`,
+                                force: true,
+                              });
+                              setToast(
+                                ok
+                                  ? "已发送测试弹窗（若未看到，请检查系统通知设置或勿扰模式）"
+                                  : "当前浏览器未允许桌面通知",
+                              );
+                            }}
+                          >
+                            测试弹窗
+                          </Button>
+                        </div>
                       ) : (
                         <Button
                           variant="soft"
@@ -1942,6 +1964,12 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
                             const next = await requestDesktopNotificationPermission();
                             setDesktopNotifPerm(next);
                             if (next === "granted") {
+                              showDesktopNotification({
+                                title: "Misto 桌面通知已开启",
+                                body: "切出页面或切换到其他窗口时，新消息将在这里提醒你",
+                                tag: "misto_notif_enabled",
+                                force: true,
+                              });
                               setToast("已开启后台系统桌面通知");
                             } else if (next === "denied") {
                               setToast("浏览器已拒绝通知权限，请在地址栏设置中开启");

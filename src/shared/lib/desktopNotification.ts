@@ -1,9 +1,11 @@
-/** 浏览器后台桌面通知：仅在页面处于后台（document.hidden）且用户已授权时弹出，点击可聚焦窗口并定位到目标会话。 */
+/** 浏览器后台桌面通知：在页面切到后台或窗口失焦时弹出系统通知，点击可聚焦窗口并定位到目标会话。 */
 
 export interface DesktopNotificationOptions {
   title: string;
   body: string;
   tag?: string;
+  /** 强制展示（用于授权成功确认或手动测试弹窗） */
+  force?: boolean;
   onClick?: () => void;
 }
 
@@ -30,9 +32,11 @@ export async function requestDesktopNotificationPermission(): Promise<
 export function showDesktopNotification(opts: DesktopNotificationOptions): boolean {
   if (typeof window === "undefined" || typeof document === "undefined") return false;
   if (!("Notification" in window)) return false;
-  // 仅当页面不在前台（切到其他标签页或最小化）时发系统桌面弹窗；在前台由站内浮窗承载
-  if (!document.hidden) return false;
   if (window.Notification.permission !== "granted") return false;
+
+  // 页面切到后台（document.hidden）或用户切到其他窗口/应用（!document.hasFocus()）时触发桌面通知
+  const isUnfocused = document.hidden || !document.hasFocus();
+  if (!opts.force && !isUnfocused) return false;
 
   try {
     const n = new window.Notification(opts.title, {
@@ -59,6 +63,20 @@ export function showDesktopNotification(opts: DesktopNotificationOptions): boole
     }, 6500);
     return true;
   } catch {
+    // 部分移动浏览器要求通过 ServiceWorkerRegistration.showNotification 发送
+    if ("serviceWorker" in navigator) {
+      void navigator.serviceWorker.ready
+        .then((reg) =>
+          reg.showNotification(opts.title, {
+            body: opts.body,
+            icon: "/icons/icon-192.png",
+            badge: "/icons/icon-192.png",
+            tag: opts.tag,
+          }),
+        )
+        .catch(() => {});
+      return true;
+    }
     return false;
   }
 }

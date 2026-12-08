@@ -1235,7 +1235,7 @@ export function useMistoSdkSync() {
               spaceTab === "channel" &&
               !hubOpenRef.current &&
               drawerRef.current === null &&
-              (typeof document === "undefined" || !document.hidden);
+              (typeof document === "undefined" || (!document.hidden && document.hasFocus()));
             if (!isViewingThisChannel) {
               const chName =
                 channelsRef.current.find((c) => c.id === activeChannelId)?.name || "频道消息";
@@ -1434,7 +1434,7 @@ export function useMistoSdkSync() {
             spaceTab === "channel" &&
             !hubOpenRef.current &&
             drawerRef.current === null &&
-            (typeof document === "undefined" || !document.hidden);
+            (typeof document === "undefined" || (!document.hidden && document.hasFocus()));
           if (!isViewingThisChannel) {
             bumpLocalChannelUnread(targetChannelId);
             const chName =
@@ -1524,7 +1524,7 @@ export function useMistoSdkSync() {
         const isViewingThisDm =
           drawerRef.current === "messages" &&
           activeDmPeerIdRef.current === peerId &&
-          (typeof document === "undefined" || !document.hidden);
+          (typeof document === "undefined" || (!document.hidden && document.hasFocus()));
         const cached = client.user.getCachedProfile(peerId);
         const displayName = msg.nick?.trim() || cached?.nickname?.trim() || peerId;
 
