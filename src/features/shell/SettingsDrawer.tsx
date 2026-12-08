@@ -46,6 +46,10 @@ import { useMistoT } from "@/shared/i18n/messages";
 import { MISTO_SOUNDS, playMistoSound, type MistoSoundId } from "@/shared/lib/sound";
 import { markSelfMessageId, markSelfMessageSent } from "@/shared/lib/selfSendGuard";
 import { formatSystemNotification } from "@/shared/lib/formatSystemNotification";
+import {
+  getDesktopNotificationPermission,
+  requestDesktopNotificationPermission,
+} from "@/shared/lib/desktopNotification";
 import { Button } from "@/shared/ui/Button";
 import { Dialog } from "@/shared/ui/Dialog";
 import {
@@ -143,6 +147,13 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
     allowPrivateChat: true,
     allowAddFriend: true,
   });
+  const [desktopNotifPerm, setDesktopNotifPerm] = useState<NotificationPermission | "unsupported">(
+    "default",
+  );
+
+  useEffect(() => {
+    setDesktopNotifPerm(getDesktopNotificationPermission());
+  }, [drawer]);
 
   const [notifItems, setNotifItems] = useAtom(systemNotificationsAtom);
   const [notifUnreadCount, setNotifUnreadCount] = useAtom(systemNotifUnreadAtom);
@@ -1906,6 +1917,42 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
                       {t.drawer.previewSound}
                     </Button>
                   </div>
+                  {desktopNotifPerm !== "unsupported" && (
+                    <div className="flex items-center justify-between gap-3 py-3">
+                      <div className="min-w-0">
+                        <div>后台系统桌面弹窗</div>
+                        <div className="mt-0.5 text-[11px] text-[var(--e-muted)]">
+                          {desktopNotifPerm === "granted"
+                            ? "已开启：切出页面时将弹出系统通知并支持点击直达"
+                            : desktopNotifPerm === "denied"
+                              ? "浏览器已拦截，请在地址栏权限设置中允许通知"
+                              : "切出页面时在系统桌面弹窗提示新消息"}
+                        </div>
+                      </div>
+                      {desktopNotifPerm === "granted" ? (
+                        <span className="shrink-0 rounded-full bg-[var(--e-success-soft)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--e-success)]">
+                          已开启
+                        </span>
+                      ) : (
+                        <Button
+                          variant="soft"
+                          size="sm"
+                          disabled={desktopNotifPerm === "denied"}
+                          onClick={async () => {
+                            const next = await requestDesktopNotificationPermission();
+                            setDesktopNotifPerm(next);
+                            if (next === "granted") {
+                              setToast("已开启后台系统桌面通知");
+                            } else if (next === "denied") {
+                              setToast("浏览器已拒绝通知权限，请在地址栏设置中开启");
+                            }
+                          }}
+                        >
+                          {desktopNotifPerm === "denied" ? "已拦截" : "开启授权"}
+                        </Button>
+                      )}
+                    </div>
+                  )}
                 </div>
               </div>
 

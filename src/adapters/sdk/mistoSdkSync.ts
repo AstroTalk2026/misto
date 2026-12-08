@@ -18,6 +18,7 @@ import {
   isSelfUserId,
 } from "@/shared/lib/selfSendGuard";
 import { formatSystemNotification } from "@/shared/lib/formatSystemNotification";
+import { showDesktopNotification } from "@/shared/lib/desktopNotification";
 import {
   DEFAULT_ROLES,
   type CosmosChannel,
@@ -579,10 +580,10 @@ export async function syncAllCommunityArticles(
 export function useMistoSdkSync() {
   const { client, user } = useMistoSdk();
   const notif = useAtomValue(notifPrefsAtom);
-  const spaceTab = useAtomValue(activeSpaceTabAtom);
-  const drawer = useAtomValue(drawerAtom);
-  const hubOpen = useAtomValue(hubOpenAtom);
-  const activeDmPeerId = useAtomValue(activeDmPeerIdAtom);
+  const [spaceTab, setSpaceTab] = useAtom(activeSpaceTabAtom);
+  const [drawer, setDrawer] = useAtom(drawerAtom);
+  const [hubOpen, setHubOpen] = useAtom(hubOpenAtom);
+  const [activeDmPeerId, setActiveDmPeerId] = useAtom(activeDmPeerIdAtom);
 
   const [activeCosmosKey, setActiveCosmosKey] = useAtom(activeCosmosKeyAtom);
   const [activeChannelId, setActiveChannelId] = useAtom(activeChannelIdAtom);
@@ -1123,6 +1124,37 @@ export function useMistoSdkSync() {
         const deduped = prev.filter((item) => item.id !== alert.id);
         return [{ ...alert, createdAt: Date.now() }, ...deduped].slice(0, 5);
       });
+      // 若浏览器标签页在后台（不在当前页面），同步弹系统桌面通知，点击可聚焦并直达目标会话
+      showDesktopNotification({
+        title: alert.subtitle ? `${alert.title} · ${alert.subtitle}` : alert.title,
+        body: alert.body,
+        tag: alert.id,
+        onClick: () => {
+          if (alert.kind === "dm" && alert.peerId) {
+            setActiveDmPeerId(alert.peerId);
+            setDmPeers((prev) =>
+              prev.map((p) => (p.id === alert.peerId ? { ...p, unread: 0 } : p)),
+            );
+            setDrawer("messages");
+            return;
+          }
+          if (alert.kind === "channel" && alert.channelId) {
+            if (alert.cosmosKey) {
+              setActiveCosmosKey(alert.cosmosKey);
+            }
+            setActiveChannelId(alert.channelId);
+            setChannels((prev) =>
+              prev.map((c) => (c.id === alert.channelId ? { ...c, unread: 0 } : c)),
+            );
+            setColdStart(false);
+            setHubOpen(false);
+            setDrawer(null);
+            setSpaceTab("channel");
+            return;
+          }
+          setDrawer("notifications");
+        },
+      });
     };
 
     // 登录后主动同步一次服务端站内通知，让铃铛红点与通知中心立即可见
@@ -1635,10 +1667,17 @@ export function useMistoSdkSync() {
     spaceTab,
     notif,
     setActiveCall,
+    setActiveChannelId,
+    setActiveCosmosKey,
+    setActiveDmPeerId,
     setChannelMessages,
     setChannels,
+    setColdStart,
     setDmPeers,
+    setDrawer,
+    setHubOpen,
     setIncomingAlerts,
+    setSpaceTab,
     setSystemNotifs,
     setSystemNotifUnread,
   ]);
