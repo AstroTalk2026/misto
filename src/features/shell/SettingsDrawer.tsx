@@ -879,21 +879,41 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
     }
     setFriendRequests((prev) => prev.filter((r) => r.id !== id));
     if (accept && req) {
-      setPeers((prev) => [
-        {
-          id: req.requesterId || `peer_${Date.now()}`,
-          name: req.name,
-          avatar: req.name.slice(0, 1),
-          color: "#10B981",
-          online: true,
-          unread: 0,
-          pinned: false,
-          preview: "我们已经成为好友，开始私聊吧",
-          time: "刚刚",
-          msgs: [],
-        },
-        ...prev,
-      ]);
+      const peerId = req.requesterId || `peer_${Date.now()}`;
+      setPeers((prev) => {
+        const existing = prev.find((p) => p.id === peerId);
+        if (existing) {
+          return prev.map((p) =>
+            p.id === peerId
+              ? {
+                  ...p,
+                  name: p.name || req.name,
+                  online: true,
+                  preview: p.preview || "我们已经成为好友，开始私聊吧",
+                }
+              : p,
+          );
+        }
+        return [
+          {
+            id: peerId,
+            name: req.name,
+            avatar: req.name.slice(0, 1),
+            color: "#10B981",
+            online: true,
+            unread: 0,
+            pinned: false,
+            preview: "我们已经成为好友，开始私聊吧",
+            time: "刚刚",
+            msgs: [],
+          },
+          ...prev,
+        ];
+      });
+      if (activePeerId === peerId) {
+        setActivePeerIsFriend(true);
+        setActivePeerDmBlocked(false);
+      }
       setToast(`已添加 ${req.name} 为好友`);
     }
   }
