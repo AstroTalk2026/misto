@@ -672,6 +672,12 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
             : p,
         ),
       );
+      window.requestAnimationFrame(() => {
+        const el = dmScrollRef.current;
+        if (el && el.scrollHeight - el.scrollTop - el.clientHeight < 420) {
+          el.scrollTop = el.scrollHeight;
+        }
+      });
       setToast(`图片发送失败：${reason}`);
     } finally {
       setDmUploadingImg(false);
@@ -1228,7 +1234,15 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
                                         <img
                                           src={imgMatch[2]}
                                           alt={imgMatch[1] || "图片消息"}
-                                          className="max-h-[240px] max-w-[220px] rounded-[10px] object-cover"
+                                          loading={imgMatch[2].startsWith("blob:") ? "eager" : "lazy"}
+                                          onLoad={() => {
+                                            const el = dmScrollRef.current;
+                                            if (!el || skipDmAutoScrollRef.current) return;
+                                            if (el.scrollHeight - el.scrollTop - el.clientHeight < 480) {
+                                              el.scrollTop = el.scrollHeight;
+                                            }
+                                          }}
+                                          className="block max-h-[240px] max-w-[220px] rounded-[10px] object-cover"
                                         />
                                       </a>
                                       {m.status === "sending" && (

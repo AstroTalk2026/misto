@@ -563,6 +563,12 @@ export function ChannelWorkspace({
           m.id === localId ? { ...m, status: "failed" as const, errorText: reason } : m,
         ),
       );
+      window.requestAnimationFrame(() => {
+        const el = msgListRef.current;
+        if (el && el.scrollHeight - el.scrollTop - el.clientHeight < 420) {
+          el.scrollTop = el.scrollHeight;
+        }
+      });
       notify(`图片发送失败：${reason}`);
     } finally {
       setUploadingImg(false);
@@ -1246,8 +1252,15 @@ export function ChannelWorkspace({
                             <img
                               src={imgMatch[2]}
                               alt={imgMatch[1] || "图片消息"}
-                              loading="lazy"
-                              className={`max-h-64 max-w-[300px] object-contain transition ${
+                              loading={imgMatch[2].startsWith("blob:") ? "eager" : "lazy"}
+                              onLoad={() => {
+                                const el = msgListRef.current;
+                                if (!el || skipAutoScrollRef.current) return;
+                                if (el.scrollHeight - el.scrollTop - el.clientHeight < 480) {
+                                  el.scrollTop = el.scrollHeight;
+                                }
+                              }}
+                              className={`block max-h-72 max-w-[300px] object-contain transition ${
                                 m.status === "sending" ? "opacity-70" : ""
                               }`}
                             />
