@@ -12,6 +12,7 @@ import {
 } from "@/shared/state/appAtoms";
 import { playMistoSound } from "@/shared/lib/sound";
 import { isRecentlySelfSent, isSelfUserId } from "@/shared/lib/selfSendGuard";
+import { formatSystemNotification } from "@/shared/lib/formatSystemNotification";
 import {
   DEFAULT_ROLES,
   type CosmosChannel,
@@ -1557,20 +1558,13 @@ export function useMistoSdkSync() {
       });
       if (sync === "upsert" && !item.read) {
         triggerPeerSound();
-        const actorName = item.actor?.nickname || item.actor?.userId || "系统通知";
-        const body =
-          item.templateArgs?.message ||
-          item.templateArgs?.content ||
-          item.templateArgs?.title ||
-          item.templateArgs?.communityName ||
-          item.operation ||
-          "收到一条新通知";
+        const formatted = formatSystemNotification(item);
         pushAlert({
           id: `ntf_${item.eventId}`,
           kind: "system",
-          title: actorName,
-          subtitle: "站内通知",
-          body,
+          title: formatted.title,
+          subtitle: `${formatted.kindLabel}通知`,
+          body: formatted.body,
           time: formatShortTime(item.occurredAt),
         });
       }

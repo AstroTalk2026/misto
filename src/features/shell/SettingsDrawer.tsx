@@ -45,6 +45,7 @@ import {
 import { useMistoT } from "@/shared/i18n/messages";
 import { MISTO_SOUNDS, playMistoSound, type MistoSoundId } from "@/shared/lib/sound";
 import { markSelfMessageSent } from "@/shared/lib/selfSendGuard";
+import { formatSystemNotification } from "@/shared/lib/formatSystemNotification";
 import { Button } from "@/shared/ui/Button";
 import { Dialog } from "@/shared/ui/Dialog";
 import {
@@ -1491,24 +1492,7 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
                 ) : (
                   <div className="space-y-2">
                     {notifItems.map((item) => {
-                      const kindLabel =
-                        item.kind === "cmty"
-                          ? "社群"
-                          : item.kind === "contact"
-                            ? "联系人"
-                            : "群组";
-                      const actorName = item.actor?.nickname || item.actor?.userId || "系统";
-                      const argValues = Object.values(item.templateArgs ?? {})
-                        .map((v) => String(v ?? "").trim())
-                        .filter(Boolean);
-                      const summaryText =
-                        item.templateArgs?.message ||
-                        item.templateArgs?.content ||
-                        item.templateArgs?.title ||
-                        item.templateArgs?.communityName ||
-                        (argValues.length > 0 ? argValues.join(" · ") : "") ||
-                        item.operation ||
-                        item.templateKey;
+                      const formatted = formatSystemNotification(item);
                       return (
                         <div
                           key={item.eventId}
@@ -1537,11 +1521,11 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
                               {!item.read && (
                                 <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--e-accent)]" />
                               )}
-                              <span className="rounded bg-[var(--e-subtle)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--e-ink2)]">
-                                {kindLabel}
+                              <span className="shrink-0 rounded bg-[var(--e-subtle)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--e-ink2)]">
+                                {formatted.kindLabel}
                               </span>
                               <span className="truncate text-[12.5px] font-semibold text-[var(--e-ink)]">
-                                {actorName}
+                                {formatted.title}
                               </span>
                             </div>
                             <div className="flex shrink-0 items-center gap-1.5">
@@ -1573,7 +1557,7 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
                             </div>
                           </div>
                           <p className="mt-1 line-clamp-2 text-[12px] leading-relaxed text-[var(--e-ink2)]">
-                            {summaryText}
+                            {formatted.body}
                           </p>
                         </div>
                       );
