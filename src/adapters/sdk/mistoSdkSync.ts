@@ -1383,10 +1383,9 @@ export function useMistoSdkSync() {
           );
         })
         .catch(() => {
-          /* 忽略周期刷新失败 */
+          /* 忽略重连补齐失败 */
         });
     };
-    const onlineRefreshTimer = window.setInterval(refreshActiveCosmosOnline, 60_000);
 
     let wasOnline = client.connection.getSnapshot().availability === "online";
     const offConnWatch = client.connection.watch((snapshot) => {
@@ -1752,7 +1751,6 @@ export function useMistoSdkSync() {
 
     return () => {
       disposed = true;
-      window.clearInterval(onlineRefreshTimer);
       client.contact.off("contact:presence", onContactPresence);
       client.cmty.off("channel:unread", onChannelUnread);
       offConnWatch();
