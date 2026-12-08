@@ -116,6 +116,9 @@ export function ChannelWorkspace({
   const [selfMuted, setSelfMuted] = useState(false);
   const [channelSpeakOverride, setChannelSpeakOverride] = useState<boolean | null>(null);
   const imageInputRef = useRef<HTMLInputElement | null>(null);
+  const pendingImageFilesRef = useRef<
+    Map<string, { file: File; previewUrl: string; channelId: string }>
+  >(new Map());
   const msgListRef = useRef<HTMLDivElement | null>(null);
   const skipAutoScrollRef = useRef(false);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -476,6 +479,95 @@ export function ChannelWorkspace({
   const canModChannels =
     hasPermission(effectiveRoleCode, "manage_channels", roles) ||
     hasPermission(persona, "manage_channels", roles);
+
+  const handleSendImage = async (file: File, retryLocalId?: string) => {
+    if (!canSpeak || !client || !activeChannel?.id) return;
+    const targetChannelId = activeChannel.id;
+    const localId =
+      retryLocalId || `img_local_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const existing = pendingImageFilesRef.current.get(localId);
+    const previewUrl = existing?.previewUrl || URL.createObjectURL(file);
+    pendingImageFilesRef.current.set(localId, { file, previewUrl, channelId: targetChannelId });
+    const localContent = `![${file.name}](${previewUrl})`;
+
+    setMessages((prev) => {
+      const exists = prev.some((m) => m.id === localId);
+      if (exists) {
+        return prev.map((m) =>
+          m.id === localId ? { ...m, status: "sending" as const, errorText: undefined } : m,
+        );
+      }
+      return [
+        ...prev,
+        {
+          id: localId,
+          sentAtMs: Date.now(),
+          authorId: currentUserId || undefined,
+          author: senderMeta.author,
+          avatar: senderMeta.avatar,
+          avatarUrl: senderMeta.avatarUrl,
+          color: senderMeta.color,
+          role: senderMeta.role,
+          time: "刚刚",
+          text: localContent,
+          isImage: true,
+          status: "sending" as const,
+        },
+      ];
+    });
+
+    setUploadingImg(true);
+    try {
+      const uploaded = await client.attachment.uploadFile(file, {
+        scene: "message",
+        fileName: file.name,
+        mimeType: file.type,
+      });
+      const imageUrl =
+        uploaded.url ||
+        uploaded.previewUrl ||
+        (await client.attachment.getPreviewUrl(uploaded.attachmentId));
+      const content = `![${file.name}](${imageUrl})`;
+      markSelfMessageSent(targetChannelId);
+      const res = await client.cmch.sendTextMessage(targetChannelId, content);
+      markSelfMessageSent(targetChannelId);
+      markSelfMessageId(res.serverMsgId);
+      markSelfMessageId(res.clientMsgId);
+      const serverId = res.serverMsgId || res.clientMsgId || localId;
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === localId
+            ? {
+                ...m,
+                id: serverId,
+                serverMsgId: res.serverMsgId,
+                text: content,
+                status: undefined,
+                errorText: undefined,
+              }
+            : m,
+        ),
+      );
+      pendingImageFilesRef.current.delete(localId);
+      window.setTimeout(() => {
+        try {
+          URL.revokeObjectURL(previewUrl);
+        } catch {
+          /* 忽略释放失败 */
+        }
+      }, 5000);
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : "图片上传或发送失败";
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === localId ? { ...m, status: "failed" as const, errorText: reason } : m,
+        ),
+      );
+      notify(`图片发送失败：${reason}`);
+    } finally {
+      setUploadingImg(false);
+    }
+  };
 
   const handleSend = async (retryMsgId?: string, retryText?: string, retryQuote?: string | null) => {
     if (!canSpeak) {
@@ -1110,16 +1202,26 @@ export function ChannelWorkspace({
                     </span>
                     <span className="text-[11px] text-[var(--e-muted)]">{m.time}</span>
                     {m.status === "sending" && (
-                      <span className="text-[10.5px] text-[var(--e-muted)]">发送中…</span>
+                      <span className="text-[10.5px] text-[var(--e-muted)]">
+                        {m.isImage ? "上传中…" : "发送中…"}
+                      </span>
                     )}
                     {m.status === "failed" && (
                       <button
                         type="button"
                         title={m.errorText ? `发送失败：${m.errorText}（点击重发）` : "发送失败，点击重发"}
-                        onClick={() => void handleSend(m.id, m.text, m.quote)}
-                        className="inline-flex h-5 w-5 cursor-pointer items-center justify-center rounded-full bg-[var(--e-danger-soft)] text-[var(--e-danger)] transition hover:bg-[var(--e-danger)] hover:text-white"
+                        onClick={() => {
+                          const pendingImg = pendingImageFilesRef.current.get(m.id);
+                          if (pendingImg) {
+                            void handleSendImage(pendingImg.file, m.id);
+                            return;
+                          }
+                          void handleSend(m.id, m.text, m.quote);
+                        }}
+                        className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-[var(--e-danger-soft)] px-2 py-0.5 text-[10.5px] font-medium text-[var(--e-danger)] transition hover:bg-[var(--e-danger)] hover:text-white"
                       >
                         <AlertCircle size={12} />
+                        <span>重发</span>
                       </button>
                     )}
                   </div>
@@ -1129,22 +1231,54 @@ export function ChannelWorkspace({
                     </div>
                   )}
                   {(() => {
-                    const imgMatch = m.text.trim().match(/^!\[([^\]]*)\]\((https?:\/\/[^)\s]+|\/[^)\s]+)\)$/);
+                    const imgMatch = m.text
+                      .trim()
+                      .match(/^!\[([^\]]*)\]\((blob:[^)\s]+|https?:\/\/[^)\s]+|\/[^)\s]+)\)$/);
                     if (imgMatch) {
                       return (
-                        <a
-                          href={imgMatch[2]}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-block overflow-hidden rounded-xl border border-[var(--e-border)] bg-[var(--e-surface-soft)]"
-                        >
-                          <img
-                            src={imgMatch[2]}
-                            alt={imgMatch[1] || "图片消息"}
-                            loading="lazy"
-                            className="max-h-64 max-w-[300px] object-contain"
-                          />
-                        </a>
+                        <div className="relative inline-block overflow-hidden rounded-xl border border-[var(--e-border)] bg-[var(--e-surface-soft)]">
+                          <a
+                            href={imgMatch[2]}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="block"
+                          >
+                            <img
+                              src={imgMatch[2]}
+                              alt={imgMatch[1] || "图片消息"}
+                              loading="lazy"
+                              className={`max-h-64 max-w-[300px] object-contain transition ${
+                                m.status === "sending" ? "opacity-70" : ""
+                              }`}
+                            />
+                          </a>
+                          {m.status === "sending" && (
+                            <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/25">
+                              <span className="rounded-full bg-black/65 px-2.5 py-1 text-[11px] font-medium text-white">
+                                上传中…
+                              </span>
+                            </div>
+                          )}
+                          {m.status === "failed" && (
+                            <div className="flex items-center justify-between gap-2 border-t border-[var(--e-danger)]/20 bg-[var(--e-danger-soft)] px-2.5 py-1.5 text-[11px] text-[var(--e-danger)]">
+                              <span className="truncate">{m.errorText || "上传失败"}</span>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const pendingImg = pendingImageFilesRef.current.get(m.id);
+                                  if (pendingImg) {
+                                    void handleSendImage(pendingImg.file, m.id);
+                                  } else {
+                                    void handleSend(m.id, m.text, m.quote);
+                                  }
+                                }}
+                                className="shrink-0 cursor-pointer rounded bg-[var(--e-danger)] px-2 py-0.5 font-medium text-white hover:brightness-110"
+                              >
+                                重发
+                              </button>
+                            </div>
+                          )}
+                        </div>
                       );
                     }
                     return (
@@ -1361,50 +1495,11 @@ export function ChannelWorkspace({
                 type="file"
                 accept="image/*"
                 className="hidden"
-                onChange={async (e) => {
+                onChange={(e) => {
                   const file = e.target.files?.[0];
                   e.target.value = "";
-                  if (!canSpeak || !file || !client || !activeChannel?.id) return;
-                  setUploadingImg(true);
-                  try {
-                    const uploaded = await client.attachment.uploadFile(file, {
-                      scene: "message",
-                      fileName: file.name,
-                      mimeType: file.type,
-                    });
-                    const imageUrl =
-                      uploaded.url ||
-                      uploaded.previewUrl ||
-                      (await client.attachment.getPreviewUrl(uploaded.attachmentId));
-                    const content = `![${file.name}](${imageUrl})`;
-                    markSelfMessageSent(activeChannel.id);
-                    const res = await client.cmch.sendTextMessage(activeChannel.id, content);
-                    markSelfMessageSent(activeChannel.id);
-                    markSelfMessageId(res.serverMsgId);
-                    markSelfMessageId(res.clientMsgId);
-                    setMessages((prev) => [
-                      ...prev,
-                      {
-                        id: res.serverMsgId || res.clientMsgId || `img_${Date.now()}`,
-                        serverMsgId: res.serverMsgId,
-                        sentAtMs: Date.now(),
-                        authorId: currentUserId || undefined,
-                        author: senderMeta.author,
-                        avatar: senderMeta.avatar,
-                        avatarUrl: senderMeta.avatarUrl,
-                        color: senderMeta.color,
-                        role: senderMeta.role,
-                        time: "刚刚",
-                        text: content,
-                        isImage: true,
-                      },
-                    ]);
-                    notify("图片已发送");
-                  } catch (err) {
-                    notify(err instanceof Error ? `图片发送失败：${err.message}` : "图片发送失败");
-                  } finally {
-                    setUploadingImg(false);
-                  }
+                  if (!file) return;
+                  void handleSendImage(file);
                 }}
               />
               <button

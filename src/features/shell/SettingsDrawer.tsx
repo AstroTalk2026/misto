@@ -135,6 +135,9 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
   const [dmDraft, setDmDraft] = useState("");
   const [dmUploadingImg, setDmUploadingImg] = useState(false);
   const dmImageInputRef = useRef<HTMLInputElement | null>(null);
+  const pendingDmImageFilesRef = useRef<
+    Map<string, { file: File; previewUrl: string; peerId: string; conversationId?: string }>
+  >(new Map());
   const [dmHasMore, setDmHasMore] = useState<Record<string, boolean>>({});
   const [dmLoadingOlder, setDmLoadingOlder] = useState(false);
   const skipDmAutoScrollRef = useRef(false);
@@ -543,6 +546,135 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
         ),
       );
       setToast(isNonFriendBlocked ? "对方不允许非好友私信，可点击上方「发送好友申请」" : `私聊发送失败：${reason}`);
+    }
+  }
+
+  async function sendDmImage(file: File, retryLocalId?: string) {
+    if (!activePeer) return;
+    if (!client) {
+      setToast("请先登录后再发送图片");
+      return;
+    }
+    const targetPeerId = activePeer.id;
+    let convId = activePeer.conversationId;
+    const localId =
+      retryLocalId || `dm_img_local_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const existing = pendingDmImageFilesRef.current.get(localId);
+    const previewUrl = existing?.previewUrl || URL.createObjectURL(file);
+    pendingDmImageFilesRef.current.set(localId, {
+      file,
+      previewUrl,
+      peerId: targetPeerId,
+      conversationId: convId,
+    });
+    const localContent = `![${file.name}](${previewUrl})`;
+
+    setPeers((prev) =>
+      prev.map((p) => {
+        if (p.id !== targetPeerId) return p;
+        const exists = p.msgs.some((m) => m.id === localId);
+        const nextMsgs = exists
+          ? p.msgs.map((m) =>
+              m.id === localId ? { ...m, status: "sending" as const, errorText: undefined } : m,
+            )
+          : [
+              ...p.msgs,
+              {
+                id: localId,
+                sentAtMs: Date.now(),
+                from: "me" as const,
+                text: localContent,
+                time: "刚刚",
+                status: "sending" as const,
+              },
+            ];
+        return { ...p, preview: "[图片]", time: "刚刚", msgs: nextMsgs };
+      }),
+    );
+
+    setDmUploadingImg(true);
+    try {
+      const up = await client.attachment.uploadFile(file, {
+        scene: "dm_image",
+        fileName: file.name,
+        mimeType: file.type,
+      });
+      const url =
+        up.url ||
+        up.previewUrl ||
+        (await client.attachment.getPreviewUrl(up.attachmentId));
+      const content = `![${file.name}](${url})`;
+      markSelfMessageSent(convId || targetPeerId);
+      const res = await client.message.sendTextMessage({
+        to: targetPeerId,
+        content,
+        conversationId: convId,
+        conversationType: 0 as never,
+      });
+      const serverMsgId = res.serverMsgId;
+      convId = res.convId || convId;
+      markSelfMessageSent(convId || targetPeerId);
+      markSelfMessageId(serverMsgId);
+      setPeers((prev) =>
+        prev.map((p) =>
+          p.id === targetPeerId
+            ? {
+                ...p,
+                conversationId: convId,
+                msgs: p.msgs.map((m) =>
+                  m.id === localId
+                    ? {
+                        ...m,
+                        id: serverMsgId || localId,
+                        serverMsgId,
+                        text: content,
+                        status: undefined,
+                        errorText: undefined,
+                      }
+                    : m,
+                ),
+              }
+            : p,
+        ),
+      );
+      pendingDmImageFilesRef.current.delete(localId);
+      window.setTimeout(() => {
+        try {
+          URL.revokeObjectURL(previewUrl);
+        } catch {
+          /* 忽略释放失败 */
+        }
+      }, 5000);
+    } catch (err) {
+      const rawReason = extractErrorText(err, "图片上传或发送失败");
+      const errCode =
+        typeof err === "object" && err !== null && "code" in err
+          ? String((err as { code?: unknown }).code ?? "")
+          : "";
+      const isNonFriendBlocked =
+        errCode === "11033100" ||
+        rawReason.includes("11033100") ||
+        rawReason.includes("非好友私信") ||
+        (activePeerIsFriend === false && /timeout|超时/i.test(rawReason));
+      const reason = isNonFriendBlocked ? "对方不允许非好友私信，请先添加好友" : rawReason;
+      if (isNonFriendBlocked) {
+        setActivePeerIsFriend(false);
+      }
+      setPeers((prev) =>
+        prev.map((p) =>
+          p.id === targetPeerId
+            ? {
+                ...p,
+                msgs: p.msgs.map((m) =>
+                  m.id === localId ? { ...m, status: "failed" as const, errorText: reason } : m,
+                ),
+              }
+            : p,
+        ),
+      );
+      setToast(`图片发送失败：${reason}`);
+    } finally {
+      setDmUploadingImg(false);
     }
   }
 
@@ -1055,10 +1187,18 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
                               <button
                                 type="button"
                                 title={m.errorText ? `发送失败：${m.errorText}（点击重发）` : "发送失败，点击重发"}
-                                onClick={() => void sendDm(m.id, m.text)}
-                                className="inline-flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-full bg-[var(--e-danger-soft)] text-[var(--e-danger)] transition hover:bg-[var(--e-danger)] hover:text-white"
+                                onClick={() => {
+                                  const pendingImg = pendingDmImageFilesRef.current.get(m.id);
+                                  if (pendingImg) {
+                                    void sendDmImage(pendingImg.file, m.id);
+                                    return;
+                                  }
+                                  void sendDm(m.id, m.text);
+                                }}
+                                className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full bg-[var(--e-danger-soft)] px-2 py-0.5 text-[10.5px] font-medium text-[var(--e-danger)] transition hover:bg-[var(--e-danger)] hover:text-white"
                               >
-                                <AlertCircle className="h-3.5 w-3.5" />
+                                <AlertCircle className="h-3 w-3" />
+                                <span>重发</span>
                               </button>
                             )}
                             <div
@@ -1075,21 +1215,30 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
                                   !m.recalled &&
                                   m.text
                                     .trim()
-                                    .match(/^!\[([^\]]*)\]\((https?:\/\/[^)\s]+|\/[^)\s]+)\)$/);
+                                    .match(/^!\[([^\]]*)\]\((blob:[^)\s]+|https?:\/\/[^)\s]+|\/[^)\s]+)\)$/);
                                 if (imgMatch) {
                                   return (
-                                    <a
-                                      href={imgMatch[2]}
-                                      target="_blank"
-                                      rel="noopener noreferrer"
-                                      className="block overflow-hidden rounded-[10px]"
-                                    >
-                                      <img
-                                        src={imgMatch[2]}
-                                        alt={imgMatch[1] || "图片消息"}
-                                        className="max-h-[240px] max-w-[220px] rounded-[10px] object-cover"
-                                      />
-                                    </a>
+                                    <div className="relative overflow-hidden rounded-[10px]">
+                                      <a
+                                        href={imgMatch[2]}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="block"
+                                      >
+                                        <img
+                                          src={imgMatch[2]}
+                                          alt={imgMatch[1] || "图片消息"}
+                                          className="max-h-[240px] max-w-[220px] rounded-[10px] object-cover"
+                                        />
+                                      </a>
+                                      {m.status === "sending" && (
+                                        <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/30">
+                                          <span className="rounded-full bg-black/65 px-2 py-0.5 text-[10.5px] font-medium text-white">
+                                            上传中…
+                                          </span>
+                                        </div>
+                                      )}
+                                    </div>
                                   );
                                 }
                                 return <div className="whitespace-pre-wrap break-words">{m.text}</div>;
@@ -1187,65 +1336,11 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
                     type="file"
                     accept="image/*"
                     className="hidden"
-                    onChange={async (e) => {
+                    onChange={(e) => {
                       const file = e.target.files?.[0];
                       e.target.value = "";
-                      if (!file || !activePeer) return;
-                      if (!client) {
-                        setToast("请先登录后再发送图片");
-                        return;
-                      }
-                      setDmUploadingImg(true);
-                      try {
-                        const up = await client.attachment.uploadFile(file, {
-                          scene: "dm_image",
-                          fileName: file.name,
-                          mimeType: file.type,
-                        });
-                        const url =
-                          up.url ||
-                          up.previewUrl ||
-                          (await client.attachment.getPreviewUrl(up.attachmentId));
-                        const content = `![${file.name}](${url})`;
-                        markSelfMessageSent(activePeer.conversationId || activePeer.id);
-                        const res = await client.message.sendTextMessage({
-                          to: activePeer.id,
-                          content,
-                          conversationId: activePeer.conversationId,
-                          conversationType: 0 as never,
-                        });
-                        const msgId = res.serverMsgId || `dm_img_${Date.now()}`;
-                        const nextConvId = res.convId || activePeer.conversationId;
-                        markSelfMessageSent(nextConvId || activePeer.id);
-                        markSelfMessageId(res.serverMsgId);
-                        setPeers((prev) =>
-                          prev.map((p) =>
-                            p.id === activePeer.id
-                              ? {
-                                  ...p,
-                                  conversationId: nextConvId,
-                                  preview: "[图片]",
-                                  time: "刚刚",
-                                  msgs: [
-                                    ...p.msgs,
-                                    {
-                                      id: msgId,
-                                      serverMsgId: res.serverMsgId,
-                                      sentAtMs: Date.now(),
-                                      from: "me",
-                                      text: content,
-                                      time: "刚刚",
-                                    },
-                                  ],
-                                }
-                              : p,
-                          ),
-                        );
-                      } catch (err) {
-                        setToast(err instanceof Error ? `图片发送失败：${err.message}` : "图片发送失败");
-                      } finally {
-                        setDmUploadingImg(false);
-                      }
+                      if (!file) return;
+                      void sendDmImage(file);
                     }}
                   />
                   <button
