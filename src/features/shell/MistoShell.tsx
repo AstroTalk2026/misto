@@ -38,11 +38,13 @@ import {
   coldStartModeAtom,
   cosmosListAtom,
   dmPeersAtom,
+  friendRequestsAtom,
   joinRequestsAtom,
   personaAtom,
   profileInfoAtom,
   rolesAtom,
   sdkSyncingAtom,
+  systemNotifUnreadAtom,
   toastAtom,
 } from "@/features/cosmos/model/mistoStore";
 import { CosmosSwitcher } from "@/features/cosmos/components/CosmosSwitcher";
@@ -64,6 +66,7 @@ import {
   type ReportTarget,
 } from "@/features/safety/ReportDialog";
 import { SettingsDrawer } from "./SettingsDrawer";
+import { IncomingMessageBanner } from "./IncomingMessageBanner";
 import { MistoShellSkeleton } from "./MistoShellSkeleton";
 
 export function MistoShell() {
@@ -92,7 +95,9 @@ function MistoShellInner() {
   const [activeCosmosKey, setActiveCosmosKey] = useAtom(activeCosmosKeyAtom);
   const [activeChannelId, setActiveChannelId] = useAtom(activeChannelIdAtom);
   const peers = useAtomValue(dmPeersAtom);
+  const friendRequests = useAtomValue(friendRequestsAtom);
   const joinRequests = useAtomValue(joinRequestsAtom);
+  const systemNotifUnread = useAtomValue(systemNotifUnreadAtom);
   const profile = useAtomValue(profileInfoAtom);
   const setBlockedUsers = useSetAtom(blockedUsersAtom);
   const [toast, setToast] = useAtom(toastAtom);
@@ -157,6 +162,12 @@ function MistoShellInner() {
   const canApproveJoin = hasPermission(persona, "approve_join", roles);
   const totalUnreadDm = peers.reduce((sum, p) => sum + p.unread, 0);
   const totalChannelUnread = channels.reduce((sum, ch) => sum + (ch.unread ?? 0), 0);
+  const totalBellCount =
+    systemNotifUnread +
+    friendRequests.length +
+    (canApproveJoin ? joinRequests.length : 0) +
+    totalUnreadDm +
+    totalChannelUnread;
 
   const tabs: readonly { key: SpaceTab; label: string }[] = [
     { key: "brief", label: t.nav.brief },
@@ -367,8 +378,10 @@ function MistoShellInner() {
             className="relative inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-[var(--e-ink2)] hover:bg-[var(--e-hover)] sm:h-9 sm:w-9"
           >
             <Bell size={17} strokeWidth={1.9} />
-            {canApproveJoin && joinRequests.length > 0 && (
-              <span className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-[var(--e-danger)] sm:top-2 sm:right-2" />
+            {totalBellCount > 0 && (
+              <span className="absolute top-0.5 right-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-[var(--e-danger)] px-1 text-[9.5px] font-semibold tabular-nums text-white">
+                {totalBellCount > 99 ? "99+" : totalBellCount}
+              </span>
             )}
           </button>
 
@@ -411,6 +424,9 @@ function MistoShellInner() {
 
       {/* 1v1 实时音视频通话（TRTC） */}
       <ActiveCallOverlay />
+
+      {/* 新消息实时顶部浮窗 */}
+      <IncomingMessageBanner />
 
       {/* 主工作区（不设独立 z-index 层叠上下文，确保移动端侧滑抽屉可完整覆盖顶栏与底栏） */}
       <main className="relative flex min-h-0 flex-1 flex-col overflow-y-auto">

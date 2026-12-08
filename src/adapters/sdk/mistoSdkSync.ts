@@ -4,8 +4,14 @@ import { useEffect, useRef } from "react";
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import type { IMClient } from "@astro/sdk/browser";
 import { useMistoSdk } from "./MistoSdkProvider";
-import { activeSpaceTabAtom, notifPrefsAtom } from "@/shared/state/appAtoms";
+import {
+  activeSpaceTabAtom,
+  drawerAtom,
+  hubOpenAtom,
+  notifPrefsAtom,
+} from "@/shared/state/appAtoms";
 import { playMistoSound } from "@/shared/lib/sound";
+import { isRecentlySelfSent, isSelfUserId } from "@/shared/lib/selfSendGuard";
 import {
   DEFAULT_ROLES,
   type CosmosChannel,
@@ -15,6 +21,7 @@ import {
   activeCallAtom,
   activeChannelIdAtom,
   activeCosmosKeyAtom,
+  activeDmPeerIdAtom,
   blockedUsersAtom,
   channelGroupsAtom,
   channelHasMoreHistoryAtom,
@@ -26,17 +33,22 @@ import {
   dmPeersAtom,
   forumPostsAtom,
   friendRequestsAtom,
+  incomingAlertsAtom,
   joinRequestsAtom,
   personaAtom,
   profileInfoAtom,
   rolesAtom,
   sdkSyncingAtom,
+  systemNotifUnreadAtom,
+  systemNotificationsAtom,
   toastAtom,
   type ChannelMessage,
   type CosmosItem,
   type DmPeer,
   type ForumPost,
+  type IncomingMessageAlert,
   type PersonaRole,
+  type SystemNotifItem,
 } from "@/features/cosmos/model/mistoStore";
 
 const CHANNEL_UNREAD_STORAGE_PREFIX = "misto.channel_unread.v1.";
@@ -562,15 +574,18 @@ export function useMistoSdkSync() {
   const { client, user } = useMistoSdk();
   const notif = useAtomValue(notifPrefsAtom);
   const spaceTab = useAtomValue(activeSpaceTabAtom);
+  const drawer = useAtomValue(drawerAtom);
+  const hubOpen = useAtomValue(hubOpenAtom);
+  const activeDmPeerId = useAtomValue(activeDmPeerIdAtom);
 
   const [activeCosmosKey, setActiveCosmosKey] = useAtom(activeCosmosKeyAtom);
   const [activeChannelId, setActiveChannelId] = useAtom(activeChannelIdAtom);
   const [cosmosList, setCosmosList] = useAtom(cosmosListAtom);
+  const [channels, setChannels] = useAtom(channelsAtom);
   const setColdStart = useSetAtom(coldStartModeAtom);
   const setPersona = useSetAtom(personaAtom);
   const setRoles = useSetAtom(rolesAtom);
   const setGroups = useSetAtom(channelGroupsAtom);
-  const setChannels = useSetAtom(channelsAtom);
   const setChannelMessages = useSetAtom(channelMessagesAtom);
   const setChannelHasMore = useSetAtom(channelHasMoreHistoryAtom);
   const setForumPosts = useSetAtom(forumPostsAtom);
@@ -581,8 +596,23 @@ export function useMistoSdkSync() {
   const setBlockedUsers = useSetAtom(blockedUsersAtom);
   const setProfile = useSetAtom(profileInfoAtom);
   const setActiveCall = useSetAtom(activeCallAtom);
+  const setIncomingAlerts = useSetAtom(incomingAlertsAtom);
+  const setSystemNotifs = useSetAtom(systemNotificationsAtom);
+  const setSystemNotifUnread = useSetAtom(systemNotifUnreadAtom);
   const setSyncing = useSetAtom(sdkSyncingAtom);
   const setToast = useSetAtom(toastAtom);
+
+  const drawerRef = useRef(drawer);
+  drawerRef.current = drawer;
+  const hubOpenRef = useRef(hubOpen);
+  hubOpenRef.current = hubOpen;
+  const activeDmPeerIdRef = useRef(activeDmPeerId);
+  activeDmPeerIdRef.current = activeDmPeerId;
+  const activeCosmosKeyRef = useRef(activeCosmosKey);
+  activeCosmosKeyRef.current = activeCosmosKey;
+  const channelsRef = useRef(channels);
+  channelsRef.current = channels;
+  const lastSoundAtRef = useRef(0);
 
   // 1. 登录就绪后同步宇宙列表、私聊会话、联系人、好友申请、黑名单与用户资料；退出时清空所有状态
   useEffect(() => {
@@ -601,6 +631,9 @@ export function useMistoSdkSync() {
       setBlockedUsers([]);
       setProfile({ name: "", bio: "" });
       setActiveCall(null);
+      setIncomingAlerts([]);
+      setSystemNotifs([]);
+      setSystemNotifUnread(0);
       return;
     }
     let cancelled = false;
@@ -1055,12 +1088,47 @@ export function useMistoSdkSync() {
     };
   }, [client, user, activeChannelId, setChannelMessages, setChannelHasMore, setChannels]);
 
-  // 4. 实时推送监听：社群频道增量推送（channel:unread + pull）、1v1 私聊消息、1v1 RTC 来电
+    // 4. 实时推送监听：社群频道增量推送（channel:unread + pull）、1v1 私聊消息、站内通知、1v1 RTC 来电
   useEffect(() => {
     if (!client || !user) return;
     let disposed = false;
     let pulling = false;
     let pendingPull = false;
+
+    const triggerPeerSound = () => {
+      if (!notif.soundEnabled || notif.dnd) return;
+      const now = Date.now();
+      if (now - lastSoundAtRef.current < 600) return;
+      lastSoundAtRef.current = now;
+      playMistoSound(notif.soundId, true);
+    };
+
+    const pushAlert = (alert: Omit<IncomingMessageAlert, "createdAt">) => {
+      if (notif.dnd) return;
+      setIncomingAlerts((prev) => {
+        const deduped = prev.filter((item) => item.id !== alert.id);
+        return [{ ...alert, createdAt: Date.now() }, ...deduped].slice(0, 5);
+      });
+    };
+
+    // 登录后主动同步一次服务端站内通知，让铃铛红点与通知中心立即可见
+    void client.notification
+      .pull({ page: 1, size: 30 })
+      .then((res) => {
+        if (disposed) return;
+        setSystemNotifs((res.notifications ?? []) as SystemNotifItem[]);
+        setSystemNotifUnread(res.unreadCount ?? 0);
+      })
+      .catch(async () => {
+        try {
+          const cached = await client.notification.list();
+          if (disposed) return;
+          setSystemNotifs(cached as SystemNotifItem[]);
+          setSystemNotifUnread(cached.filter((n) => !n.read).length);
+        } catch {
+          /* 忽略本地兜底失败 */
+        }
+      });
 
     const pullActiveChannel = async (reenter = false) => {
       if (!activeChannelId || disposed) return;
@@ -1084,7 +1152,7 @@ export function useMistoSdkSync() {
           latestChannelSeqRef.current = maxSeq;
         }
         if (pulled.length > 0) {
-          let hasNewPeerMsg = false;
+          let latestPeerMsg: ChannelMessage | null = null;
           setChannelMessages((prev) => {
             const byId = new Set<string>();
             const bySeq = new Set<number>();
@@ -1098,8 +1166,8 @@ export function useMistoSdkSync() {
               const dupById = byId.has(m.id) || (m.serverMsgId ? byId.has(m.serverMsgId) : false);
               const dupBySeq = Boolean(m.seq && m.seq > 0 && bySeq.has(m.seq));
               if (dupById || dupBySeq) continue;
-              if (m.authorId && m.authorId !== user.userId) {
-                hasNewPeerMsg = true;
+              if (m.authorId && !isSelfUserId(m.authorId, user.userId) && !m.recalled) {
+                latestPeerMsg = m;
               }
               fresh.push(m);
             }
@@ -1108,8 +1176,28 @@ export function useMistoSdkSync() {
               (a, b) => (a.seq || a.sentAtMs || 0) - (b.seq || b.sentAtMs || 0),
             );
           });
-          if (hasNewPeerMsg) {
-            playMistoSound(notif.soundId, notif.soundEnabled && !notif.dnd);
+          if (latestPeerMsg && !isRecentlySelfSent(activeChannelId)) {
+            const peerMsg = latestPeerMsg as ChannelMessage;
+            triggerPeerSound();
+            const isViewingThisChannel =
+              spaceTab === "channel" &&
+              !hubOpenRef.current &&
+              drawerRef.current === null &&
+              (typeof document === "undefined" || !document.hidden);
+            if (!isViewingThisChannel) {
+              const chName =
+                channelsRef.current.find((c) => c.id === activeChannelId)?.name || "频道消息";
+              pushAlert({
+                id: `ch_${peerMsg.id}`,
+                kind: "channel",
+                title: peerMsg.author || "新消息",
+                subtitle: `#${chName}`,
+                body: peerMsg.text || "[新消息]",
+                time: peerMsg.time || "刚刚",
+                cosmosKey: activeCosmosKeyRef.current || undefined,
+                channelId: activeChannelId,
+              });
+            }
           }
         }
       } catch {
@@ -1152,15 +1240,28 @@ export function useMistoSdkSync() {
         );
         return;
       }
+      // 本端刚向该频道发出的消息回推 unread 事件时直接忽略，不响提示音不弹窗
+      if (isRecentlySelfSent(chId)) return;
+
       if (chId === activeChannelId) {
         void pullActiveChannel(false);
-        if (spaceTab !== "channel") {
+        if (spaceTab !== "channel" || hubOpenRef.current) {
           bumpLocalChannelUnread(chId, event.unreadCount);
-          playMistoSound(notif.soundId, notif.soundEnabled && !notif.dnd);
         }
       } else {
         bumpLocalChannelUnread(chId, event.unreadCount);
-        playMistoSound(notif.soundId, notif.soundEnabled && !notif.dnd);
+        triggerPeerSound();
+        const chName = channelsRef.current.find((c) => c.id === chId)?.name || "频道";
+        pushAlert({
+          id: `ch_unread_${chId}_${Date.now()}`,
+          kind: "channel",
+          title: `#${chName}`,
+          subtitle: event.hasMention ? "有人 @ 了你" : "有新的频道消息",
+          body: event.hasMention ? "点击立即查看 @提及消息" : "点击进入频道查看最新消息",
+          time: "刚刚",
+          cosmosKey: activeCosmosKeyRef.current || undefined,
+          channelId: chId,
+        });
       }
     };
     client.cmty.on("channel:unread", onChannelUnread);
@@ -1183,6 +1284,8 @@ export function useMistoSdkSync() {
         conversationSeq?: number;
         messageType?: number;
         from?: string;
+        fromId?: string;
+        senderId?: string;
         to?: string;
         nick?: string;
         sendTime?: number;
@@ -1190,25 +1293,30 @@ export function useMistoSdkSync() {
         deleted?: boolean;
         payload?: Record<string, unknown>;
       };
+      const senderId = msg?.from || msg?.fromId || msg?.senderId || "";
       // 过滤已读回执/状态类消息（STATUS=30）与已删除消息
-      if (!msg || !msg.from || msg.deleted || msg.messageType === 30) return;
+      if (!msg || !senderId || msg.deleted || msg.messageType === 30) return;
       const targetChannelId = msg.to || msg.conversationId || "";
       if (!targetChannelId) return;
 
-      const isMe = msg.from === user.userId;
+      const isMe = isSelfUserId(senderId, user.userId);
+      const id =
+        msg.serverMsgId ||
+        msg.clientMsgId ||
+        (msg.conversationSeq ? `cm_${msg.conversationSeq}` : `cm_live_${Date.now()}`);
+      const text = msg.recalled ? "消息已撤回" : extractPayloadText(msg.payload);
+      const time = formatShortTime(msg.sendTime);
+      const cached = client.user.getCachedProfile(senderId);
+      const author =
+        msg.nick?.trim() ||
+        cached?.nickname?.trim() ||
+        (isMe ? user.nickname : senderId);
+
       if (targetChannelId === activeChannelId) {
         const seq = Number(msg.conversationSeq || 0);
         if (seq > latestChannelSeqRef.current) {
           latestChannelSeqRef.current = seq;
         }
-        const id = msg.serverMsgId || msg.clientMsgId || (seq ? `cm_${seq}` : `cm_live_${Date.now()}`);
-        const text = msg.recalled ? "消息已撤回" : extractPayloadText(msg.payload);
-        const time = formatShortTime(msg.sendTime);
-        const cached = client.user.getCachedProfile(msg.from);
-        const author =
-          msg.nick?.trim() ||
-          cached?.nickname?.trim() ||
-          (isMe ? user.nickname : msg.from);
         const avatarUrl = cached?.avatar || undefined;
 
         setChannelMessages((prev) => {
@@ -1231,11 +1339,11 @@ export function useMistoSdkSync() {
             serverMsgId: msg.serverMsgId,
             seq: seq || undefined,
             sentAtMs: msg.sendTime || Date.now(),
-            authorId: msg.from,
+            authorId: senderId,
             author,
             avatar: Array.from(author.trim())[0] || "M",
             avatarUrl,
-            color: pickAvatarColor(msg.from || author),
+            color: pickAvatarColor(senderId || author),
             role: "",
             time,
             text,
@@ -1248,7 +1356,6 @@ export function useMistoSdkSync() {
 
         // 若发件人资料未命中缓存，异步补齐真实昵称与头像
         if (!cached?.nickname && !isMe) {
-          const senderId = msg.from;
           void resolveUserProfiles(client, [senderId]).then((map) => {
             const p = map.get(senderId);
             if (!p || disposed) return;
@@ -1268,14 +1375,43 @@ export function useMistoSdkSync() {
         }
 
         if (!isMe && !msg.recalled) {
-          if (spaceTab !== "channel") {
+          const isViewingThisChannel =
+            spaceTab === "channel" &&
+            !hubOpenRef.current &&
+            drawerRef.current === null &&
+            (typeof document === "undefined" || !document.hidden);
+          if (!isViewingThisChannel) {
             bumpLocalChannelUnread(targetChannelId);
+            const chName =
+              channelsRef.current.find((c) => c.id === targetChannelId)?.name || "频道消息";
+            pushAlert({
+              id: `ch_${id}`,
+              kind: "channel",
+              title: author,
+              subtitle: `#${chName}`,
+              body: text,
+              time,
+              cosmosKey: activeCosmosKeyRef.current || undefined,
+              channelId: targetChannelId,
+            });
           }
-          playMistoSound(notif.soundId, notif.soundEnabled && !notif.dnd);
+          triggerPeerSound();
         }
       } else if (!isMe && !msg.recalled) {
         bumpLocalChannelUnread(targetChannelId);
-        playMistoSound(notif.soundId, notif.soundEnabled && !notif.dnd);
+        triggerPeerSound();
+        const chName =
+          channelsRef.current.find((c) => c.id === targetChannelId)?.name || "频道消息";
+        pushAlert({
+          id: `ch_${id}`,
+          kind: "channel",
+          title: author,
+          subtitle: `#${chName}`,
+          body: text,
+          time,
+          cosmosKey: activeCosmosKeyRef.current || undefined,
+          channelId: targetChannelId,
+        });
       }
     });
 
@@ -1286,6 +1422,8 @@ export function useMistoSdkSync() {
         conversationId?: string;
         messageType?: number;
         from?: string;
+        fromId?: string;
+        senderId?: string;
         to?: string;
         nick?: string;
         sendTime?: number;
@@ -1293,29 +1431,30 @@ export function useMistoSdkSync() {
         deleted?: boolean;
         payload?: Record<string, unknown>;
       };
-      if (!msg || !msg.from) return;
+      const senderId = msg?.from || msg?.fromId || msg?.senderId || "";
+      if (!msg || !senderId) return;
       // 过滤已读回执/状态类（STATUS=30）、系统类（SYSTEM=21）、已撤回/删除或非实时推送（如 pull 补洞）
       if (msg.messageType === 30 || msg.messageType === 21 || msg.deleted) return;
       const isLivePush = !envelope?.method || envelope.method === "push";
       const text = extractPayloadText(msg.payload);
       const time = formatShortTime(msg.sendTime);
-      const isMe = msg.from === user.userId;
+      const isMe = isSelfUserId(senderId, user.userId);
 
       if (msg.to === activeChannelId || msg.conversationId === activeChannelId) {
         setChannelMessages((prev) => {
           const id = msg.serverMsgId || msg.clientMsgId || `live_${Date.now()}`;
           if (prev.some((m) => m.id === id)) return prev;
-          const author = msg.nick || (isMe ? user.nickname : msg.from!);
+          const author = msg.nick || (isMe ? user.nickname : senderId);
           return [
             ...prev,
             {
               id,
               serverMsgId: msg.serverMsgId,
               sentAtMs: msg.sendTime || Date.now(),
-              authorId: msg.from,
+              authorId: senderId,
               author,
               avatar: Array.from(author.trim())[0] || "M",
-              color: pickAvatarColor(msg.from || author),
+              color: pickAvatarColor(senderId || author),
               role: "",
               time,
               text,
@@ -1323,7 +1462,14 @@ export function useMistoSdkSync() {
           ];
         });
       } else if (!isMe) {
-        const peerId = msg.from;
+        const peerId = senderId;
+        const isViewingThisDm =
+          drawerRef.current === "messages" &&
+          activeDmPeerIdRef.current === peerId &&
+          (typeof document === "undefined" || !document.hidden);
+        const cached = client.user.getCachedProfile(peerId);
+        const displayName = msg.nick?.trim() || cached?.nickname?.trim() || peerId;
+
         setDmPeers((prev) => {
           const idx = prev.findIndex((p) => p.id === peerId);
           const nextMsg = {
@@ -1342,22 +1488,21 @@ export function useMistoSdkSync() {
                     conversationId: msg.conversationId || p.conversationId,
                     preview: text,
                     time,
-                    unread: p.unread + 1,
+                    unread: isViewingThisDm ? 0 : p.unread + 1,
                     msgs: [...p.msgs, nextMsg],
                   }
                 : p,
             );
           }
-          const name = msg.nick || peerId;
           return [
             {
               id: peerId,
               conversationId: msg.conversationId,
-              name,
-              avatar: Array.from(name.trim())[0] || "友",
+              name: displayName,
+              avatar: Array.from(displayName.trim())[0] || "友",
               color: pickAvatarColor(peerId),
               online: true,
-              unread: 1,
+              unread: isViewingThisDm ? 0 : 1,
               pinned: false,
               preview: text,
               time,
@@ -1366,10 +1511,68 @@ export function useMistoSdkSync() {
             ...prev,
           ];
         });
+
+        if (isLivePush && !msg.recalled && !isViewingThisDm) {
+          pushAlert({
+            id: `dm_${msg.serverMsgId || msg.clientMsgId || Date.now()}`,
+            kind: "dm",
+            title: displayName,
+            subtitle: "新私聊消息",
+            body: text,
+            time,
+            peerId,
+          });
+        }
       }
 
       if (!isMe && isLivePush && !msg.recalled) {
-        playMistoSound(notif.soundId, notif.soundEnabled && !notif.dnd);
+        triggerPeerSound();
+      }
+    });
+
+    // 实时接收服务端站内通知推送（APP/s_ntfs）
+    const unsubNotifPush = client.listen("APP", "s_ntfs", (envelope) => {
+      const payload = (envelope?.payload ?? envelope) as {
+        sync?: string;
+        notification?: SystemNotifItem | null;
+      };
+      const item = payload?.notification;
+      if (!item || !item.eventId) return;
+      const sync = String(payload?.sync || "upsert").toLowerCase();
+      if (sync === "delete") {
+        setSystemNotifs((prev) => {
+          const next = prev.filter((n) => n.eventId !== item.eventId);
+          setSystemNotifUnread(next.filter((n) => !n.read).length);
+          return next;
+        });
+        return;
+      }
+      setSystemNotifs((prev) => {
+        const exists = prev.some((n) => n.eventId === item.eventId);
+        const next = exists
+          ? prev.map((n) => (n.eventId === item.eventId ? item : n))
+          : [item, ...prev];
+        setSystemNotifUnread(next.filter((n) => !n.read).length);
+        return next;
+      });
+      if (sync === "upsert" && !item.read) {
+        triggerPeerSound();
+        const actorName = item.actor?.nickname || item.actor?.userId || "系统通知";
+        const body =
+          item.templateArgs?.message ||
+          item.templateArgs?.content ||
+          item.templateArgs?.title ||
+          item.templateArgs?.communityName ||
+          item.operation ||
+          "收到一条新通知";
+        pushAlert({
+          id: `ntf_${item.eventId}`,
+          kind: "system",
+          title: actorName,
+          subtitle: "站内通知",
+          body,
+          time: formatShortTime(item.occurredAt),
+        });
       }
     });
 
@@ -1386,7 +1589,7 @@ export function useMistoSdkSync() {
           direction: "incoming",
           status: "ringing",
         });
-        playMistoSound(notif.soundId, notif.soundEnabled && !notif.dnd);
+        triggerPeerSound();
       } else if (
         status === "ended" ||
         status === "rejected" ||
@@ -1403,7 +1606,21 @@ export function useMistoSdkSync() {
       offConnWatch();
       unsubCmchPush();
       unsubMessage();
+      unsubNotifPush();
       unsubRtc();
     };
-  }, [client, user, activeChannelId, spaceTab, notif, setActiveCall, setChannelMessages, setChannels, setDmPeers]);
+  }, [
+    client,
+    user,
+    activeChannelId,
+    spaceTab,
+    notif,
+    setActiveCall,
+    setChannelMessages,
+    setChannels,
+    setDmPeers,
+    setIncomingAlerts,
+    setSystemNotifs,
+    setSystemNotifUnread,
+  ]);
 }

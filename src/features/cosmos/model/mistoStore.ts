@@ -161,6 +161,34 @@ export interface ActiveCallState {
   status?: "ringing" | "connected";
 }
 
+export interface IncomingMessageAlert {
+  id: string;
+  kind: "dm" | "channel" | "system";
+  title: string;
+  subtitle?: string;
+  body: string;
+  time: string;
+  peerId?: string;
+  cosmosKey?: string;
+  channelId?: string;
+  createdAt: number;
+}
+
+export interface SystemNotifItem {
+  eventId: string;
+  kind: string;
+  operation: string;
+  templateKey: string;
+  templateArgs: Record<string, string>;
+  actor?: {
+    userId: string;
+    nickname?: string;
+    avatar?: string;
+  };
+  read: boolean;
+  occurredAt: number;
+}
+
 export type PersonaRole = "owner" | "admin" | "member";
 
 export const cosmosListAtom = atom<CosmosItem[]>([]);
@@ -187,6 +215,9 @@ export const blockedUsersAtom = atom<BlockedUserItem[]>([]);
 
 export const profileInfoAtom = atom({ name: "", bio: "" });
 export const activeCallAtom = atom<ActiveCallState | null>(null);
+export const incomingAlertsAtom = atom<IncomingMessageAlert[]>([]);
+export const systemNotificationsAtom = atom<SystemNotifItem[]>([]);
+export const systemNotifUnreadAtom = atom<number>(0);
 export const coldStartModeAtom = atom<boolean>(false);
 export const sdkSyncingAtom = atom<boolean>(false);
 export const toastAtom = atom<string>("");

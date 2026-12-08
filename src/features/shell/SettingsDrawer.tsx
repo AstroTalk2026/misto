@@ -34,7 +34,9 @@ import {
   X,
 } from "lucide-react";
 import {
+  activeSpaceTabAtom,
   drawerAtom,
+  hubOpenAtom,
   localeAtom,
   notifPrefsAtom,
   themeAtom,
@@ -42,6 +44,7 @@ import {
 } from "@/shared/state/appAtoms";
 import { useMistoT } from "@/shared/i18n/messages";
 import { MISTO_SOUNDS, playMistoSound, type MistoSoundId } from "@/shared/lib/sound";
+import { markSelfMessageSent } from "@/shared/lib/selfSendGuard";
 import { Button } from "@/shared/ui/Button";
 import { Dialog } from "@/shared/ui/Dialog";
 import {
@@ -69,9 +72,12 @@ import {
 import { hasPermission } from "@/features/cosmos/permissions";
 import {
   activeCallAtom,
+  activeChannelIdAtom,
   activeCosmosKeyAtom,
   activeDmPeerIdAtom,
   blockedUsersAtom,
+  channelsAtom,
+  coldStartModeAtom,
   cosmosMembersAtom,
   dmPeersAtom,
   friendRequestsAtom,
@@ -79,7 +85,10 @@ import {
   personaAtom,
   profileInfoAtom,
   rolesAtom,
+  systemNotifUnreadAtom,
+  systemNotificationsAtom,
   toastAtom,
+  type SystemNotifItem,
 } from "@/features/cosmos/model/mistoStore";
 
 interface SettingsDrawerProps {
@@ -98,6 +107,11 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
   const persona = useAtomValue(personaAtom);
   const roles = useAtomValue(rolesAtom);
   const activeCosmosKey = useAtomValue(activeCosmosKeyAtom);
+  const [channels, setChannels] = useAtom(channelsAtom);
+  const setActiveChannelId = useSetAtom(activeChannelIdAtom);
+  const setSpaceTab = useSetAtom(activeSpaceTabAtom);
+  const setHubOpen = useSetAtom(hubOpenAtom);
+  const setColdStart = useSetAtom(coldStartModeAtom);
   const [peers, setPeers] = useAtom(dmPeersAtom);
   const [friendRequests, setFriendRequests] = useAtom(friendRequestsAtom);
   const [joinRequests, setJoinRequests] = useAtom(joinRequestsAtom);
@@ -120,12 +134,10 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
   const skipDmAutoScrollRef = useRef(false);
   const [antiFraudVisible, setAntiFraudVisible] = useState(true);
 
-  type NotifItem = Awaited<
-    ReturnType<NonNullable<ReturnType<typeof useMistoSdk>["client"]>["notification"]["pull"]>
-  >["notifications"][number];
-  const [notifItems, setNotifItems] = useState<NotifItem[]>([]);
-  const [notifUnreadCount, setNotifUnreadCount] = useState(0);
+  const [notifItems, setNotifItems] = useAtom(systemNotificationsAtom);
+  const [notifUnreadCount, setNotifUnreadCount] = useAtom(systemNotifUnreadAtom);
   const [notifLoading, setNotifLoading] = useState(false);
+  const [notifError, setNotifError] = useState("");
 
   const [addFriendOpen, setAddFriendOpen] = useState(false);
   const [friendInput, setFriendInput] = useState("");
@@ -257,21 +269,36 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
     if (drawer !== "notifications" || !client) return;
     let cancelled = false;
     setNotifLoading(true);
+    setNotifError("");
     void client.notification
       .pull({ page: 1, size: 30 })
       .then((res) => {
         if (cancelled) return;
-        setNotifItems(res.notifications ?? []);
+        setNotifItems((res.notifications ?? []) as SystemNotifItem[]);
         setNotifUnreadCount(res.unreadCount ?? 0);
       })
-      .catch(() => {})
+      .catch(async (err) => {
+        if (cancelled) return;
+        try {
+          const cached = await client.notification.list();
+          if (cancelled) return;
+          if (cached.length > 0) {
+            setNotifItems(cached as SystemNotifItem[]);
+            setNotifUnreadCount(cached.filter((n) => !n.read).length);
+            return;
+          }
+        } catch {
+          /* 忽略本地缓存读取失败 */
+        }
+        setNotifError(err instanceof Error ? err.message : "服务端暂未返回站内通知");
+      })
       .finally(() => {
         if (!cancelled) setNotifLoading(false);
       });
     return () => {
       cancelled = true;
     };
-  }, [drawer, client]);
+  }, [drawer, client, setNotifItems, setNotifUnreadCount]);
 
   if (!drawer) return null;
 
@@ -379,6 +406,7 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
     );
 
     if (!client) return;
+    markSelfMessageSent(convId || targetPeerId);
 
     try {
       const res = await client.message.sendTextMessage({
@@ -1045,6 +1073,7 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
                           up.previewUrl ||
                           (await client.attachment.getPreviewUrl(up.attachmentId));
                         const content = `![${file.name}](${url})`;
+                        markSelfMessageSent(activePeer.conversationId || activePeer.id);
                         const res = await client.message.sendTextMessage({
                           to: activePeer.id,
                           content,
@@ -1234,9 +1263,126 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
             </div>
           )}
 
-          {/* 通知（严格按角色权限隔离入宇审批） */}
-          {drawer === "notifications" && (
+          {/* 通知中心（汇总未读私聊、未读频道、好友/入群申请与服务端站内通知） */}
+          {drawer === "notifications" && (() => {
+            const unreadPeers = peers.filter((p) => p.unread > 0);
+            const unreadChannels = channels.filter((c) => (c.unread ?? 0) > 0);
+            return (
             <div className="flex-1 space-y-3 overflow-y-auto bg-[var(--e-bg)] p-4">
+              {/* 1. 未读消息提醒（私聊 + 频道，点击直达） */}
+              {(unreadPeers.length > 0 || unreadChannels.length > 0) && (
+                <div className="rounded-[16px] bg-[var(--e-surface)] p-3.5 shadow-[0_4px_18px_rgba(20,22,31,0.04)]">
+                  <div className="mb-2.5 flex items-center justify-between gap-2">
+                    <span className="text-[12px] font-semibold text-[var(--e-ink)]">
+                      未读消息提醒
+                    </span>
+                    <span className="text-[11px] text-[var(--e-muted)]">点击直达会话</span>
+                  </div>
+                  <div className="space-y-2">
+                    {unreadPeers.map((peer) => (
+                      <button
+                        key={`dm_${peer.id}`}
+                        type="button"
+                        onClick={() => {
+                          setDrawer("messages");
+                          openPeerChat(peer.id);
+                        }}
+                        className="flex w-full cursor-pointer items-center justify-between gap-2.5 rounded-[12px] border border-[var(--e-accent)]/25 bg-[var(--e-active)]/40 p-2.5 text-left transition hover:border-[var(--e-accent)]"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5">
+                            <span className="rounded bg-[var(--e-subtle)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--e-accent)]">
+                              私聊
+                            </span>
+                            <span className="truncate text-[12.5px] font-semibold text-[var(--e-ink)]">
+                              {peer.name}
+                            </span>
+                            <span className="text-[10.5px] text-[var(--e-muted)]">{peer.time}</span>
+                          </div>
+                          <p className="mt-0.5 truncate text-[12px] text-[var(--e-ink2)]">
+                            {peer.preview || "有新私聊消息"}
+                          </p>
+                        </div>
+                        <span className="inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-[var(--e-danger)] px-1.5 text-[10px] font-semibold text-white">
+                          {peer.unread > 99 ? "99+" : peer.unread}
+                        </span>
+                      </button>
+                    ))}
+                    {unreadChannels.map((ch) => (
+                      <button
+                        key={`ch_${ch.id}`}
+                        type="button"
+                        onClick={() => {
+                          setActiveChannelId(ch.id);
+                          setChannels((prev) =>
+                            prev.map((c) => (c.id === ch.id ? { ...c, unread: 0 } : c)),
+                          );
+                          setColdStart(false);
+                          setHubOpen(false);
+                          setDrawer(null);
+                          setSpaceTab("channel");
+                        }}
+                        className="flex w-full cursor-pointer items-center justify-between gap-2.5 rounded-[12px] border border-[var(--e-accent)]/25 bg-[var(--e-active)]/40 p-2.5 text-left transition hover:border-[var(--e-accent)]"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5">
+                            <span className="rounded bg-[var(--e-subtle)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--e-accent)]">
+                              频道
+                            </span>
+                            <span className="truncate text-[12.5px] font-semibold text-[var(--e-ink)]">
+                              #{ch.name}
+                            </span>
+                          </div>
+                          <p className="mt-0.5 truncate text-[12px] text-[var(--e-ink2)]">
+                            有 {ch.unread} 条未读频道消息
+                          </p>
+                        </div>
+                        <span className="inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-[var(--e-danger)] px-1.5 text-[10px] font-semibold text-white">
+                          {(ch.unread ?? 0) > 99 ? "99+" : ch.unread}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* 2. 待处理好友申请 */}
+              {friendRequests.length > 0 && (
+                <div className="rounded-[16px] bg-[var(--e-surface)] p-3.5 shadow-[0_4px_18px_rgba(20,22,31,0.04)]">
+                  <div className="mb-2.5 flex items-center justify-between">
+                    <span className="text-[12px] font-semibold text-[var(--e-accent)]">
+                      新的好友申请（{friendRequests.length}）
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setDrawer("contacts")}
+                      className="cursor-pointer text-[11px] font-medium text-[var(--e-accent)] hover:underline"
+                    >
+                      前往联系人处理
+                    </button>
+                  </div>
+                  <div className="space-y-2">
+                    {friendRequests.map((req) => (
+                      <div
+                        key={req.id}
+                        className="rounded-[12px] border border-[var(--e-border)] bg-[var(--e-bg)] p-3"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="truncate text-[13px] font-semibold text-[var(--e-ink)]">
+                            {req.name}
+                          </span>
+                          <span className="text-[10.5px] text-[var(--e-muted)]">待处理</span>
+                        </div>
+                        {req.note && (
+                          <p className="mt-0.5 text-[12px] text-[var(--e-muted)]">{req.note}</p>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* 3. 入群审批（仅管理员可见） */}
               {canApproveJoin && joinRequests.length > 0 ? (
                 <div className="rounded-[16px] bg-[var(--e-surface)] p-3.5 shadow-[0_4px_18px_rgba(20,22,31,0.04)]">
                   <div className="mb-2.5 text-[12px] font-semibold text-[var(--e-accent)]">
@@ -1266,7 +1412,7 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
                 </div>
               ) : null}
 
-              {/* 服务端通知收件箱（接入 client.notification.pull / markRead / markAllRead / delete） */}
+              {/* 4. 服务端通知收件箱（接入 client.notification.pull / markRead / markAllRead / delete） */}
               <div className="rounded-[16px] bg-[var(--e-surface)] p-3.5 shadow-[0_4px_18px_rgba(20,22,31,0.04)]">
                 <div className="mb-2.5 flex items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5 text-[12px] font-semibold text-[var(--e-ink)]">
@@ -1305,10 +1451,13 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
                         aria-label="刷新通知"
                         onClick={async () => {
                           setNotifLoading(true);
+                          setNotifError("");
                           try {
                             const res = await client.notification.pull({ page: 1, size: 30 });
-                            setNotifItems(res.notifications ?? []);
+                            setNotifItems((res.notifications ?? []) as SystemNotifItem[]);
                             setNotifUnreadCount(res.unreadCount ?? 0);
+                          } catch (err) {
+                            setNotifError(err instanceof Error ? err.message : "刷新站内通知失败");
                           } finally {
                             setNotifLoading(false);
                           }
@@ -1320,12 +1469,18 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
                   </div>
                 </div>
 
+                {notifError && (
+                  <div className="mb-2.5 rounded-[10px] border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11.5px] text-amber-700 dark:text-amber-300">
+                    站内通知同步提示：{notifError}
+                  </div>
+                )}
+
                 {notifLoading && notifItems.length === 0 ? (
                   <div className="py-10 text-center text-[12px] text-[var(--e-muted)]">
                     正在同步通知…
                   </div>
                 ) : notifItems.length === 0 ? (
-                  <div className="flex flex-col items-center justify-center py-10 text-center">
+                  <div className="flex flex-col items-center justify-center py-8 text-center">
                     <p className="text-[13px] font-medium text-[var(--e-ink2)]">
                       {t.drawer.noNotifications}
                     </p>
@@ -1343,11 +1498,15 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
                             ? "联系人"
                             : "群组";
                       const actorName = item.actor?.nickname || item.actor?.userId || "系统";
+                      const argValues = Object.values(item.templateArgs ?? {})
+                        .map((v) => String(v ?? "").trim())
+                        .filter(Boolean);
                       const summaryText =
                         item.templateArgs?.message ||
                         item.templateArgs?.content ||
                         item.templateArgs?.title ||
                         item.templateArgs?.communityName ||
+                        (argValues.length > 0 ? argValues.join(" · ") : "") ||
                         item.operation ||
                         item.templateKey;
                       return (
@@ -1423,7 +1582,8 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
                 )}
               </div>
             </div>
-          )}
+            );
+          })()}
 
           {/* 个人与偏好设置 */}
           {drawer === "settings" && (
