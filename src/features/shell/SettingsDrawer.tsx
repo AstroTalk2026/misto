@@ -134,6 +134,15 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
   const [dmLoadingOlder, setDmLoadingOlder] = useState(false);
   const skipDmAutoScrollRef = useRef(false);
   const [antiFraudVisible, setAntiFraudVisible] = useState(true);
+  const [activePeerIsFriend, setActivePeerIsFriend] = useState<boolean | null>(null);
+  const [activePeerAddingFriend, setActivePeerAddingFriend] = useState(false);
+  const [activePeerFriendRequested, setActivePeerFriendRequested] = useState(false);
+  const [lastFailedDmText, setLastFailedDmText] = useState("");
+  const [cmtyPrivacy, setCmtyPrivacy] = useState({
+    loaded: false,
+    allowPrivateChat: true,
+    allowAddFriend: true,
+  });
 
   const [notifItems, setNotifItems] = useAtom(systemNotificationsAtom);
   const [notifUnreadCount, setNotifUnreadCount] = useAtom(systemNotifUnreadAtom);
@@ -301,6 +310,54 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
     };
   }, [drawer, client, setNotifItems, setNotifUnreadCount]);
 
+  // 进入 1v1 私聊时检查对方是否为好友，便于非好友场景给出明确引导与一键加好友入口
+  useEffect(() => {
+    if (drawer !== "messages" || !activePeerId || !client) {
+      setActivePeerIsFriend(null);
+      setActivePeerFriendRequested(false);
+      setLastFailedDmText("");
+      return;
+    }
+    let cancelled = false;
+    setActivePeerFriendRequested(false);
+    setLastFailedDmText("");
+    void client.contact
+      .checkFriend(activePeerId)
+      .then((res) => {
+        if (!cancelled) setActivePeerIsFriend(Boolean(res));
+      })
+      .catch(() => {
+        if (!cancelled) setActivePeerIsFriend(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [drawer, activePeerId, client]);
+
+  // 打开设置抽屉时拉取当前社群的个人隐私配置（是否允许同社群非好友私信 / 加好友）
+  useEffect(() => {
+    if (drawer !== "settings" || !client || !activeCosmosKey) return;
+    let cancelled = false;
+    void client.cmty
+      .privacySettings(activeCosmosKey)
+      .then((res) => {
+        if (cancelled) return;
+        setCmtyPrivacy({
+          loaded: true,
+          allowPrivateChat: res.allowPrivateChat ?? true,
+          allowAddFriend: res.allowAddFriend ?? true,
+        });
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setCmtyPrivacy((prev) => ({ ...prev, loaded: true }));
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [drawer, client, activeCosmosKey]);
+
   if (!drawer) return null;
 
   function openPeerChat(peerId: string) {
@@ -440,7 +497,23 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
         ),
       );
     } catch (err) {
-      const reason = extractErrorText(err, "消息发送超时或服务端异常");
+      const rawReason = extractErrorText(err, "消息发送超时或服务端异常");
+      const errCode =
+        typeof err === "object" && err !== null && "code" in err
+          ? String((err as { code?: unknown }).code ?? "")
+          : "";
+      const isNonFriendBlocked =
+        errCode === "11033100" ||
+        rawReason.includes("11033100") ||
+        rawReason.includes("非好友私信") ||
+        (activePeerIsFriend === false && /timeout|超时/i.test(rawReason));
+      const reason = isNonFriendBlocked
+        ? "对方不允许非好友私信，请先添加好友"
+        : rawReason;
+      if (isNonFriendBlocked) {
+        setActivePeerIsFriend(false);
+        setLastFailedDmText(text);
+      }
       setPeers((prev) =>
         prev.map((p) =>
           p.id === targetPeerId
@@ -455,7 +528,28 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
             : p,
         ),
       );
-      setToast(`私聊发送失败：${reason}`);
+      setToast(isNonFriendBlocked ? "对方不允许非好友私信，可点击上方「发送好友申请」" : `私聊发送失败：${reason}`);
+    }
+  }
+
+  async function handleQuickAddActivePeer() {
+    if (!client || !activePeer || activePeerAddingFriend || activePeerFriendRequested) return;
+    setActivePeerAddingFriend(true);
+    try {
+      const greeting = lastFailedDmText.trim()
+        ? lastFailedDmText.trim().slice(0, 60)
+        : "你好，我们在同一个社群，想添加你为好友";
+      await client.contact.addContact({
+        targetValue: activePeer.id,
+        channel: 10 as never,
+        message: greeting,
+      });
+      setActivePeerFriendRequested(true);
+      setToast(`已向 ${activePeer.name} 发送好友申请`);
+    } catch (err) {
+      setToast(err instanceof Error ? `发送好友申请失败：${err.message}` : "发送好友申请失败");
+    } finally {
+      setActivePeerAddingFriend(false);
     }
   }
 
@@ -862,6 +956,31 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
                   >
                     <X className="h-3.5 w-3.5" />
                   </button>
+                </div>
+              )}
+
+              {activePeerIsFriend === false && (
+                <div className="shrink-0 flex items-center justify-between gap-2 border-b border-[var(--e-accent)]/20 bg-[var(--e-active)]/60 px-4 py-2 text-[11.5px] text-[var(--e-ink2)]">
+                  <span className="min-w-0 flex-1">
+                    {lastFailedDmText
+                      ? "对方不允许非好友私信，添加好友后即可继续聊天。"
+                      : "对方还不是你的好友，如无法发送消息可先添加好友。"}
+                  </span>
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    disabled={activePeerAddingFriend || activePeerFriendRequested}
+                    onClick={() => void handleQuickAddActivePeer()}
+                  >
+                    <UserPlus className="h-3.5 w-3.5" />
+                    <span>
+                      {activePeerFriendRequested
+                        ? "已发送申请"
+                        : activePeerAddingFriend
+                          ? "发送中…"
+                          : "发送好友申请"}
+                    </span>
+                  </Button>
                 </div>
               )}
               <div ref={dmScrollRef} className="flex-1 space-y-4 overflow-y-auto px-4 py-4">
@@ -1785,6 +1904,75 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
                   </div>
                 </div>
               </div>
+
+              {/* 当前社群个人隐私设置（允许同社群非好友私信 / 加好友） */}
+              {activeCosmosKey && (
+                <div className="space-y-1.5">
+                  <div className="px-2 text-[11.5px] font-medium text-[var(--e-muted)]">
+                    当前社群隐私
+                  </div>
+                  <div className="divide-y divide-[var(--e-border)] rounded-[16px] bg-[var(--e-surface)] px-4 shadow-[0_4px_18px_rgba(20,22,31,0.04)]">
+                    <div className="flex items-center justify-between gap-3 py-3">
+                      <div className="min-w-0">
+                        <div>允许同社群非好友私信</div>
+                        <div className="mt-0.5 text-[11px] text-[var(--e-muted)]">
+                          关闭后，仅好友可直接向你发起私聊
+                        </div>
+                      </div>
+                      <Switch
+                        checked={cmtyPrivacy.allowPrivateChat}
+                        onChange={async (v) => {
+                          const prevVal = cmtyPrivacy.allowPrivateChat;
+                          setCmtyPrivacy((p) => ({ ...p, allowPrivateChat: v }));
+                          if (!client) return;
+                          try {
+                            await client.cmty.updatePrivacySettings({
+                              communityId: activeCosmosKey,
+                              allowPrivateChat: v,
+                            });
+                            setToast(v ? "已允许同社群非好友私信" : "已关闭同社群非好友私信");
+                          } catch (err) {
+                            setCmtyPrivacy((p) => ({ ...p, allowPrivateChat: prevVal }));
+                            setToast(
+                              err instanceof Error ? `更新隐私设置失败：${err.message}` : "更新隐私设置失败",
+                            );
+                          }
+                        }}
+                        label="允许同社群非好友私信"
+                      />
+                    </div>
+                    <div className="flex items-center justify-between gap-3 py-3">
+                      <div className="min-w-0">
+                        <div>允许同社群成员加我好友</div>
+                        <div className="mt-0.5 text-[11px] text-[var(--e-muted)]">
+                          关闭后，同社群成员将无法直接向你发送好友申请
+                        </div>
+                      </div>
+                      <Switch
+                        checked={cmtyPrivacy.allowAddFriend}
+                        onChange={async (v) => {
+                          const prevVal = cmtyPrivacy.allowAddFriend;
+                          setCmtyPrivacy((p) => ({ ...p, allowAddFriend: v }));
+                          if (!client) return;
+                          try {
+                            await client.cmty.updatePrivacySettings({
+                              communityId: activeCosmosKey,
+                              allowAddFriend: v,
+                            });
+                            setToast(v ? "已允许同社群成员添加好友" : "已关闭同社群成员添加好友");
+                          } catch (err) {
+                            setCmtyPrivacy((p) => ({ ...p, allowAddFriend: prevVal }));
+                            setToast(
+                              err instanceof Error ? `更新隐私设置失败：${err.message}` : "更新隐私设置失败",
+                            );
+                          }
+                        }}
+                        label="允许同社群成员加我好友"
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
 
               {/* 安全与账号 */}
               <div className="space-y-1.5">

@@ -1632,7 +1632,7 @@ export function ChannelWorkspace({
               <div className="flex items-center gap-2">
                 {!memberPolicy.isFriend && (
                   <Button
-                    variant="glass"
+                    variant="primary"
                     size="sm"
                     disabled={
                       memberPolicy.loading ||
@@ -1655,13 +1655,13 @@ export function ChannelWorkspace({
                   </Button>
                 )}
                 <Button
-                  variant="primary"
+                  variant={memberPolicy.isFriend ? "primary" : "glass"}
                   size="sm"
                   disabled={memberPolicy.loading || !memberPolicy.allowPrivateChat}
                   onClick={handleStartMemberDm}
                 >
                   <MessageSquare className="h-3.5 w-3.5" />
-                  <span>发起私聊</span>
+                  <span>{memberPolicy.isFriend ? "发起私聊" : "尝试私聊"}</span>
                 </Button>
               </div>
             </div>
@@ -1714,8 +1714,10 @@ export function ChannelWorkspace({
                   <span>当前社群设置不允许直接添加好友。</span>
                 ) : !memberPolicy.allowPrivateChat ? (
                   <span>{memberPolicy.privateChatReason || "当前社群设置不允许直接发起私聊。"}</span>
+                ) : memberPolicy.isFriend ? (
+                  <span>已是好友，可直接发起 1 对 1 私聊。</span>
                 ) : (
-                  <span>可直接发起 1 对 1 私聊{memberPolicy.isFriend ? "。" : "或发送好友申请。"}</span>
+                  <span>对方还不是你的好友，建议先「加好友」；若对方允许非好友私信，也可尝试直接私聊。</span>
                 )}
               </div>
             )}
