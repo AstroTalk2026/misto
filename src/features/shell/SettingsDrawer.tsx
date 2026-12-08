@@ -143,6 +143,7 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
   const skipDmAutoScrollRef = useRef(false);
   const [antiFraudVisible, setAntiFraudVisible] = useState(true);
   const [activePeerIsFriend, setActivePeerIsFriend] = useState<boolean | null>(null);
+  const [activePeerDmBlocked, setActivePeerDmBlocked] = useState(false);
   const [activePeerAddingFriend, setActivePeerAddingFriend] = useState(false);
   const [activePeerFriendRequested, setActivePeerFriendRequested] = useState(false);
   const [lastFailedDmText, setLastFailedDmText] = useState("");
@@ -378,11 +379,13 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
   useEffect(() => {
     if (drawer !== "messages" || !activePeerId || !client) {
       setActivePeerIsFriend(null);
+      setActivePeerDmBlocked(false);
       setActivePeerFriendRequested(false);
       setLastFailedDmText("");
       return;
     }
     let cancelled = false;
+    setActivePeerDmBlocked(false);
     setActivePeerFriendRequested(false);
     setLastFailedDmText("");
     void client.contact
@@ -528,15 +531,32 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
     );
 
     if (!client) return;
+    if (activePeerDmBlocked) {
+      setToast("对方不允许非好友私信，请先发送好友申请");
+      return;
+    }
     markSelfMessageSent(convId || targetPeerId);
 
     try {
-      const res = await client.message.sendTextMessage({
+      const sendPromise = client.message.sendTextMessage({
         to: targetPeerId,
         content: text,
         conversationId: convId,
         conversationType: 0 as never,
       });
+      // 非好友场景下，SDK 尚未将 11033100 标为不可重试会进入 30s 三次重试；客户端 5.5s 快速失败给出加好友引导
+      const res =
+        activePeerIsFriend === false
+          ? await Promise.race([
+              sendPromise,
+              new Promise<never>((_, reject) =>
+                window.setTimeout(
+                  () => reject(Object.assign(new Error("对方不允许非好友私信"), { code: 11033100 })),
+                  5500,
+                ),
+              ),
+            ])
+          : await sendPromise;
       const serverMsgId = res.serverMsgId;
       convId = res.convId || convId;
       markSelfMessageSent(convId || targetPeerId);
@@ -578,6 +598,7 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
         : rawReason;
       if (isNonFriendBlocked) {
         setActivePeerIsFriend(false);
+        setActivePeerDmBlocked(true);
         setLastFailedDmText(text);
       }
       setPeers((prev) =>
@@ -708,6 +729,7 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
       const reason = isNonFriendBlocked ? "对方不允许非好友私信，请先添加好友" : rawReason;
       if (isNonFriendBlocked) {
         setActivePeerIsFriend(false);
+        setActivePeerDmBlocked(true);
       }
       setPeers((prev) =>
         prev.map((p) =>
@@ -1409,6 +1431,28 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
               </div>
 
               <div className="shrink-0 border-t border-[var(--e-border)] bg-[var(--e-surface)] p-3.5">
+                {activePeerDmBlocked ? (
+                  <div className="flex items-center justify-between gap-2 rounded-[13px] border border-[var(--e-accent)]/25 bg-[var(--e-active)]/50 px-3.5 py-2.5 text-[12px] text-[var(--e-ink2)]">
+                    <span className="min-w-0 flex-1">
+                      对方不允许非好友私信，添加好友后即可继续聊天
+                    </span>
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      disabled={activePeerAddingFriend || activePeerFriendRequested}
+                      onClick={() => void handleQuickAddActivePeer()}
+                    >
+                      <UserPlus className="h-3.5 w-3.5" />
+                      <span>
+                        {activePeerFriendRequested
+                          ? "已发送申请"
+                          : activePeerAddingFriend
+                            ? "发送中…"
+                            : "发送好友申请"}
+                      </span>
+                    </Button>
+                  </div>
+                ) : (
                 <div className="flex items-center gap-1.5 rounded-[13px] border border-[var(--e-border-strong)] bg-[var(--e-bg)] p-1.5 pl-2.5 transition focus-within:border-[var(--e-accent)] focus-within:bg-[var(--e-surface)]">
                   <input
                     ref={dmImageInputRef}
@@ -1454,6 +1498,7 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
                     <span>发送</span>
                   </Button>
                 </div>
+                )}
               </div>
             </div>
           )}
