@@ -1499,6 +1499,7 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
                     value={dmDraft}
                     onChange={(e) => setDmDraft(e.target.value)}
                     onKeyDown={(e) => {
+                      if (e.nativeEvent.isComposing || e.keyCode === 229) return;
                       if (e.key === "Enter" && !e.shiftKey) {
                         e.preventDefault();
                         void sendDm();
@@ -2735,6 +2736,7 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
           value={remarkDraft}
           onChange={(e) => setRemarkDraft(e.target.value)}
           onKeyDown={(e) => {
+            if (e.nativeEvent.isComposing || e.keyCode === 229) return;
             if (e.key === "Enter" && remarkTarget && !remarkSaving) {
               e.preventDefault();
               void (async () => {

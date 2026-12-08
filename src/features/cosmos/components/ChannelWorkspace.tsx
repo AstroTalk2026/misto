@@ -1492,7 +1492,11 @@ export function ChannelWorkspace({
                 title={speakBlockReason ?? undefined}
                 onChange={(e) => setDraft(e.target.value)}
                 onKeyDown={(e) => {
-                  if (e.key === "Enter" && canSpeak) void handleSend();
+                  if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+                  if (e.key === "Enter" && !e.shiftKey && canSpeak) {
+                    e.preventDefault();
+                    void handleSend();
+                  }
                 }}
                 placeholder={
                   speakBlockReason ?? t.channel.sendPlaceholder(activeChannel.name)

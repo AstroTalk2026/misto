@@ -1100,7 +1100,8 @@ export function ForumWorkspace({ onOpenManagePosts, onReportPost }: ForumWorkspa
                 value={replyText}
                 onChange={(e) => setReplyText(e.target.value)}
                 onKeyDown={(e) => {
-                  if (e.key === "Enter") {
+                  if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+                  if (e.key === "Enter" && !e.shiftKey) {
                     e.preventDefault();
                     submitReply();
                   }
