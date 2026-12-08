@@ -1681,6 +1681,25 @@ export function useMistoSdkSync() {
           time: formatShortTime(item.occurredAt),
         });
       }
+      // 收到联系人相关实时通知（如新的好友申请/对方已同意）时，立即同步最新待处理好友申请
+      if (item.kind === "contact") {
+        void client.contact
+          .listRequests(0 as never, 1, 30, 0 as never)
+          .then((res) => {
+            if (disposed) return;
+            setFriendRequests(
+              (res.requests ?? []).map((r) => ({
+                id: String(r.requestId),
+                requesterId: r.requesterId,
+                name: r.requesterName || r.requesterId || "新朋友",
+                note: r.message || "请求添加你为好友",
+              })),
+            );
+          })
+          .catch(() => {
+            /* 忽略实时刷新失败 */
+          });
+      }
     });
 
     const unsubRtc = client.listen("RTC", "s_call", (envelope) => {
@@ -1734,6 +1753,7 @@ export function useMistoSdkSync() {
     setCosmosList,
     setDmPeers,
     setDrawer,
+    setFriendRequests,
     setHubOpen,
     setIncomingAlerts,
     setSpaceTab,

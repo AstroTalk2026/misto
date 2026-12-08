@@ -166,6 +166,18 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
 
   const [addFriendOpen, setAddFriendOpen] = useState(false);
   const [friendInput, setFriendInput] = useState("");
+  const [friendReqTab, setFriendReqTab] = useState<"received" | "sent">("received");
+  const [sentFriendRequests, setSentFriendRequests] = useState<
+    Array<{
+      id: string;
+      targetId: string;
+      name: string;
+      note: string;
+      status: number;
+      time: string;
+    }>
+  >([]);
+  const [cancellingReqId, setCancellingReqId] = useState<string | null>(null);
 
   const [autoTranslate, setAutoTranslate] = useState(true);
   const [editProfileOpen, setEditProfileOpen] = useState(false);
@@ -324,6 +336,43 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
       cancelled = true;
     };
   }, [drawer, client, setNotifItems, setNotifUnreadCount]);
+
+  // 打开「联系人」或「通知」抽屉时，实时拉取收到的待处理好友申请与我发出的好友申请
+  useEffect(() => {
+    if ((drawer !== "contacts" && drawer !== "notifications") || !client) return;
+    let cancelled = false;
+    void Promise.allSettled([
+      client.contact.listRequests(0 as never, 1, 30, 0 as never),
+      client.contact.listRequests(undefined, 1, 30, 1 as never),
+    ]).then(([recvRes, sentRes]) => {
+      if (cancelled) return;
+      if (recvRes.status === "fulfilled") {
+        setFriendRequests(
+          (recvRes.value.requests ?? []).map((r) => ({
+            id: String(r.requestId),
+            requesterId: r.requesterId,
+            name: r.requesterName || r.requesterId || "新朋友",
+            note: r.message || "请求添加你为好友",
+          })),
+        );
+      }
+      if (sentRes.status === "fulfilled") {
+        setSentFriendRequests(
+          (sentRes.value.requests ?? []).map((r) => ({
+            id: String(r.requestId),
+            targetId: r.targetId || "",
+            name: r.targetName || r.targetId || "用户",
+            note: r.message || "",
+            status: typeof r.status === "number" ? r.status : 0,
+            time: r.requestTime ? formatShortTime(r.requestTime) : "",
+          })),
+        );
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [drawer, client, setFriendRequests]);
 
   // 进入 1v1 私聊时检查对方是否为好友，便于非好友场景给出明确引导与一键加好友入口
   useEffect(() => {
@@ -774,6 +823,22 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
       direction: "outgoing",
       status: "ringing",
     });
+  }
+
+  async function handleCancelSentFriendReq(id: string) {
+    if (!client || cancellingReqId) return;
+    setCancellingReqId(id);
+    try {
+      await client.contact.cancelFriendRequest(id);
+      setSentFriendRequests((prev) =>
+        prev.map((item) => (item.id === id ? { ...item, status: 4 } : item)),
+      );
+      setToast("已撤回该好友申请");
+    } catch (err) {
+      setToast(err instanceof Error ? `撤回失败：${err.message}` : "撤回好友申请失败");
+    } finally {
+      setCancellingReqId(null);
+    }
   }
 
   async function handleFriendReq(id: string, accept: boolean) {
@@ -1417,32 +1482,123 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
                 </Button>
               </div>
 
-              {friendRequests.length > 0 && (
-                <div className="rounded-[12px] border border-[var(--e-border)] bg-[var(--e-subtle)] p-3">
-                  <div className="mb-2 text-[12px] font-semibold text-[var(--e-ink)]">
-                    新的好友申请（{friendRequests.length}）
-                  </div>
-                  <div className="space-y-2">
-                    {friendRequests.map((req) => (
-                      <div
-                        key={req.id}
-                        className="rounded-[9px] border border-[var(--e-border)] bg-[var(--e-surface)] p-2.5"
-                      >
-                        <div className="text-[13px] font-semibold text-[var(--e-ink)]">{req.name}</div>
-                        <p className="mt-0.5 text-[12px] text-[var(--e-muted)]">{req.note}</p>
-                        <div className="mt-2 flex justify-end gap-1.5">
-                          <Button variant="ghost" size="sm" onClick={() => handleFriendReq(req.id, false)}>
-                            忽略
-                          </Button>
-                          <Button variant="primary" size="sm" onClick={() => handleFriendReq(req.id, true)}>
-                            同意
-                          </Button>
-                        </div>
-                      </div>
-                    ))}
+              {/* 好友申请（收到的 + 我发出的） */}
+              <div className="rounded-[12px] border border-[var(--e-border)] bg-[var(--e-subtle)] p-3">
+                <div className="mb-2.5 flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1 rounded-[9px] bg-[var(--e-bg)] p-0.5 text-[11.5px]">
+                    <button
+                      type="button"
+                      onClick={() => setFriendReqTab("received")}
+                      className={`cursor-pointer rounded-[7px] px-2.5 py-1 font-medium transition ${
+                        friendReqTab === "received"
+                          ? "bg-[var(--e-surface)] text-[var(--e-ink)] shadow-xs"
+                          : "text-[var(--e-muted)] hover:text-[var(--e-ink)]"
+                      }`}
+                    >
+                      收到的{friendRequests.length > 0 ? ` (${friendRequests.length})` : ""}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setFriendReqTab("sent")}
+                      className={`cursor-pointer rounded-[7px] px-2.5 py-1 font-medium transition ${
+                        friendReqTab === "sent"
+                          ? "bg-[var(--e-surface)] text-[var(--e-ink)] shadow-xs"
+                          : "text-[var(--e-muted)] hover:text-[var(--e-ink)]"
+                      }`}
+                    >
+                      我发出的{sentFriendRequests.length > 0 ? ` (${sentFriendRequests.length})` : ""}
+                    </button>
                   </div>
                 </div>
-              )}
+
+                {friendReqTab === "received" ? (
+                  friendRequests.length === 0 ? (
+                    <div className="py-3 text-center text-[11.5px] text-[var(--e-muted)]">
+                      暂无待处理的好友申请
+                    </div>
+                  ) : (
+                    <div className="space-y-2">
+                      {friendRequests.map((req) => (
+                        <div
+                          key={req.id}
+                          className="rounded-[9px] border border-[var(--e-border)] bg-[var(--e-surface)] p-2.5"
+                        >
+                          <div className="text-[13px] font-semibold text-[var(--e-ink)]">{req.name}</div>
+                          <p className="mt-0.5 text-[12px] text-[var(--e-muted)]">{req.note}</p>
+                          <div className="mt-2 flex justify-end gap-1.5">
+                            <Button variant="ghost" size="sm" onClick={() => handleFriendReq(req.id, false)}>
+                              忽略
+                            </Button>
+                            <Button variant="primary" size="sm" onClick={() => handleFriendReq(req.id, true)}>
+                              同意
+                            </Button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )
+                ) : sentFriendRequests.length === 0 ? (
+                  <div className="py-3 text-center text-[11.5px] text-[var(--e-muted)]">
+                    你还没有发出好友申请
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    {sentFriendRequests.map((req) => {
+                      const statusLabel =
+                        req.status === 0
+                          ? "等待对方验证"
+                          : req.status === 1
+                            ? "已通过"
+                            : req.status === 2
+                              ? "已拒绝"
+                              : req.status === 3
+                                ? "已过期"
+                                : "已撤回";
+                      const statusClass =
+                        req.status === 1
+                          ? "bg-[var(--e-success-soft)] text-[var(--e-success)]"
+                          : req.status === 2
+                            ? "bg-[var(--e-danger-soft)] text-[var(--e-danger)]"
+                            : req.status === 0
+                              ? "bg-[var(--e-active)] text-[var(--e-accent)]"
+                              : "bg-[var(--e-subtle)] text-[var(--e-muted)]";
+                      return (
+                        <div
+                          key={req.id}
+                          className="rounded-[9px] border border-[var(--e-border)] bg-[var(--e-surface)] p-2.5"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="truncate text-[13px] font-semibold text-[var(--e-ink)]">
+                              {req.name}
+                            </span>
+                            <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-medium ${statusClass}`}>
+                              {statusLabel}
+                            </span>
+                          </div>
+                          {req.note && (
+                            <p className="mt-0.5 truncate text-[12px] text-[var(--e-muted)]">
+                              附言：{req.note}
+                            </p>
+                          )}
+                          <div className="mt-1.5 flex items-center justify-between gap-2">
+                            <span className="text-[10.5px] text-[var(--e-muted)]">{req.time}</span>
+                            {req.status === 0 && (
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                disabled={cancellingReqId === req.id}
+                                onClick={() => void handleCancelSentFriendReq(req.id)}
+                              >
+                                {cancellingReqId === req.id ? "撤回中…" : "撤回申请"}
+                              </Button>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
 
               <div>
                 <div className="mb-2 text-[12px] font-semibold text-[var(--e-muted)]">
@@ -1591,7 +1747,7 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
                 </div>
               )}
 
-              {/* 2. 待处理好友申请 */}
+              {/* 2. 待处理好友申请（支持直接在通知中心同意/忽略） */}
               {friendRequests.length > 0 && (
                 <div className="rounded-[16px] bg-[var(--e-surface)] p-3.5 shadow-[0_4px_18px_rgba(20,22,31,0.04)]">
                   <div className="mb-2.5 flex items-center justify-between">
@@ -1600,10 +1756,13 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
                     </span>
                     <button
                       type="button"
-                      onClick={() => setDrawer("contacts")}
+                      onClick={() => {
+                        setFriendReqTab("received");
+                        setDrawer("contacts");
+                      }}
                       className="cursor-pointer text-[11px] font-medium text-[var(--e-accent)] hover:underline"
                     >
-                      前往联系人处理
+                      查看全部申请
                     </button>
                   </div>
                   <div className="space-y-2">
@@ -1621,6 +1780,14 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
                         {req.note && (
                           <p className="mt-0.5 text-[12px] text-[var(--e-muted)]">{req.note}</p>
                         )}
+                        <div className="mt-2.5 flex justify-end gap-1.5">
+                          <Button variant="ghost" size="sm" onClick={() => void handleFriendReq(req.id, false)}>
+                            忽略
+                          </Button>
+                          <Button variant="primary" size="sm" onClick={() => void handleFriendReq(req.id, true)}>
+                            同意
+                          </Button>
+                        </div>
                       </div>
                     ))}
                   </div>
@@ -1803,6 +1970,37 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
                           <p className="mt-1 line-clamp-2 text-[12px] leading-relaxed text-[var(--e-ink2)]">
                             {formatted.body}
                           </p>
+                          {(item.templateKey === "notification.contact.requestReceived" ||
+                            (item.kind === "contact" && item.operation === "Request")) &&
+                            (() => {
+                              const matchedReq = friendRequests.find(
+                                (r) =>
+                                  (item.actor?.userId && r.requesterId === item.actor.userId) ||
+                                  (formatted.actorName && r.name === formatted.actorName),
+                              );
+                              if (!matchedReq) return null;
+                              return (
+                                <div
+                                  className="mt-2.5 flex justify-end gap-1.5"
+                                  onClick={(e) => e.stopPropagation()}
+                                >
+                                  <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    onClick={() => void handleFriendReq(matchedReq.id, false)}
+                                  >
+                                    忽略
+                                  </Button>
+                                  <Button
+                                    variant="primary"
+                                    size="sm"
+                                    onClick={() => void handleFriendReq(matchedReq.id, true)}
+                                  >
+                                    同意
+                                  </Button>
+                                </div>
+                              );
+                            })()}
                         </div>
                       );
                     })}
