@@ -41,25 +41,10 @@ export async function bridgeTranslate(
 
 const REPORT_TIMEOUT_MS = 10_000;
 
-function withRpcTimeout<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
-  return new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error(message)), ms);
-    promise.then(
-      (val) => {
-        clearTimeout(timer);
-        resolve(val);
-      },
-      (err) => {
-        clearTimeout(timer);
-        reject(err);
-      },
-    );
-  });
-}
-
 export async function bridgeSubmitReport(
   client: IMClient | null,
   input: BridgeReportInput,
+  requestOptions?: { signal?: AbortSignal; timeoutMs?: number },
 ): Promise<{ complaintId?: string }> {
   if (!client) return {};
   const type = COMPLAINT_TYPE_MAP[input.reason] ?? 5;
@@ -67,18 +52,27 @@ export async function bridgeSubmitReport(
   const commonOptions = {
     type,
     description,
-    ...(input.evidenceImages?.length ? { evidenceImages: input.evidenceImages.slice(0, 9) } : {}),
+    ...(input.evidenceImages?.length
+      ? {
+          evidences: input.evidenceImages
+            .slice(0, 9)
+            .map((url) => ({ type: 0 as const, url })),
+        }
+      : {}),
     ...(input.messageIds?.length ? { messageIds: input.messageIds } : {}),
   };
+  const rpcOpts = {
+    timeoutMs: requestOptions?.timeoutMs ?? REPORT_TIMEOUT_MS,
+    ...(requestOptions?.signal ? { signal: requestOptions.signal } : {}),
+  };
 
-  const rpc =
+  const res =
     input.kind === "user" && input.targetId?.trim()
-      ? client.complaint.reportUser(input.targetId.trim(), commonOptions)
+      ? await client.complaint.reportUser(input.targetId.trim(), commonOptions, rpcOpts)
       : input.kind === "community" && input.targetId?.trim()
-        ? client.complaint.reportCommunity(input.targetId.trim(), commonOptions)
-        : client.complaint.reportApp(commonOptions);
+        ? await client.complaint.reportCommunity(input.targetId.trim(), commonOptions, rpcOpts)
+        : await client.complaint.reportApp(commonOptions, rpcOpts);
 
-  const res = await withRpcTimeout(rpc, REPORT_TIMEOUT_MS, "请求超时，服务端未响应，请稍后重试");
   return { complaintId: res?.complaintId };
 }
 

@@ -153,7 +153,7 @@ export function MistoSdkProvider({ children }: { children: ReactNode }) {
         try {
           const { createClient } = await import("@astro/sdk/browser");
           if (cancelled) return;
-          const im = createClient(config);
+          const im = createClient(config, { logLevel: "warn" });
           im.on("error", () => {});
           await im.connect();
           await im.user.smartLogin();
@@ -241,7 +241,10 @@ export function MistoSdkProvider({ children }: { children: ReactNode }) {
       const { createClient } = await import("@astro/sdk/browser");
       const handoff = auth.detachForHandoff();
       authClientRef.current = null;
-      const im = createClient({ ...config, serverUrl: handoff.serverUrl }, { handoff });
+      const im = createClient(
+        { ...config, serverUrl: handoff.serverUrl },
+        { handoff, logLevel: "warn" },
+      );
       bindImClient(im, handoff.session.user.userId);
     },
     [config, bindImClient],

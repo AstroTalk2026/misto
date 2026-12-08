@@ -61,9 +61,12 @@ import { useMistoSdk } from "@/adapters/sdk/MistoSdkProvider";
 import { markSelfMessageId, markSelfMessageSent } from "@/shared/lib/selfSendGuard";
 import { bridgeTranslate } from "@/adapters/sdk/mistoBridge";
 import {
+  extractPayloadText,
   formatDateDivider,
+  formatShortTime,
   getDateKey,
   pickAvatarColor,
+  resolveUserProfiles,
   syncChannelHistory,
 } from "@/adapters/sdk/mistoSdkSync";
 import { useVoiceRoom } from "@/features/voice/model/VoiceRoomProvider";
@@ -123,6 +126,10 @@ export function ChannelWorkspace({
   const skipAutoScrollRef = useRef(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
+  const [remoteSearchHits, setRemoteSearchHits] = useState<
+    Array<{ id: string; author: string; text: string; time: string; seq?: number }> | null
+  >(null);
+  const [searchingRemote, setSearchingRemote] = useState(false);
   const [previewMember, setPreviewMember] = useState<CosmosMember | null>(null);
   const [memberPolicy, setMemberPolicy] = useState<{
     loading: boolean;
@@ -683,7 +690,74 @@ export function ChannelWorkspace({
     }
   };
 
-  const searchHits = messages.filter(
+  // 接入 @astro/sdk 1.1.5 服务端频道历史消息检索（cmch.searchMessages），带防抖与 AbortController 取消
+  useEffect(() => {
+    const q = searchQuery.trim();
+    if (!searchOpen || !q || !client || !activeId) {
+      setRemoteSearchHits(null);
+      setSearchingRemote(false);
+      return;
+    }
+    const ctrl = new AbortController();
+    setSearchingRemote(true);
+    const timer = setTimeout(() => {
+      void (async () => {
+        try {
+          const res = await client.cmch.searchMessages(
+            activeId,
+            { keyword: q, limit: 30 },
+            { signal: ctrl.signal, timeoutMs: 8000 },
+          );
+          if (ctrl.signal.aborted) return;
+          const rows = res.messages ?? [];
+          const missingIds = rows
+            .map((r) => r.from)
+            .filter(
+              (id): id is string =>
+                Boolean(id) && !members.some((m) => m.id === id) && id !== user?.userId,
+            );
+          const profileMap =
+            missingIds.length > 0
+              ? await resolveUserProfiles(client, missingIds).catch(() => new Map())
+              : new Map();
+          if (ctrl.signal.aborted) return;
+          setRemoteSearchHits(
+            rows.map((r, idx) => {
+              const fromId = r.from || "";
+              const member = members.find((m) => m.id === fromId);
+              const resolved = profileMap.get(fromId);
+              const author =
+                user && fromId === user.userId
+                  ? profile.name || user.nickname || "我"
+                  : member?.name || resolved?.nickname || r.nick || fromId || "成员";
+              const ts = r.sendTime || Date.now();
+              return {
+                id: r.serverMsgId || r.clientMsgId || `search_${r.seq}_${idx}`,
+                author,
+                text: extractPayloadText(r.payload as Record<string, unknown> | undefined, "[非文本消息]"),
+                time: formatShortTime(ts),
+                seq: r.seq,
+              };
+            }),
+          );
+        } catch {
+          if (!ctrl.signal.aborted) {
+            setRemoteSearchHits(null);
+          }
+        } finally {
+          if (!ctrl.signal.aborted) {
+            setSearchingRemote(false);
+          }
+        }
+      })();
+    }, 280);
+    return () => {
+      clearTimeout(timer);
+      ctrl.abort();
+    };
+  }, [searchOpen, searchQuery, client, activeId, members, profile.name, user?.nickname, user?.userId]);
+
+  const localSearchHits = messages.filter(
     (m) =>
       !m.recalled &&
       !m.isImage &&
@@ -691,6 +765,8 @@ export function ChannelWorkspace({
         m.text.toLowerCase().includes(searchQuery.toLowerCase()) ||
         m.author.toLowerCase().includes(searchQuery.toLowerCase())),
   );
+  const searchHits =
+    searchQuery.trim() && remoteSearchHits !== null ? remoteSearchHits : localSearchHits;
 
   const channelDirectoryContent = (
     <>
@@ -780,12 +856,17 @@ export function ChannelWorkspace({
                             {unread > 99 ? "99+" : unread}
                           </span>
                         )}
-                        {ch.channelType === "voice" && joinedRoom?.channelId === ch.id && (
+                        {ch.channelType === "voice" && joinedRoom?.channelId === ch.id ? (
                           <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[var(--e-success-soft)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--e-success)]">
                             <span className="h-1.5 w-1.5 rounded-full bg-[var(--e-online)]" />
                             通话中
                           </span>
-                        )}
+                        ) : ch.channelType === "voice" && (ch.voiceOnlineCount ?? 0) > 0 ? (
+                          <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[var(--e-success-soft)] px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-[var(--e-success)]">
+                            <span className="h-1.5 w-1.5 rounded-full bg-[var(--e-online)]" />
+                            {ch.voiceOnlineCount} 人
+                          </span>
+                        ) : null}
                         {ch.speakMode === "admin_only" && (
                           <span
                             title="全员禁言中（仅管理员可发言）"
@@ -1859,6 +1940,9 @@ export function ChannelWorkspace({
           className="w-full h-[38px] px-3 rounded-[9px] bg-[var(--e-bg)] border border-[var(--e-border-strong)] outline-none text-sm text-[var(--e-ink)]"
         />
         <div className="max-h-60 overflow-y-auto space-y-1.5 text-xs">
+          {searchingRemote && (
+            <div className="py-3 text-center text-[var(--e-muted)]">正在检索服务端历史消息…</div>
+          )}
           {searchHits.map((hit) => (
             <button
               key={hit.id}
@@ -1876,7 +1960,7 @@ export function ChannelWorkspace({
               <div className="truncate text-[var(--e-ink2)]">{hit.text}</div>
             </button>
           ))}
-          {searchHits.length === 0 && (
+          {!searchingRemote && searchHits.length === 0 && (
             <div className="py-6 text-center text-[var(--e-muted)]">无匹配的历史消息</div>
           )}
         </div>

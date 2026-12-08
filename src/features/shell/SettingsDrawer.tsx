@@ -188,6 +188,21 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
   const [blacklistOpen, setBlacklistOpen] = useState(false);
   const [legalOpen, setLegalOpen] = useState(false);
   const [deleteAccountOpen, setDeleteAccountOpen] = useState(false);
+  const [myComplaintsOpen, setMyComplaintsOpen] = useState(false);
+  const [myComplaintsLoading, setMyComplaintsLoading] = useState(false);
+  const [myComplaints, setMyComplaints] = useState<
+    Array<{
+      complaintId: string;
+      targetId: string;
+      targetType: number;
+      type: number;
+      description: string;
+      status: number;
+      createdAt: number;
+      feedback: string;
+      handleTime: number;
+    }>
+  >([]);
   const [remarkTarget, setRemarkTarget] = useState<{ id: string; name: string } | null>(null);
   const [remarkDraft, setRemarkDraft] = useState("");
   const [remarkSaving, setRemarkSaving] = useState(false);
@@ -199,6 +214,28 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
   const isMessagesTab = drawer === "messages";
   const drawerWidth =
     isMessagesTab && expanded ? "w-[min(92vw,720px)]" : "w-[min(100vw,440px)]";
+
+  useEffect(() => {
+    if (!myComplaintsOpen || !client) return;
+    let cancelled = false;
+    setMyComplaintsLoading(true);
+    void client.complaint
+      .listMyComplaints({ page: 1, size: 20 })
+      .then((res) => {
+        if (!cancelled) {
+          setMyComplaints(res.items ?? []);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setMyComplaints([]);
+      })
+      .finally(() => {
+        if (!cancelled) setMyComplaintsLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [myComplaintsOpen, client]);
 
   useEffect(() => {
     document.documentElement.setAttribute("data-theme", theme);
@@ -538,25 +575,13 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
     markSelfMessageSent(convId || targetPeerId);
 
     try {
-      const sendPromise = client.message.sendTextMessage({
+      // @astro/sdk@1.1.5 已将 11033100 (code 310) 标为不可重试，收到即刻 reject 并透传真实错误码
+      const res = await client.message.sendTextMessage({
         to: targetPeerId,
         content: text,
         conversationId: convId,
         conversationType: 0 as never,
       });
-      // 非好友场景下，SDK 尚未将 11033100 标为不可重试会进入 30s 三次重试；客户端 5.5s 快速失败给出加好友引导
-      const res =
-        activePeerIsFriend === false
-          ? await Promise.race([
-              sendPromise,
-              new Promise<never>((_, reject) =>
-                window.setTimeout(
-                  () => reject(Object.assign(new Error("对方不允许非好友私信"), { code: 11033100 })),
-                  5500,
-                ),
-              ),
-            ])
-          : await sendPromise;
       const serverMsgId = res.serverMsgId;
       convId = res.convId || convId;
       markSelfMessageSent(convId || targetPeerId);
@@ -2459,6 +2484,16 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
                     </span>
                     <ChevronRight className="h-4 w-4 text-[var(--e-muted)]" />
                   </button>
+                  {client && (
+                    <button
+                      type="button"
+                      onClick={() => setMyComplaintsOpen(true)}
+                      className="flex w-full cursor-pointer items-center justify-between px-4 py-3 text-left transition hover:bg-[var(--e-hover)]"
+                    >
+                      <span>我的举报记录</span>
+                      <ChevronRight className="h-4 w-4 text-[var(--e-muted)]" />
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => setLegalOpen(true)}
@@ -2807,6 +2842,77 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
         <p className="text-[13px] leading-relaxed text-[var(--e-ink2)]">
           {deleteFriendTarget ? t.drawer.deleteFriendConfirm(deleteFriendTarget.name) : ""}
         </p>
+      </Dialog>
+
+      <Dialog
+        open={myComplaintsOpen}
+        onClose={() => setMyComplaintsOpen(false)}
+        title="我的举报记录"
+        subtitle="查看你提交的安全举报与平台处理反馈"
+        size="md"
+      >
+        <div className="max-h-80 space-y-2.5 overflow-y-auto text-xs">
+          {myComplaintsLoading ? (
+            <div className="py-8 text-center text-[var(--e-muted)]">正在加载举报记录…</div>
+          ) : myComplaints.length === 0 ? (
+            <div className="py-8 text-center text-[var(--e-muted)]">暂无举报记录</div>
+          ) : (
+            myComplaints.map((item) => {
+              const targetLabel =
+                ["用户", "群组", "社群", "应用"][item.targetType] ?? "对象";
+              const typeLabel =
+                ["骚扰攻击", "涉嫌诈骗", "垃圾广告", "色情低俗", "违法违规", "其他违规"][
+                  item.type
+                ] ?? "其他违规";
+              const statusMeta =
+                item.status === 2
+                  ? { text: "已处理", cls: "bg-[var(--e-green-soft)] text-[var(--e-green)]" }
+                  : item.status === 3
+                    ? { text: "已驳回", cls: "bg-[var(--e-danger-soft)] text-[var(--e-danger)]" }
+                    : item.status === 1
+                      ? { text: "处理中", cls: "bg-[var(--e-active)] text-[var(--e-accent)]" }
+                      : { text: "待处理", cls: "bg-[var(--e-subtle)] text-[var(--e-muted)]" };
+              const createdStr = item.createdAt
+                ? new Date(
+                    item.createdAt < 1e12 ? item.createdAt * 1000 : item.createdAt,
+                  ).toLocaleString()
+                : "";
+              return (
+                <div
+                  key={item.complaintId}
+                  className="space-y-1.5 rounded-xl border border-[var(--e-border)] bg-[var(--e-subtle)] p-3"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 font-semibold text-[var(--e-ink)]">
+                      <span>{typeLabel}</span>
+                      <span className="text-[11px] font-normal text-[var(--e-muted)]">
+                        · {targetLabel}
+                      </span>
+                    </div>
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-[10.5px] font-medium ${statusMeta.cls}`}
+                    >
+                      {statusMeta.text}
+                    </span>
+                  </div>
+                  {item.description && (
+                    <p className="leading-relaxed text-[var(--e-ink2)]">{item.description}</p>
+                  )}
+                  {item.feedback && (
+                    <div className="rounded-lg bg-[var(--e-surface)] px-2.5 py-1.5 text-[11.5px] text-[var(--e-ink2)]">
+                      <span className="font-medium text-[var(--e-ink)]">处理反馈：</span>
+                      {item.feedback}
+                    </div>
+                  )}
+                  <div className="flex items-center justify-between text-[10.5px] text-[var(--e-muted)]">
+                    <span>工单号：{item.complaintId}</span>
+                    {createdStr && <span>{createdStr}</span>}
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
       </Dialog>
 
       <GlobalBookmarksDialog

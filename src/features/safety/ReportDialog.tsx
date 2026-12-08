@@ -26,6 +26,7 @@ export interface ReportSubmitPayload {
   note: string;
   alsoBlock: boolean;
   evidenceImages: string[];
+  signal?: AbortSignal;
 }
 
 export const REPORT_REASONS = [
@@ -59,6 +60,7 @@ export function ReportDialog({
   const [submitError, setSubmitError] = useState("");
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const submitEpochRef = useRef(0);
+  const abortCtrlRef = useRef<AbortController | null>(null);
 
   const canBlockUser = Boolean(
     target?.blockUserId && target.blockUserId !== user?.userId,
@@ -74,9 +76,11 @@ export function ReportDialog({
     setSubmitting(false);
   };
 
-  // 绝不因请求进行中而锁死关闭/取消；递增 epoch 丢弃已取消请求的迟到回调
+  // 绝不因请求进行中而锁死关闭/取消；通过 AbortController 真中断在途 RPC 并递增 epoch 丢弃迟到回调
   const handleClose = () => {
     submitEpochRef.current += 1;
+    abortCtrlRef.current?.abort();
+    abortCtrlRef.current = null;
     resetForm();
     onClose();
   };
@@ -119,6 +123,9 @@ export function ReportDialog({
   const handleConfirm = async () => {
     if (submitting || uploading) return;
     const epoch = ++submitEpochRef.current;
+    abortCtrlRef.current?.abort();
+    const ctrl = new AbortController();
+    abortCtrlRef.current = ctrl;
     setSubmitting(true);
     setSubmitError("");
     try {
@@ -127,6 +134,7 @@ export function ReportDialog({
         note: note.trim(),
         alsoBlock: canBlockUser && alsoBlock,
         evidenceImages,
+        signal: ctrl.signal,
       });
       if (submitEpochRef.current !== epoch) return;
       if (ok !== false) {
@@ -136,6 +144,9 @@ export function ReportDialog({
         setSubmitError("提交未成功或服务端响应超时，你可以重试或点击取消关闭。");
       }
     } finally {
+      if (abortCtrlRef.current === ctrl) {
+        abortCtrlRef.current = null;
+      }
       if (submitEpochRef.current === epoch) {
         setSubmitting(false);
       }

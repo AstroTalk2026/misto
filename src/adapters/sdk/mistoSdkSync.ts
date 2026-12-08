@@ -787,6 +787,7 @@ export function useMistoSdkSync() {
           groupsRes,
           cmchChannelsRes,
           cmtyChannelsRes,
+          channelUnreadsRes,
           membersRes,
           rolesRes,
           myRolesRes,
@@ -797,7 +798,13 @@ export function useMistoSdkSync() {
           client.cmch.listGroups(activeCosmosKey),
           client.cmch.listChannels(activeCosmosKey),
           client.cmty.listChannels({ communityId: activeCosmosKey, page: 1, pageSize: 100 }),
-          client.cmty.listMembers({ communityId: activeCosmosKey, page: 1, pageSize: 50 }),
+          client.cmty.channelUnreads(activeCosmosKey),
+          client.cmty.listMembers({
+            communityId: activeCosmosKey,
+            page: 1,
+            pageSize: 50,
+            sortBy: "onlineFirst",
+          }),
           client.cmty.listRoles(activeCosmosKey),
           client.cmty.getRoles(activeCosmosKey, user.userId),
           client.cmty.listJoins(activeCosmosKey, { page: 1, pageSize: 20 }),
@@ -914,6 +921,45 @@ export function useMistoSdkSync() {
         setGroups(mappedGroups);
 
         const storedUnread = readChannelUnreadMap(user.userId);
+        const serverUnreadMap = new Map<string, number>();
+        if (channelUnreadsRes.status === "fulfilled" && Array.isArray(channelUnreadsRes.value)) {
+          for (const item of channelUnreadsRes.value) {
+            if (item?.channelId) {
+              const count = Math.max(0, Number(item.unreadCount ?? 0));
+              serverUnreadMap.set(item.channelId, count);
+              updateStoredChannelUnread(user.userId, item.channelId, count);
+            }
+          }
+        }
+        const voiceChannelIds = rawChannels
+          .filter((ch) => ch.channelType === "voice")
+          .map((ch) => ch.channelId);
+        const voiceSummaryMap = new Map<
+          string,
+          { onlineCount: number; activeUserIds: string[] }
+        >();
+        if (voiceChannelIds.length > 0) {
+          try {
+            const summaries = await client.rtc.batchRoomSummary(voiceChannelIds.slice(0, 100));
+            for (const s of summaries ?? []) {
+              const key = s.bizId || s.roomId;
+              if (key) {
+                voiceSummaryMap.set(key, {
+                  onlineCount: Math.max(0, Number(s.onlineCount ?? 0)),
+                  activeUserIds: s.activeUserIds ?? [],
+                });
+              }
+              if (s.roomId && s.roomId !== key) {
+                voiceSummaryMap.set(s.roomId, {
+                  onlineCount: Math.max(0, Number(s.onlineCount ?? 0)),
+                  activeUserIds: s.activeUserIds ?? [],
+                });
+              }
+            }
+          } catch {
+            /* 语音房大厅摘要不可用时降级为空 */
+          }
+        }
         const mappedChannels: CosmosChannel[] = await Promise.all(
           rawChannels.map(async (ch) => {
             let access: CosmosChannel["access"] = [];
@@ -928,6 +974,10 @@ export function useMistoSdkSync() {
                 access = [];
               }
             }
+            const initialUnread = serverUnreadMap.has(ch.channelId)
+              ? (serverUnreadMap.get(ch.channelId) ?? 0)
+              : (storedUnread[ch.channelId] ?? 0);
+            const voiceSummary = voiceSummaryMap.get(ch.channelId);
             return {
               id: ch.channelId,
               groupId: ch.groupId && groupIdSet.has(ch.groupId) ? ch.groupId : fallbackGroupId,
@@ -936,7 +986,13 @@ export function useMistoSdkSync() {
               channelType: ch.channelType,
               isPrivate: ch.isPrivate,
               speakMode: ch.muteAll ? "admin_only" : "all",
-              unread: storedUnread[ch.channelId] ?? 0,
+              unread: initialUnread,
+              ...(voiceSummary
+                ? {
+                    voiceOnlineCount: voiceSummary.onlineCount,
+                    voiceActiveUserIds: voiceSummary.activeUserIds,
+                  }
+                : {}),
               access,
             };
           }),
@@ -1129,11 +1185,18 @@ export function useMistoSdkSync() {
   // 进入“频道”标签页查看当前频道时，清空该频道本地未读红点并持久化
   useEffect(() => {
     if (!user || !activeChannelId || spaceTab !== "channel") return;
+    const isVoice = channelsRef.current.some(
+      (ch) => ch.id === activeChannelId && ch.channelType === "voice",
+    );
     updateStoredChannelUnread(user.userId, activeChannelId, 0);
     setChannels((prev) =>
       prev.map((ch) => (ch.id === activeChannelId && ch.unread ? { ...ch, unread: 0 } : ch)),
     );
-  }, [user, activeChannelId, spaceTab, setChannels]);
+    if (client && !isVoice) {
+      const seq = latestChannelSeqRef.current;
+      void client.cmch.markRead(activeChannelId, seq > 0 ? seq : undefined).catch(() => {});
+    }
+  }, [client, user, activeChannelId, spaceTab, setChannels]);
 
   // 将当前频道最新消息与翻页状态同步写入内存缓存，确保切回频道 0ms 瞬开
   useEffect(() => {
@@ -1241,6 +1304,9 @@ export function useMistoSdkSync() {
           setChannelHasMore(hasMore);
           setChannelSnapshotCache(activeChannelId, { messages, hasMore, maxSeq });
           backfillProfiles(missingProfileIds);
+          if (spaceTabRef.current === "channel" && maxSeq > 0) {
+            void client.cmch.markRead(activeChannelId, maxSeq).catch(() => {});
+          }
         }
       } catch {
         if (!cancelled) {
@@ -1475,6 +1541,68 @@ export function useMistoSdkSync() {
       }
     };
     client.cmty.on("channel:unread", onChannelUnread);
+
+    // 多端已读游标同步：另一端标记频道已读时，本端立即清零/对齐未读数
+    const onChannelRead = (event: {
+      channelId?: string;
+      unreadCount?: number;
+    }) => {
+      const chId = event?.channelId;
+      if (!chId) return;
+      const nextUnread = Math.max(0, Number(event.unreadCount ?? 0));
+      updateStoredChannelUnread(user.userId, chId, nextUnread);
+      setChannels((prev) =>
+        prev.map((ch) => (ch.id === chId && ch.unread !== nextUnread ? { ...ch, unread: nextUnread } : ch)),
+      );
+    };
+    client.cmty.on("channel:read", onChannelRead);
+
+    // 社群成员变动事件：实时同步社群总成员数，并顺带校准当前社群在线人数
+    const onMemberChanged = (event: {
+      communityId?: string;
+      memberCount?: number;
+    }) => {
+      const cmtyId = event?.communityId;
+      if (!cmtyId) return;
+      if (typeof event.memberCount === "number" && event.memberCount >= 0) {
+        setCosmosList((prev) =>
+          prev.map((c) => (c.key === cmtyId ? { ...c, members: event.memberCount! } : c)),
+        );
+      }
+      if (cmtyId === activeCosmosKeyRef.current) {
+        void client.cmty
+          .onlineCount(cmtyId)
+          .then((res) => {
+            if (disposed || typeof res?.onlineCount !== "number") return;
+            setCosmosList((prev) =>
+              prev.map((c) => (c.key === cmtyId ? { ...c, online: res.onlineCount } : c)),
+            );
+          })
+          .catch(() => {});
+      }
+    };
+    client.cmty.on("member:changed", onMemberChanged);
+
+    // 语音频道房外实时状态推送：无需进房即可更新大厅/侧边栏在麦人数与活跃成员
+    const onVoiceStateChanged = (event: {
+      bizId?: string;
+      roomId?: string;
+      onlineCount?: number;
+      activeUserIds?: string[];
+    }) => {
+      const targetId = event?.bizId || event?.roomId;
+      if (!targetId) return;
+      const count = Math.max(0, Number(event.onlineCount ?? 0));
+      const activeIds = Array.isArray(event.activeUserIds) ? event.activeUserIds : [];
+      setChannels((prev) =>
+        prev.map((ch) =>
+          ch.id === targetId || ch.id === event.roomId
+            ? { ...ch, voiceOnlineCount: count, voiceActiveUserIds: activeIds }
+            : ch,
+        ),
+      );
+    };
+    client.cmty.on("voice:stateChanged", onVoiceStateChanged);
 
     const onContactPresence = (event: { userId?: string; isOnline?: boolean }) => {
       const uid = event?.userId?.trim();
@@ -2063,6 +2191,9 @@ export function useMistoSdkSync() {
       client.contact.off("contact:requestsRefreshed", onContactRequestsRefreshed);
       client.contact.off("contact:event", onContactEvent);
       client.cmty.off("channel:unread", onChannelUnread);
+      client.cmty.off("channel:read", onChannelRead);
+      client.cmty.off("member:changed", onMemberChanged);
+      client.cmty.off("voice:stateChanged", onVoiceStateChanged);
       offConnWatch();
       unsubCmchPush();
       unsubMessage();

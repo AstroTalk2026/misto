@@ -9,11 +9,11 @@ importers:
   .:
     dependencies:
       '@astro/proto':
-        specifier: file:vendor/astro-proto-1.1.5-c917a9f965.tgz
-        version: file:vendor/astro-proto-1.1.5-c917a9f965.tgz(protobufjs@7.6.6)
+        specifier: 1.1.5
+        version: 1.1.5(protobufjs@7.6.6)
       '@astro/sdk':
-        specifier: file:vendor/astro-sdk-1.1.5-connection-state-0556b0d8b7.tgz
-        version: file:vendor/astro-sdk-1.1.5-connection-state-0556b0d8b7.tgz(@astro/proto@file:vendor/astro-proto-1.1.5-c917a9f965.tgz(protobufjs@7.6.6))(protobufjs@7.6.6)(ws@8.23.1)
+        specifier: 1.1.5
+        version: 1.1.5(@astro/proto@1.1.5(protobufjs@7.6.6))(protobufjs@7.6.6)(ws@8.23.1)
       agora-rtc-sdk-ng:
         specifier: 4.24.8
         version: 4.24.8
@@ -115,15 +115,13 @@ packages:
   '@asamuzakjp/css-color@3.2.0':
     resolution: {integrity: sha512-K1A6z8tS3XsmCMM86xoWdn7Fkdn9m6RSVtocUrJYIwZnFVkng/PvkEoWtOWmP+Scc6saYWHWZYbndEEXxl24jw==}
 
-  '@astro/proto@file:vendor/astro-proto-1.1.5-c917a9f965.tgz':
-    resolution: {integrity: sha512-nfVCkHBSfcQyqzl42Vd/aU7CfoXE1YJ3IqFgk9/PohB8YpvaoS9U2YLaTZuzbHXOXbw4wD/yg885mxfqHRs5Sw==, tarball: file:vendor/astro-proto-1.1.5-c917a9f965.tgz}
-    version: 1.1.5
+  '@astro/proto@1.1.5':
+    resolution: {integrity: sha512-oA1Tx8hs77/ZF5tTO1XQ4hIQPsue+rTRLCP0NXUh//BKV6Jfpwpd6uzd3URxF6z9dZ+n3/Vz2OS6HyCMyp2prA==, tarball: https://packages.aliyun.com/69d891f943d4694d6a52c111/npm/repo-aocjk/@astro/proto/-/@astro/proto-1.1.5.tgz}
     peerDependencies:
       protobufjs: ^6.11.4 || ^7.0.0
 
-  '@astro/sdk@file:vendor/astro-sdk-1.1.5-connection-state-0556b0d8b7.tgz':
-    resolution: {integrity: sha512-yDM86zNEND4j1dJP8+CwxSCzEByyDryfeIT55U/R03WwYkwsQiXIA948NDOBwhaKNgyBaaOg7WAv2t4tFRDqng==, tarball: file:vendor/astro-sdk-1.1.5-connection-state-0556b0d8b7.tgz}
-    version: 1.1.5
+  '@astro/sdk@1.1.5':
+    resolution: {integrity: sha512-T6b0EpfbumhZz9UgpTtbMK9kcg1lGSqJebCDJfRcs6HruEcDoemo7LHHyLpcNvFgYM3nF1eLChYOvJzCQ/cXOQ==, tarball: https://packages.aliyun.com/69d891f943d4694d6a52c111/npm/repo-aocjk/@astro/sdk/-/@astro/sdk-1.1.5.tgz}
     engines: {node: '>=14.0.0'}
     peerDependencies:
       '@astro/proto': 1.1.5
@@ -2422,13 +2420,13 @@ snapshots:
       '@csstools/css-tokenizer': 3.0.4
       lru-cache: 10.4.3
 
-  '@astro/proto@file:vendor/astro-proto-1.1.5-c917a9f965.tgz(protobufjs@7.6.6)':
+  '@astro/proto@1.1.5(protobufjs@7.6.6)':
     dependencies:
       protobufjs: 7.6.6
 
-  '@astro/sdk@file:vendor/astro-sdk-1.1.5-connection-state-0556b0d8b7.tgz(@astro/proto@file:vendor/astro-proto-1.1.5-c917a9f965.tgz(protobufjs@7.6.6))(protobufjs@7.6.6)(ws@8.23.1)':
+  '@astro/sdk@1.1.5(@astro/proto@1.1.5(protobufjs@7.6.6))(protobufjs@7.6.6)(ws@8.23.1)':
     dependencies:
-      '@astro/proto': file:vendor/astro-proto-1.1.5-c917a9f965.tgz(protobufjs@7.6.6)
+      '@astro/proto': 1.1.5(protobufjs@7.6.6)
       '@noble/ciphers': 2.4.0
       '@noble/curves': 2.4.0
       '@noble/hashes': 2.4.0

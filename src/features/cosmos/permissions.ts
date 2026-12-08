@@ -35,6 +35,10 @@ export interface CosmosChannel {
   articleCount?: number;
   /** 频道实时未读消息数 */
   unread?: number;
+  /** 语音频道未进房时的实时在麦人数（由 rtc.batchRoomSummary + cmty voice:stateChanged 维护） */
+  voiceOnlineCount?: number;
+  /** 语音频道未进房时的活跃在麦用户 ID 列表 */
+  voiceActiveUserIds?: string[];
   isPrivate: boolean;
   speakMode: "all" | "admin_only";
   access: readonly ChannelAccessGrant[];

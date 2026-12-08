@@ -200,15 +200,19 @@ function MistoShellInner() {
   async function handleReportSubmit(payload: ReportSubmitPayload): Promise<boolean> {
     if (!reportTarget) return false;
     try {
-      const res = await bridgeSubmitReport(client, {
-        kind: reportTarget.kind,
-        label: reportTarget.label,
-        targetId: reportTarget.targetId,
-        reason: payload.reason,
-        note: payload.note,
-        evidenceImages: payload.evidenceImages,
-        messageIds: reportTarget.messageIds,
-      });
+      const res = await bridgeSubmitReport(
+        client,
+        {
+          kind: reportTarget.kind,
+          label: reportTarget.label,
+          targetId: reportTarget.targetId,
+          reason: payload.reason,
+          note: payload.note,
+          evidenceImages: payload.evidenceImages,
+          messageIds: reportTarget.messageIds,
+        },
+        { signal: payload.signal },
+      );
       if (payload.alsoBlock && reportTarget.blockUserId && reportTarget.blockUserId !== user?.userId) {
         const blockId = reportTarget.blockUserId;
         const blockName = reportTarget.blockUserName || blockId;
