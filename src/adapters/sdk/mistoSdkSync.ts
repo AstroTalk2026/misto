@@ -1487,6 +1487,192 @@ export function useMistoSdkSync() {
     };
     client.contact.on("contact:presence", onContactPresence);
 
+    // 统一将某用户的最新昵称/头像实时同步到私聊、成员列表、频道消息、干货帖与本地频道缓存
+    const applyUserProfileUpdate = (uid: string, nextName?: string, nextAvatar?: string) => {
+      const cleanId = uid.trim();
+      if (!cleanId) return;
+      const trimmedName = nextName?.trim() || "";
+      const trimmedAvatar = nextAvatar?.trim() || "";
+      if (!trimmedName && !trimmedAvatar) return;
+
+      setDmPeers((prev) =>
+        prev.map((p) => {
+          if (p.id !== cleanId) return p;
+          const displayName = trimmedName || p.name;
+          return {
+            ...p,
+            name: displayName,
+            avatar: Array.from(displayName)[0] || p.avatar,
+            avatarUrl: trimmedAvatar || p.avatarUrl,
+          };
+        }),
+      );
+      setMembers((prev) =>
+        prev.map((m) => {
+          if (m.id !== cleanId) return m;
+          const displayName = trimmedName || m.name;
+          return {
+            ...m,
+            name: displayName,
+            avatar: Array.from(displayName)[0] || m.avatar,
+            avatarUrl: trimmedAvatar || m.avatarUrl,
+          };
+        }),
+      );
+      const patchMsg = (m: ChannelMessage): ChannelMessage => {
+        if (m.authorId !== cleanId) return m;
+        const displayName = trimmedName || m.author;
+        return {
+          ...m,
+          author: displayName,
+          avatar: Array.from(displayName)[0] || m.avatar,
+          avatarUrl: trimmedAvatar || m.avatarUrl,
+        };
+      };
+      setChannelMessages((prev) => prev.map(patchMsg));
+      for (const [chKey, snap] of channelMsgCache.entries()) {
+        if (snap.messages.some((m) => m.authorId === cleanId)) {
+          channelMsgCache.set(chKey, {
+            ...snap,
+            messages: snap.messages.map(patchMsg),
+          });
+        }
+      }
+      if (trimmedName) {
+        setForumPosts((prev) =>
+          prev.map((p) => (p.authorId === cleanId ? { ...p, author: trimmedName } : p)),
+        );
+      }
+      if (isSelfUserId(cleanId, user.userId)) {
+        setProfile((prev) => ({
+          ...prev,
+          name: trimmedName || prev.name,
+        }));
+      }
+    };
+
+    const unsubProfileChanged = client.user.on("profileChanged", (event) => {
+      const uid = event?.userId?.trim();
+      if (!uid) return;
+      applyUserProfileUpdate(uid, event.profile?.nickname, event.profile?.avatar);
+      if (isSelfUserId(uid, user.userId) && typeof event.profile?.signature === "string") {
+        setProfile((prev) => ({ ...prev, bio: event.profile.signature ?? prev.bio }));
+      }
+    });
+
+    const onContactUpdated = (event: {
+      contact?: {
+        contactUserId?: string;
+        remark?: string;
+        nickname?: string;
+        avatar?: string;
+        onlineStatus?: number;
+      };
+    }) => {
+      const c = event?.contact;
+      const uid = c?.contactUserId?.trim();
+      if (!uid) return;
+      const displayName = c?.remark?.trim() || c?.nickname?.trim() || uid;
+      const nextAvatar = c?.avatar?.trim() || undefined;
+      const nextOnline = typeof c?.onlineStatus === "number" ? c.onlineStatus === 1 : undefined;
+      setDmPeers((prev) => {
+        const exists = prev.some((p) => p.id === uid);
+        if (exists) {
+          return prev.map((p) =>
+            p.id === uid
+              ? {
+                  ...p,
+                  name: displayName,
+                  avatar: Array.from(displayName)[0] || p.avatar,
+                  avatarUrl: nextAvatar || p.avatarUrl,
+                  online: nextOnline ?? p.online,
+                }
+              : p,
+          );
+        }
+        return [
+          {
+            id: uid,
+            name: displayName,
+            avatar: Array.from(displayName)[0] || "友",
+            avatarUrl: nextAvatar,
+            color: pickAvatarColor(uid),
+            online: nextOnline ?? false,
+            unread: 0,
+            pinned: false,
+            preview: "我们已经成为好友，开始私聊吧",
+            time: "刚刚",
+            msgs: [],
+          },
+          ...prev,
+        ];
+      });
+      applyUserProfileUpdate(uid, c?.nickname, nextAvatar);
+    };
+    client.contact.on("contact:updated", onContactUpdated);
+
+    const onContactRequest = (event: {
+      request?: {
+        requestId?: string | number;
+        requesterId?: string;
+        requesterName?: string;
+        message?: string;
+      };
+    }) => {
+      const r = event?.request;
+      if (!r?.requestId) return;
+      const id = String(r.requestId);
+      setFriendRequests((prev) => {
+        if (prev.some((item) => item.id === id)) return prev;
+        return [
+          {
+            id,
+            requesterId: r.requesterId || "",
+            name: r.requesterName || r.requesterId || "新朋友",
+            note: r.message || "请求添加你为好友",
+          },
+          ...prev,
+        ];
+      });
+    };
+    client.contact.on("contact:request", onContactRequest);
+
+    const onContactRequestsRefreshed = (event: {
+      requests?: Array<{
+        requestId?: string | number;
+        requesterId?: string;
+        requesterName?: string;
+        message?: string;
+        status?: number;
+      }>;
+    }) => {
+      const list = event?.requests;
+      if (!Array.isArray(list)) return;
+      const pending = list.filter((r) => r.status === undefined || r.status === 0);
+      setFriendRequests(
+        pending.map((r) => ({
+          id: String(r.requestId),
+          requesterId: r.requesterId || "",
+          name: r.requesterName || r.requesterId || "新朋友",
+          note: r.message || "请求添加你为好友",
+        })),
+      );
+    };
+    client.contact.on("contact:requestsRefreshed", onContactRequestsRefreshed);
+
+    const onContactEvent = (event: { action?: string; raw?: Record<string, unknown> }) => {
+      const action = String(event?.action || "").toLowerCase();
+      if (action.includes("remove") || action.includes("delete")) {
+        const removedId = String(
+          event?.raw?.contactUserId || event?.raw?.targetUserId || event?.raw?.userId || "",
+        ).trim();
+        if (removedId) {
+          setDmPeers((prev) => prev.filter((p) => p.id !== removedId));
+        }
+      }
+    };
+    client.contact.on("contact:event", onContactEvent);
+
     const refreshActiveCosmosOnline = () => {
       const key = activeCosmosKeyRef.current;
       if (!key || disposed) return;
@@ -1870,7 +2056,12 @@ export function useMistoSdkSync() {
 
     return () => {
       disposed = true;
+      unsubProfileChanged();
       client.contact.off("contact:presence", onContactPresence);
+      client.contact.off("contact:updated", onContactUpdated);
+      client.contact.off("contact:request", onContactRequest);
+      client.contact.off("contact:requestsRefreshed", onContactRequestsRefreshed);
+      client.contact.off("contact:event", onContactEvent);
       client.cmty.off("channel:unread", onChannelUnread);
       offConnWatch();
       unsubCmchPush();
@@ -1891,9 +2082,12 @@ export function useMistoSdkSync() {
     setCosmosList,
     setDmPeers,
     setDrawer,
+    setForumPosts,
     setFriendRequests,
     setHubOpen,
     setIncomingAlerts,
+    setMembers,
+    setProfile,
     setSpaceTab,
     setSystemNotifs,
     setSystemNotifUnread,
