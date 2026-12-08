@@ -668,6 +668,31 @@ export function useMistoSdkSync() {
         setDmPeers(social.peers);
         setFriendRequests(social.friendRequests);
         setBlockedUsers(social.blockedUsers);
+
+        // 登录后批量校准好友与私聊对象的实时在线状态
+        const peerIds = social.peers.map((p) => p.id).filter(Boolean).slice(0, 100);
+        if (peerIds.length > 0) {
+          void client.online
+            .batchCheckOnlineStatus(peerIds)
+            .then((statuses) => {
+              if (cancelled || !Array.isArray(statuses) || statuses.length === 0) return;
+              const statusMap = new Map<string, boolean>();
+              for (const item of statuses) {
+                if (item?.userId) {
+                  statusMap.set(item.userId, Boolean(item.isOnline));
+                }
+              }
+              if (statusMap.size === 0) return;
+              setDmPeers((prev) =>
+                prev.map((p) =>
+                  statusMap.has(p.id) ? { ...p, online: Boolean(statusMap.get(p.id)) } : p,
+                ),
+              );
+            })
+            .catch(() => {
+              /* 批量在线校准失败时保留联系人列表初始状态 */
+            });
+        }
       } catch (err) {
         if (!cancelled) {
           setToast(err instanceof Error ? `数据同步失败：${err.message}` : "后端数据同步失败");
@@ -1318,11 +1343,42 @@ export function useMistoSdkSync() {
     };
     client.cmty.on("channel:unread", onChannelUnread);
 
+    const onContactPresence = (event: { userId?: string; isOnline?: boolean }) => {
+      const uid = event?.userId?.trim();
+      if (!uid) return;
+      const nextOnline = Boolean(event.isOnline);
+      setDmPeers((prev) => {
+        if (!prev.some((p) => p.id === uid)) return prev;
+        return prev.map((p) => (p.id === uid ? { ...p, online: nextOnline } : p));
+      });
+    };
+    client.contact.on("contact:presence", onContactPresence);
+
+    const refreshActiveCosmosOnline = () => {
+      const key = activeCosmosKeyRef.current;
+      if (!key || disposed) return;
+      void client.cmty
+        .onlineCount(key)
+        .then((res) => {
+          if (disposed || typeof res?.onlineCount !== "number") return;
+          setCosmosList((prev) =>
+            prev.map((c) => (c.key === key ? { ...c, online: res.onlineCount } : c)),
+          );
+        })
+        .catch(() => {
+          /* 忽略周期刷新失败 */
+        });
+    };
+    const onlineRefreshTimer = window.setInterval(refreshActiveCosmosOnline, 60_000);
+
     let wasOnline = client.connection.getSnapshot().availability === "online";
     const offConnWatch = client.connection.watch((snapshot) => {
       const isOnline = snapshot.availability === "online";
-      if (isOnline && !wasOnline && activeChannelId) {
-        void pullActiveChannel(true);
+      if (isOnline && !wasOnline) {
+        if (activeChannelId) {
+          void pullActiveChannel(true);
+        }
+        refreshActiveCosmosOnline();
       }
       wasOnline = isOnline;
     });
@@ -1653,6 +1709,8 @@ export function useMistoSdkSync() {
 
     return () => {
       disposed = true;
+      window.clearInterval(onlineRefreshTimer);
+      client.contact.off("contact:presence", onContactPresence);
       client.cmty.off("channel:unread", onChannelUnread);
       offConnWatch();
       unsubCmchPush();
@@ -1673,6 +1731,7 @@ export function useMistoSdkSync() {
     setChannelMessages,
     setChannels,
     setColdStart,
+    setCosmosList,
     setDmPeers,
     setDrawer,
     setHubOpen,
