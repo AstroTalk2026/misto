@@ -5,7 +5,26 @@
 - **英文品牌 / 仓库名**：`Misto`
 - **中文简称**：奇点俱乐部
 - **App 上架 / 备案全称**：奇点俱乐部
+- **在线 Demo 体验**：https://misto.astro.codepixel.top/
 - **技术栈**：Next.js 15（静态导出）+ React 19 + TypeScript + Tailwind CSS 4 + Jotai + `@astro/sdk`
+
+---
+
+## 在线 Demo 与凭证申请
+
+- **在线体验（Demo）**：直接访问 [https://misto.astro.codepixel.top/](https://misto.astro.codepixel.top/)（支持桌面端与移动端浏览器，免安装直接体验社群频道、干货沉淀、语音房、1 对 1 私聊与实时通知）。
+- **本地运行 / 私有部署凭证申请**：本客户端基于 `@astro/sdk` 连接后端 IM 与社群服务，本地跑通需要配置以下凭证（详见下文 `.env.local` 说明）：
+  - `NEXT_PUBLIC_IM_APP_ID`（应用 ID）
+  - `NEXT_PUBLIC_IM_CLIENT_SECRET`（Web 客户端密钥）
+  - `NEXT_PUBLIC_IM_NAV_HTTP_URLS` / `NEXT_PUBLIC_IM_NAV_WS_URLS`（导航网关地址）
+
+如需获取测试环境 `AppID` / `Client Secret`、接入文档或合作交流，请扫码添加 **代码像素** 微信（添加时请备注 **`Misto 申请 Key`**）：
+
+<p align="left">
+  <img src="./docs/wechat-contact.jpg" width="220" alt="代码像素微信二维码" />
+</p>
+
+> 也可以在 GitHub 仓库提交 Issue 或联系 `@Jarven89`。
 
 ---
 
