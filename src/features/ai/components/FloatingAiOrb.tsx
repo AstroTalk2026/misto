@@ -1,19 +1,19 @@
 "use client";
-/** 悬浮奇点 AI 光球与 ⌘K 指令面板（支持触屏/鼠标自由拖动、边缘磁吸与位置记忆）。 */
-import { useEffect, useRef, useState } from "react";
-import { useSetAtom } from "jotai";
-import { Command, Sparkles } from "lucide-react";
+/** 悬浮奇点 AI 光球与 ⌘K 指令面板：接入 @astro/sdk@1.1.5 AiService（chatReply / summarizeChannel / chatToPost / getPersona / getMyMemory / clearMyMemory）。 */
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useAtom, useAtomValue, useSetAtom } from "jotai";
+import { Brain, Command, Copy, Loader2, Sparkles, Square, Trash2 } from "lucide-react";
 import { featureFlags } from "@/shared/config/features";
-import { activeSpaceTabAtom } from "@/shared/state/appAtoms";
+import { activeSpaceTabAtom, aiPanelRequestAtom } from "@/shared/state/appAtoms";
 import { Button } from "@/shared/ui/Button";
 import { Dialog } from "@/shared/ui/Dialog";
-import { toastAtom } from "@/features/cosmos/model/mistoStore";
-
-const QUICK_ACTIONS = [
-  { id: "digest", label: "总结当前频道最近 20 条讨论要点", reply: "已提炼 3 条共识：前 3 秒钩子、角色三视图锚点、今晚 21:00 语音复盘。" },
-  { id: "translate", label: "开启当前会话自动双语翻译", reply: "已为你标记自动翻译偏好，外语消息将默认展示中文译文。" },
-  { id: "post", label: "把今天精华讨论整理成干货草稿", reply: "已为你切换至干货区，点击「发布干货」即可继续润色发布。" },
-];
+import {
+  activeChannelIdAtom,
+  activeCosmosKeyAtom,
+  channelMessagesAtom,
+  toastAtom,
+} from "@/features/cosmos/model/mistoStore";
+import { useMistoSdk } from "@/adapters/sdk/MistoSdkProvider";
 
 const POS_STORAGE_KEY = "misto.ai_orb.pos.v1";
 const EDGE_MARGIN = 12;
@@ -23,6 +23,12 @@ const BOTTOM_SAFE = 72;
 interface OrbPos {
   x: number;
   y: number;
+}
+
+interface AiMemoryItem {
+  memoryId: string;
+  summary: string;
+  updateTime: number;
 }
 
 function getOrbSize() {
@@ -45,7 +51,6 @@ function getDefaultPos(): OrbPos {
   if (typeof window === "undefined") return { x: 0, y: 0 };
   const size = getOrbSize();
   const isMobile = window.innerWidth < 768;
-  // 默认放在右侧偏上，完全避开移动端底部导航栏与聊天发送按钮
   const defaultBottom = isMobile ? 156 : 112;
   return clampPos(
     window.innerWidth - size - (isMobile ? 14 : 24),
@@ -54,14 +59,29 @@ function getDefaultPos(): OrbPos {
 }
 
 export function FloatingAiOrb() {
-  const [open, setOpen] = useState(false);
-  const [query, setQuery] = useState("");
-  const [answer, setAnswer] = useState<string>("");
-  const [pos, setPos] = useState<OrbPos | null>(null);
-  const [dragging, setDragging] = useState(false);
+  const { client } = useMistoSdk();
+  const activeCosmosKey = useAtomValue(activeCosmosKeyAtom);
+  const activeChannelId = useAtomValue(activeChannelIdAtom);
+  const channelMessages = useAtomValue(channelMessagesAtom);
+  const [aiRequest, setAiRequest] = useAtom(aiPanelRequestAtom);
   const setSpaceTab = useSetAtom(activeSpaceTabAtom);
   const setToast = useSetAtom(toastAtom);
 
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [answer, setAnswer] = useState<string>("");
+  const [answerMeta, setAnswerMeta] = useState<string>("");
+  const [lastMode, setLastMode] = useState<"chat" | "summarize" | "chatToPost">("chat");
+  const [running, setRunning] = useState(false);
+  const [errorText, setErrorText] = useState("");
+  const [persona, setPersona] = useState<{ name: string; bio: string } | null>(null);
+  const [memoryOpen, setMemoryOpen] = useState(false);
+  const [memoryLoading, setMemoryLoading] = useState(false);
+  const [memories, setMemories] = useState<AiMemoryItem[]>([]);
+  const [pos, setPos] = useState<OrbPos | null>(null);
+  const [dragging, setDragging] = useState(false);
+
+  const abortCtrlRef = useRef<AbortController | null>(null);
   const dragRef = useRef<{
     pointerId: number;
     startX: number;
@@ -72,7 +92,138 @@ export function FloatingAiOrb() {
   } | null>(null);
   const suppressClickRef = useRef(false);
 
-  // 初始化位置（优先读本地记忆，否则落在避开发送按钮的默认位）
+  const buildRecentTurns = useCallback(() => {
+    return channelMessages
+      .filter((m) => !m.recalled && !m.isImage && m.text.trim().length > 0)
+      .slice(-20)
+      .map((m) => ({
+        senderId: m.authorId,
+        senderName: m.author,
+        role: 0 as const,
+        content: m.text.trim(),
+        ...(m.sentAtMs ? { sendTime: m.sentAtMs } : {}),
+      }));
+  }, [channelMessages]);
+
+  const stopInflight = useCallback(() => {
+    abortCtrlRef.current?.abort();
+    abortCtrlRef.current = null;
+    setRunning(false);
+  }, []);
+
+  const executeSkill = useCallback(
+    async (mode: "chat" | "summarize" | "chatToPost", inputText?: string) => {
+      abortCtrlRef.current?.abort();
+      const ctrl = new AbortController();
+      abortCtrlRef.current = ctrl;
+      setRunning(true);
+      setErrorText("");
+      setLastMode(mode);
+
+      if (!client) {
+        setRunning(false);
+        setAnswer("请先登录后使用奇点 AI 实时能力。");
+        setAnswerMeta("");
+        return;
+      }
+
+      const recentTurns = buildRecentTurns();
+      const cmtyId = activeCosmosKey || undefined;
+      const channelId = activeChannelId || undefined;
+
+      try {
+        const res =
+          mode === "summarize"
+            ? await client.ai.summarizeChannel(
+                {
+                  cmtyId,
+                  channelId,
+                  ...(inputText?.trim() ? { inputText: inputText.trim() } : {}),
+                  ...(recentTurns.length > 0
+                    ? { recentTurns }
+                    : { inputText: inputText?.trim() || "请总结当前频道讨论要点" }),
+                },
+                { signal: ctrl.signal },
+              )
+            : mode === "chatToPost"
+              ? await client.ai.chatToPost(
+                  {
+                    cmtyId,
+                    channelId,
+                    ...(inputText?.trim() ? { inputText: inputText.trim() } : {}),
+                    ...(recentTurns.length > 0
+                      ? { recentTurns }
+                      : { inputText: inputText?.trim() || "请整理一份结构化干货草稿" }),
+                  },
+                  { signal: ctrl.signal },
+                )
+              : await client.ai.chatReply(
+                  {
+                    cmtyId,
+                    channelId,
+                    inputText: inputText?.trim() || "你好",
+                    ...(recentTurns.length > 0 ? { recentTurns } : {}),
+                  },
+                  { signal: ctrl.signal },
+                );
+
+        if (ctrl.signal.aborted) return;
+        const text =
+          res.fullText?.trim() ||
+          res.segments?.map((s) => s.text).filter(Boolean).join("\n") ||
+          "（AI 未返回文本内容）";
+        setAnswer(text);
+        const metaParts = [
+          res.personaName || persona?.name || "奇点 AI",
+          res.costMs ? `${(res.costMs / 1000).toFixed(1)}s` : "",
+        ].filter(Boolean);
+        setAnswerMeta(metaParts.join(" · "));
+      } catch (err) {
+        if (ctrl.signal.aborted) return;
+        const msg = err instanceof Error ? err.message : "AI 服务暂不可用，请稍后重试";
+        setErrorText(msg);
+      } finally {
+        if (abortCtrlRef.current === ctrl) {
+          abortCtrlRef.current = null;
+          setRunning(false);
+        }
+      }
+    },
+    [client, activeCosmosKey, activeChannelId, buildRecentTurns, persona?.name],
+  );
+
+  // 打开面板时拉取当前生效 AI 人设（APP / CMTY / CHANNEL 继承解析）
+  useEffect(() => {
+    if (!open || !client) return;
+    let cancelled = false;
+    void client.ai
+      .getPersona({
+        ...(activeCosmosKey ? { cmtyId: activeCosmosKey } : {}),
+        ...(activeChannelId ? { channelId: activeChannelId } : {}),
+      })
+      .then((p) => {
+        if (!cancelled && p?.name) {
+          setPersona({ name: p.name, bio: p.bio || "" });
+        }
+      })
+      .catch(() => {
+        /* 忽略未配置自定义人设 */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, client, activeCosmosKey, activeChannelId]);
+
+  // 响应外部入口（如频道顶栏「AI 摘要」「聊转干货」）唤起并立即执行
+  useEffect(() => {
+    if (!aiRequest || !featureFlags.enableAi) return;
+    setOpen(true);
+    const { mode = "chat", prompt } = aiRequest;
+    setAiRequest(null);
+    void executeSkill(mode, prompt);
+  }, [aiRequest, setAiRequest, executeSkill]);
+
+  // 初始化光球位置
   useEffect(() => {
     if (!featureFlags.enableAi || typeof window === "undefined") return;
     let initial = getDefaultPos();
@@ -80,7 +231,10 @@ export function FloatingAiOrb() {
       const raw = window.localStorage.getItem(POS_STORAGE_KEY);
       if (raw) {
         const saved = JSON.parse(raw) as { side?: "left" | "right"; yRatio?: number };
-        if (typeof saved.yRatio === "number" && (saved.side === "left" || saved.side === "right")) {
+        if (
+          typeof saved.yRatio === "number" &&
+          (saved.side === "left" || saved.side === "right")
+        ) {
           const size = getOrbSize();
           const x = saved.side === "left" ? EDGE_MARGIN : window.innerWidth - size - EDGE_MARGIN;
           initial = clampPos(x, saved.yRatio * window.innerHeight);
@@ -163,7 +317,6 @@ export function FloatingAiOrb() {
     if (state.moved) {
       suppressClickRef.current = true;
       setDragging(false);
-      // 松手时自动吸附到最近的左/右边缘，不遮挡中间消息流
       const size = getOrbSize();
       const cur = clampPos(
         state.originX + (e.clientX - state.startX),
@@ -179,15 +332,44 @@ export function FloatingAiOrb() {
     }
   }
 
-  function runAction(text: string, customReply?: string, gotoForum?: boolean) {
-    setAnswer(
-      customReply ??
-        `奇点 AI：针对「${text}」，已结合当前社群上下文整理出可执行建议（接入后端 LLM 后将返回实时流式回答）。`,
-    );
-    if (gotoForum) {
-      setSpaceTab("forum");
-      setToast("已跳转至干货沉淀区");
+  async function toggleMemory() {
+    if (memoryOpen) {
+      setMemoryOpen(false);
+      return;
     }
+    setMemoryOpen(true);
+    if (!client) return;
+    setMemoryLoading(true);
+    try {
+      const list = await client.ai.getMyMemory();
+      setMemories(
+        (list ?? []).map((m) => ({
+          memoryId: m.memoryId,
+          summary: m.summary,
+          updateTime: m.updateTime,
+        })),
+      );
+    } catch {
+      setMemories([]);
+    } finally {
+      setMemoryLoading(false);
+    }
+  }
+
+  async function handleClearMemory() {
+    if (!client) return;
+    try {
+      await client.ai.clearMyMemory();
+      setMemories([]);
+      setToast("已清空我的 AI 记忆");
+    } catch (err) {
+      setToast(err instanceof Error ? `清空失败：${err.message}` : "清空记忆失败");
+    }
+  }
+
+  function handleClose() {
+    stopInflight();
+    setOpen(false);
   }
 
   return (
@@ -230,14 +412,38 @@ export function FloatingAiOrb() {
 
       <Dialog
         open={open}
-        onClose={() => setOpen(false)}
-        title="奇点 AI 指令面板"
-        subtitle="随时总结频道、翻译对话或整理干货（快捷键 ⌘K）"
+        onClose={handleClose}
+        title={persona?.name ? `${persona.name} · AI 指令面板` : "奇点 AI 指令面板"}
+        subtitle={
+          persona?.bio || "随时总结频道讨论、聊转干货草稿或直接问答（快捷键 ⌘K）"
+        }
         size="md"
         footer={
-          <Button variant="ghost" onClick={() => setOpen(false)}>
-            关闭
-          </Button>
+          <div className="flex w-full items-center justify-between gap-2">
+            {client ? (
+              <button
+                type="button"
+                onClick={() => void toggleMemory()}
+                className="inline-flex cursor-pointer items-center gap-1.5 text-[12px] text-[var(--e-muted)] transition hover:text-[var(--e-accent)]"
+              >
+                <Brain className="h-3.5 w-3.5" />
+                <span>{memoryOpen ? "收起我的记忆" : "我的 AI 记忆"}</span>
+              </button>
+            ) : (
+              <span />
+            )}
+            <div className="flex items-center gap-2">
+              {running && (
+                <Button variant="glass" size="sm" onClick={stopInflight}>
+                  <Square className="h-3 w-3" />
+                  停止
+                </Button>
+              )}
+              <Button variant="ghost" onClick={handleClose}>
+                关闭
+              </Button>
+            </div>
+          </div>
         }
       >
         <div className="space-y-3.5">
@@ -246,36 +452,121 @@ export function FloatingAiOrb() {
             <input
               value={query}
               onChange={(e) => setQuery(e.target.value)}
+              disabled={running}
               onKeyDown={(e) => {
                 if (e.nativeEvent.isComposing || e.keyCode === 229) return;
-                if (e.key === "Enter" && query.trim()) {
+                if (e.key === "Enter" && query.trim() && !running) {
                   e.preventDefault();
-                  runAction(query.trim());
+                  const q = query.trim();
                   setQuery("");
+                  void executeSkill("chat", q);
                 }
               }}
-              placeholder="输入指令或问题，回车执行…"
-              className="h-10 flex-1 bg-transparent text-[13px] text-[var(--e-ink)] outline-none"
+              placeholder="输入问题或指令，回车调用奇点 AI…"
+              className="h-10 flex-1 bg-transparent text-[13px] text-[var(--e-ink)] outline-none disabled:opacity-60"
             />
           </div>
 
-          <div className="space-y-1.5">
-            {QUICK_ACTIONS.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => runAction(item.label, item.reply, item.id === "post")}
-                className="flex w-full cursor-pointer items-center justify-between rounded-[9px] border border-[var(--e-border)] bg-[var(--e-surface)] px-3 py-2.5 text-left text-[12.5px] text-[var(--e-ink)] transition hover:border-[var(--e-accent)] hover:bg-[var(--e-hover)]"
-              >
-                <span>{item.label}</span>
-                <Sparkles className="h-3.5 w-3.5 shrink-0 text-[var(--e-accent)]" />
-              </button>
-            ))}
+          <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+            <button
+              type="button"
+              disabled={running}
+              onClick={() => void executeSkill("summarize", "总结当前频道最近 20 条讨论要点")}
+              className="flex cursor-pointer items-center justify-between rounded-[9px] border border-[var(--e-border)] bg-[var(--e-surface)] px-3 py-2.5 text-left text-[12.5px] text-[var(--e-ink)] transition hover:border-[var(--e-accent)] hover:bg-[var(--e-hover)] disabled:opacity-50"
+            >
+              <span>总结当前频道最近讨论</span>
+              <Sparkles className="h-3.5 w-3.5 shrink-0 text-[var(--e-accent)]" />
+            </button>
+            <button
+              type="button"
+              disabled={running}
+              onClick={() => void executeSkill("chatToPost", "把今天精华讨论整理成干货草稿")}
+              className="flex cursor-pointer items-center justify-between rounded-[9px] border border-[var(--e-border)] bg-[var(--e-surface)] px-3 py-2.5 text-left text-[12.5px] text-[var(--e-ink)] transition hover:border-[var(--e-accent)] hover:bg-[var(--e-hover)] disabled:opacity-50"
+            >
+              <span>精华讨论转干货草稿</span>
+              <Sparkles className="h-3.5 w-3.5 shrink-0 text-[var(--e-accent)]" />
+            </button>
           </div>
 
-          {answer && (
-            <div className="rounded-[12px] border border-[var(--e-ai-border)] [background:var(--e-ai-soft)] p-3.5 text-[12.5px] leading-relaxed text-[var(--e-ink)]">
-              {answer}
+          {running && (
+            <div className="flex items-center gap-2 rounded-[12px] border border-[var(--e-ai-border)] [background:var(--e-ai-soft)] px-3.5 py-3 text-[12.5px] text-[var(--e-ink2)]">
+              <Loader2 className="h-4 w-4 animate-spin text-[var(--e-accent)]" />
+              <span>奇点 AI 正在结合上下文思考中…</span>
+            </div>
+          )}
+
+          {errorText && (
+            <div className="rounded-[12px] border border-[var(--e-danger)]/25 bg-[var(--e-danger-soft)] px-3.5 py-2.5 text-[12px] text-[var(--e-danger)]">
+              调用失败：{errorText}
+            </div>
+          )}
+
+          {answer && !running && (
+            <div className="space-y-2 rounded-[12px] border border-[var(--e-ai-border)] [background:var(--e-ai-soft)] p-3.5 text-[12.5px] leading-relaxed text-[var(--e-ink)]">
+              <div className="max-h-60 overflow-y-auto whitespace-pre-wrap">{answer}</div>
+              <div className="flex items-center justify-between border-t border-[var(--e-border)] pt-2 text-[11px] text-[var(--e-muted)]">
+                <span>{answerMeta || "奇点 AI"}</span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void navigator.clipboard?.writeText(answer);
+                      setToast("已复制 AI 生成内容");
+                    }}
+                    className="inline-flex cursor-pointer items-center gap-1 hover:text-[var(--e-accent)]"
+                  >
+                    <Copy className="h-3 w-3" />
+                    复制
+                  </button>
+                  {lastMode === "chatToPost" && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSpaceTab("forum");
+                        setOpen(false);
+                        setToast("已切换至干货区，可直接粘贴发布");
+                      }}
+                      className="cursor-pointer font-medium text-[var(--e-accent)] hover:underline"
+                    >
+                      前往干货区 →
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {memoryOpen && (
+            <div className="space-y-2 rounded-[12px] border border-[var(--e-border)] bg-[var(--e-subtle)] p-3 text-[12px]">
+              <div className="flex items-center justify-between">
+                <span className="font-semibold text-[var(--e-ink)]">我的 AI 记忆卡片</span>
+                {memories.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => void handleClearMemory()}
+                    className="inline-flex cursor-pointer items-center gap-1 text-[11px] text-[var(--e-danger)] hover:underline"
+                  >
+                    <Trash2 className="h-3 w-3" />
+                    清空记忆
+                  </button>
+                )}
+              </div>
+              {memoryLoading ? (
+                <div className="py-3 text-center text-[var(--e-muted)]">正在加载记忆…</div>
+              ) : memories.length === 0 ? (
+                <div className="py-3 text-center text-[var(--e-muted)]">暂无已记录的记忆卡片</div>
+              ) : (
+                <div className="max-h-40 space-y-1.5 overflow-y-auto">
+                  {memories.map((m) => (
+                    <div
+                      key={m.memoryId}
+                      className="rounded-lg bg-[var(--e-surface)] px-2.5 py-2 text-[11.5px] leading-relaxed text-[var(--e-ink2)]"
+                    >
+                      {m.summary}
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           )}
         </div>

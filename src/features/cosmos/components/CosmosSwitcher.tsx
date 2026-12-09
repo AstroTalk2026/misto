@@ -49,6 +49,7 @@ export function CosmosSwitcher({
   const [createOpen, setCreateOpen] = useState(false);
   const [createPrompt, setCreatePrompt] = useState("");
   const [createVis, setCreateVis] = useState<"私密" | "公开">("私密");
+  const [creatingCosmos, setCreatingCosmos] = useState(false);
   const [leaveConfirmOpen, setLeaveConfirmOpen] = useState(false);
 
   if (onOpenDiscoverRef) onOpenDiscoverRef.current = () => setDiscoverOpen(true);
@@ -104,19 +105,122 @@ export function CosmosSwitcher({
   };
 
   const handleCreateCosmos = async () => {
+    if (creatingCosmos) return;
     const clean = createPrompt.trim();
-    const name = clean ? clean.slice(0, 18) : "我的兴趣社群";
+    let name = clean ? clean.slice(0, 18) : "我的兴趣社群";
+    let description = clean || "由 Misto 创建的专属兴趣空间";
+    let channelStructure: Array<{
+      groupName: string;
+      channelName: string;
+      channelType: 0 | 1;
+    }> = [
+      { groupName: "交流频道", channelName: "综合大厅", channelType: 0 },
+      { groupName: "交流频道", channelName: "干货沉淀", channelType: 0 },
+      { groupName: "语音交流", channelName: "主题语音房", channelType: 1 },
+    ];
+
     if (client) {
+      setCreatingCosmos(true);
       try {
+        // 若开启 AI 且用户输入了社群描述，调用 @astro/sdk@1.1.5 client.ai.bootstrapUniverse 生成蓝图
+        if (featureFlags.enableAi && clean) {
+          try {
+            const blueprint = await client.ai.bootstrapUniverse(clean, { timeoutMs: 20_000 });
+            const rawJson = blueprint.structuredJson?.trim();
+            if (rawJson) {
+              const parsed = JSON.parse(rawJson) as {
+                name?: string;
+                communityName?: string;
+                title?: string;
+                description?: string;
+                desc?: string;
+                channels?: Array<{
+                  groupName?: string;
+                  category?: string;
+                  channelName?: string;
+                  name?: string;
+                  channelType?: number | string;
+                  type?: number | string;
+                }>;
+                channelStructure?: Array<{
+                  groupName?: string;
+                  channelName?: string;
+                  channelType?: number | string;
+                }>;
+                groups?: Array<{
+                  groupName?: string;
+                  name?: string;
+                  channels?: Array<{
+                    channelName?: string;
+                    name?: string;
+                    channelType?: number | string;
+                    type?: number | string;
+                  }>;
+                }>;
+              };
+              const aiName = (parsed.name || parsed.communityName || parsed.title || "").trim();
+              if (aiName) name = aiName.slice(0, 24);
+              const aiDesc = (parsed.description || parsed.desc || "").trim();
+              if (aiDesc) description = aiDesc.slice(0, 200);
+
+              const extracted: Array<{
+                groupName: string;
+                channelName: string;
+                channelType: 0 | 1;
+              }> = [];
+              const flat = parsed.channelStructure ?? parsed.channels ?? [];
+              for (const item of flat) {
+                const rawItem = item as {
+                  groupName?: string;
+                  category?: string;
+                  channelName?: string;
+                  name?: string;
+                  channelType?: number | string;
+                  type?: number | string;
+                };
+                const chName = (rawItem.channelName || rawItem.name || "").trim();
+                if (!chName) continue;
+                const grpName = (rawItem.groupName || rawItem.category || "交流频道").trim();
+                const rawType = rawItem.channelType ?? rawItem.type ?? 0;
+                const isVoice =
+                  rawType === 1 || String(rawType).toLowerCase().includes("voice");
+                extracted.push({
+                  groupName: grpName,
+                  channelName: chName,
+                  channelType: isVoice ? 1 : 0,
+                });
+              }
+              if (extracted.length === 0 && Array.isArray(parsed.groups)) {
+                for (const g of parsed.groups) {
+                  const grpName = (g.groupName || g.name || "交流频道").trim();
+                  for (const ch of g.channels ?? []) {
+                    const chName = (ch.channelName || ch.name || "").trim();
+                    if (!chName) continue;
+                    const rawType = ch.channelType ?? ch.type ?? 0;
+                    const isVoice =
+                      rawType === 1 || String(rawType).toLowerCase().includes("voice");
+                    extracted.push({
+                      groupName: grpName,
+                      channelName: chName,
+                      channelType: isVoice ? 1 : 0,
+                    });
+                  }
+                }
+              }
+              if (extracted.length > 0) {
+                channelStructure = extracted.slice(0, 12);
+              }
+            }
+          } catch {
+            /* AI 蓝图服务不可用或超时时无缝降级为默认初始频道结构 */
+          }
+        }
+
         const created = await client.cmty.create({
           name,
-          description: clean || "由 Misto 创建的专属兴趣空间",
+          description,
           visibility: createVis === "私密" ? "private" : "public",
-          channelStructure: [
-            { groupName: "交流频道", channelName: "综合大厅", channelType: 0 },
-            { groupName: "交流频道", channelName: "干货沉淀", channelType: 0 },
-            { groupName: "语音交流", channelName: "主题语音房", channelType: 1 },
-          ],
+          channelStructure,
         });
         const mapped = mapCommunityToCosmos(created, true, 0);
         setCosmosList((prev) => [mapped, ...prev]);
@@ -129,6 +233,8 @@ export function CosmosSwitcher({
       } catch (err) {
         notify(err instanceof Error ? `创建失败：${err.message}` : "创建社群失败");
         return;
+      } finally {
+        setCreatingCosmos(false);
       }
     }
     const key = `custom_${Date.now()}`;
@@ -384,11 +490,11 @@ export function CosmosSwitcher({
               onChange={setCreateVis}
             />
             <div className="flex items-center gap-2">
-              <Button variant="glass" onClick={() => setCreateOpen(false)}>
+              <Button variant="glass" disabled={creatingCosmos} onClick={() => setCreateOpen(false)}>
                 取消
               </Button>
-              <Button variant="primary" onClick={handleCreateCosmos}>
-                生成并进入
+              <Button variant="primary" disabled={creatingCosmos} onClick={() => void handleCreateCosmos()}>
+                {creatingCosmos ? "AI 规划并创建中…" : "生成并进入"}
               </Button>
             </div>
           </div>

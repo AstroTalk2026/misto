@@ -15,11 +15,18 @@ export interface NotifPreferences {
   dnd: boolean;
 }
 
+export interface AiPanelRequest {
+  mode?: "chat" | "summarize" | "chatToPost";
+  prompt?: string;
+  nonce: number;
+}
+
 export const themeAtom = atom<ThemeMode>("light");
 export const localeAtom = atom<LocaleCode>("zh");
 export const drawerAtom = atom<DrawerTab>(null);
 export const activeSpaceTabAtom = atom<SpaceTab>("channel");
 export const hubOpenAtom = atom<boolean>(false);
+export const aiPanelRequestAtom = atom<AiPanelRequest | null>(null);
 export const notifPrefsAtom = atom<NotifPreferences>({
   mentionPush: true,
   soundEnabled: true,

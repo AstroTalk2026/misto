@@ -100,6 +100,8 @@ export function ForumWorkspace({ onOpenManagePosts, onReportPost }: ForumWorkspa
   const [draftTitle, setDraftTitle] = useState("");
   const [draftBody, setDraftBody] = useState("");
   const [draftPreviewable, setDraftPreviewable] = useState(true);
+  const [polishingDraft, setPolishingDraft] = useState(false);
+  const [digestingPostId, setDigestingPostId] = useState<string | null>(null);
 
   const canManagePosts = hasPermission(persona, "manage_posts", roles);
   const allKnownPosts =
@@ -660,20 +662,74 @@ export function ForumWorkspace({ onOpenManagePosts, onReportPost }: ForumWorkspa
     setToast("评论已删除");
   }
 
-  function polishDraft() {
-    if (!draftTitle.trim() && !draftBody.trim()) {
-      setDraftTitle("3 分钟搞定出海短剧前 3 秒钩子：实测高完播模板");
-      setDraftBody(
-        "1. 第一帧直接抛出核心冲突结果，省去冗长铺垫；\n2. 12 秒左右安排第一次情绪反转，留住信息流滑动用户；\n3. 单集结尾留一句强悬念台词，提高下一集连看率。",
-      );
-      setToast("奇点 AI 已生成干货草稿");
+  async function polishDraft() {
+    if (polishingDraft) return;
+    const rawInput = [draftTitle.trim(), draftBody.trim()].filter(Boolean).join("\n\n");
+    if (!client) {
+      if (!rawInput) {
+        setToast("请先输入标题或正文草稿");
+        return;
+      }
+      setToast("请先登录后使用奇点 AI 润色");
       return;
     }
-    setDraftBody(
-      (prev) =>
-        `${prev.trim()}\n\n【AI 结构化提炼】建议前置核心结论，并附上 1 个可复用的对比案例，方便社友快速收藏复盘。`,
-    );
-    setToast("奇点 AI 已完成结构润色");
+    if (!rawInput) {
+      setToast("请先输入标题或正文草稿，再点击 AI 润色");
+      return;
+    }
+    setPolishingDraft(true);
+    try {
+      const targetChannelId =
+        draftChannelId || articleChannels[0]?.id || textChannels[0]?.id || undefined;
+      const res = await client.ai.polishPost({
+        cmtyId: activeCosmosKey || undefined,
+        channelId: targetChannelId,
+        inputText: rawInput,
+      });
+      const polished = res.fullText?.trim();
+      if (polished) {
+        setDraftBody(polished);
+        setToast("奇点 AI 已完成干货润色");
+      } else {
+        setToast("AI 未返回润色内容，请稍后重试");
+      }
+    } catch (err) {
+      setToast(err instanceof Error ? `AI 润色失败：${err.message}` : "AI 润色失败");
+    } finally {
+      setPolishingDraft(false);
+    }
+  }
+
+  async function generatePostDigest(post: ForumPost) {
+    if (!client || digestingPostId === post.id) return;
+    const inputText = [post.title, post.body || post.aiSummary].filter(Boolean).join("\n\n");
+    if (!inputText.trim()) return;
+    setDigestingPostId(post.id);
+    try {
+      const res = await client.ai.digestPost({
+        cmtyId: activeCosmosKey || undefined,
+        channelId: post.channelId || undefined,
+        postId: post.id,
+        inputText,
+      });
+      const summary = res.fullText?.trim();
+      if (summary) {
+        setPosts((prev) =>
+          prev.map((p) => (p.id === post.id ? { ...p, aiSummary: summary } : p)),
+        );
+        setMyCollectionPosts((prev) =>
+          prev.map((p) => (p.id === post.id ? { ...p, aiSummary: summary } : p)),
+        );
+        setStandalonePost((prev) =>
+          prev && prev.id === post.id ? { ...prev, aiSummary: summary } : prev,
+        );
+        setToast("已生成 AI 30 秒省流摘要");
+      }
+    } catch (err) {
+      setToast(err instanceof Error ? `AI 摘要失败：${err.message}` : "AI 摘要服务暂不可用");
+    } finally {
+      setDigestingPostId(null);
+    }
   }
 
   async function publishPost() {
@@ -996,9 +1052,22 @@ export function ForumWorkspace({ onOpenManagePosts, onReportPost }: ForumWorkspa
           </h1>
 
           {featureFlags.enableAi && (
-            <div className="mt-4 rounded-[12px] border border-[var(--e-border)] bg-[var(--e-ai-soft)] px-3.5 py-2.5 text-[12.5px] leading-relaxed text-[var(--e-text-2)]">
-              <span className="mr-1.5 font-semibold text-[var(--e-ai)]">AI 30 秒摘要</span>
-              {activePost.aiSummary}
+            <div className="mt-4 flex items-start justify-between gap-3 rounded-[12px] border border-[var(--e-border)] bg-[var(--e-ai-soft)] px-3.5 py-2.5 text-[12.5px] leading-relaxed text-[var(--e-text-2)]">
+              <div className="min-w-0 flex-1 whitespace-pre-wrap">
+                <span className="mr-1.5 font-semibold text-[var(--e-ai)]">AI 30 秒摘要</span>
+                {activePost.aiSummary || "点击右侧按钮，用奇点 AI 提炼本帖核心要点。"}
+              </div>
+              {client && (
+                <button
+                  type="button"
+                  disabled={digestingPostId === activePost.id}
+                  onClick={() => void generatePostDigest(activePost)}
+                  className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-md border border-[var(--e-ai-border)] bg-[var(--e-surface)] px-2 py-1 text-[11px] font-medium text-[var(--e-ai)] transition hover:bg-[var(--e-hover)] disabled:opacity-50"
+                >
+                  <Sparkles className="h-3 w-3" />
+                  <span>{digestingPostId === activePost.id ? "提炼中…" : "AI 提炼"}</span>
+                </button>
+              )}
             </div>
           )}
 
@@ -1452,9 +1521,14 @@ export function ForumWorkspace({ onOpenManagePosts, onReportPost }: ForumWorkspa
                   className="h-9 flex-1 rounded-[9px] border border-[var(--e-border)] bg-[var(--e-surface-soft)] px-3 text-[13px] text-[var(--e-text)] outline-none focus:border-[var(--e-accent)]"
                 />
                 {featureFlags.enableAi && (
-                  <Button variant="ai" size="sm" onClick={polishDraft}>
+                  <Button
+                    variant="ai"
+                    size="sm"
+                    disabled={polishingDraft}
+                    onClick={() => void polishDraft()}
+                  >
                     <Sparkles className="h-3.5 w-3.5" />
-                    润色
+                    {polishingDraft ? "润色中…" : "AI 润色"}
                   </Button>
                 )}
               </div>

@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import {
   activeSpaceTabAtom,
+  aiPanelRequestAtom,
   drawerAtom,
   hubOpenAtom,
   type SpaceTab,
@@ -85,6 +86,7 @@ function MistoShellInner() {
   const [spaceTab, setSpaceTab] = useAtom(activeSpaceTabAtom);
   const t = useMistoT();
   const setDrawer = useSetAtom(drawerAtom);
+  const setAiPanelRequest = useSetAtom(aiPanelRequestAtom);
 
   const persona = useAtomValue(personaAtom);
   const roles = useAtomValue(rolesAtom);
@@ -457,9 +459,15 @@ function MistoShellInner() {
         ) : spaceTab === "channel" ? (
           <ChannelWorkspace
             onOpenReport={(t) => setReportTarget(t)}
-            onOpenAi={(prefill) =>
-              setToast(prefill ? `已向奇点 AI 发送：${prefill}` : "可按 ⌘K 或点右下角光球唤起奇点 AI")
-            }
+            onOpenAi={(prefill) => {
+              const mode =
+                prefill?.includes("干货") || prefill?.includes("草稿")
+                  ? "chatToPost"
+                  : prefill?.includes("总结") || prefill?.includes("摘要")
+                    ? "summarize"
+                    : "chat";
+              setAiPanelRequest({ mode, prompt: prefill, nonce: Date.now() });
+            }}
             onOpenManageChannels={() => openManage("channels")}
           />
         ) : spaceTab === "forum" ? (
