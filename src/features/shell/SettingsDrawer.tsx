@@ -60,6 +60,7 @@ import {
 import { MistoAvatar } from "@/shared/ui/MistoAvatar";
 import { SegmentedControl } from "@/shared/ui/SegmentedControl";
 import { Switch } from "@/shared/ui/Switch";
+import { ChatImageBubble } from "@/shared/ui/ChatImageBubble";
 import type { ReportTarget } from "@/features/safety/ReportDialog";
 import { GlobalBookmarksDialog } from "@/features/forum/components/GlobalBookmarksDialog";
 import { useMistoSdk } from "@/adapters/sdk/MistoSdkProvider";
@@ -209,6 +210,7 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
   const [deleteFriendTarget, setDeleteFriendTarget] = useState<{ id: string; name: string } | null>(null);
   const [deletingFriend, setDeletingFriend] = useState(false);
   const dmScrollRef = useRef<HTMLDivElement | null>(null);
+  const localDmImageUrlsRef = useRef<Map<string, string>>(new Map());
 
   const canApproveJoin = hasPermission(persona, "approve_join", roles);
   const isMessagesTab = drawer === "messages";
@@ -656,6 +658,7 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
       retryLocalId || `dm_img_local_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
     const existing = pendingDmImageFilesRef.current.get(localId);
     const previewUrl = existing?.previewUrl || URL.createObjectURL(file);
+    localDmImageUrlsRef.current.set(localId, previewUrl);
     pendingDmImageFilesRef.current.set(localId, {
       file,
       previewUrl,
@@ -708,6 +711,9 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
       });
       const serverMsgId = res.serverMsgId;
       convId = res.convId || convId;
+      if (serverMsgId) {
+        localDmImageUrlsRef.current.set(serverMsgId, previewUrl);
+      }
       markSelfMessageSent(convId || targetPeerId);
       markSelfMessageId(serverMsgId);
       setPeers((prev) =>
@@ -733,13 +739,6 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
         ),
       );
       pendingDmImageFilesRef.current.delete(localId);
-      window.setTimeout(() => {
-        try {
-          URL.revokeObjectURL(previewUrl);
-        } catch {
-          /* 忽略释放失败 */
-        }
-      }, 5000);
     } catch (err) {
       const rawReason = extractErrorText(err, "图片上传或发送失败");
       const errCode =
@@ -1320,88 +1319,121 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
                         <div
                           className={`flex max-w-[78%] flex-col ${isMe ? "items-end" : "items-start"}`}
                         >
-                          <div className="flex items-center gap-1.5">
-                            {isMe && m.status === "failed" && (
-                              <button
-                                type="button"
-                                title={m.errorText ? `发送失败：${m.errorText}（点击重发）` : "发送失败，点击重发"}
-                                onClick={() => {
-                                  const pendingImg = pendingDmImageFilesRef.current.get(m.id);
-                                  if (pendingImg) {
-                                    void sendDmImage(pendingImg.file, m.id);
-                                    return;
-                                  }
-                                  void sendDm(m.id, m.text);
-                                }}
-                                className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full bg-[var(--e-danger-soft)] px-2 py-0.5 text-[10.5px] font-medium text-[var(--e-danger)] transition hover:bg-[var(--e-danger)] hover:text-white"
-                              >
-                                <AlertCircle className="h-3 w-3" />
-                                <span>重发</span>
-                              </button>
-                            )}
-                            <div
-                              className={`rounded-[16px] px-3.5 py-2.5 text-[13.5px] leading-relaxed shadow-[0_2px_10px_rgba(20,22,31,0.04)] ${
-                                m.recalled
-                                  ? "rounded-[12px] bg-[var(--e-subtle)] text-[12.5px] italic text-[var(--e-muted)] shadow-none"
-                                  : isMe
-                                    ? `rounded-tr-[5px] bg-[var(--e-accent)] text-[var(--e-accent-fg)] ${m.status === "sending" ? "opacity-75" : ""} ${m.status === "failed" ? "ring-1 ring-[var(--e-danger)]/60" : ""}`
-                                    : "rounded-tl-[5px] border border-[var(--e-border)] bg-[var(--e-surface)] text-[var(--e-ink)]"
-                              }`}
-                            >
-                              {(() => {
-                                const imgMatch =
-                                  !m.recalled &&
-                                  m.text
-                                    .trim()
-                                    .match(/^!\[([^\]]*)\]\((blob:[^)\s]+|https?:\/\/[^)\s]+|\/[^)\s]+)\)$/);
-                                if (imgMatch) {
-                                  return (
-                                    <div className="relative overflow-hidden rounded-[10px]">
-                                      <a
-                                        href={imgMatch[2]}
-                                        target="_blank"
-                                        rel="noopener noreferrer"
-                                        className="block"
-                                      >
-                                        <img
-                                          src={imgMatch[2]}
-                                          alt={imgMatch[1] || "图片消息"}
-                                          loading={imgMatch[2].startsWith("blob:") ? "eager" : "lazy"}
-                                          onLoad={() => {
-                                            const el = dmScrollRef.current;
-                                            if (!el || skipDmAutoScrollRef.current) return;
-                                            if (el.scrollHeight - el.scrollTop - el.clientHeight < 480) {
-                                              el.scrollTop = el.scrollHeight;
-                                            }
-                                          }}
-                                          className="block max-h-[240px] max-w-[220px] rounded-[10px] object-cover"
-                                        />
-                                      </a>
-                                      {m.status === "sending" && (
-                                        <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/30">
-                                          <span className="rounded-full bg-black/65 px-2 py-0.5 text-[10.5px] font-medium text-white">
-                                            上传中…
-                                          </span>
-                                        </div>
-                                      )}
-                                    </div>
-                                  );
+                          {(() => {
+                            const imgMatch =
+                              !m.recalled &&
+                              m.text
+                                .trim()
+                                .match(
+                                  /^!\[([^\]]*)\]\((blob:[^)\s]+|https?:\/\/[^)\s]+|\/[^)\s]+)\)$/,
+                                );
+                            if (imgMatch) {
+                              const localFallback =
+                                localDmImageUrlsRef.current.get(m.id) ??
+                                (m.serverMsgId
+                                  ? localDmImageUrlsRef.current.get(m.serverMsgId)
+                                  : undefined);
+                              const retrySend = () => {
+                                const pendingImg = pendingDmImageFilesRef.current.get(m.id);
+                                if (pendingImg) {
+                                  void sendDmImage(pendingImg.file, m.id);
+                                  return;
                                 }
-                                return <div className="whitespace-pre-wrap break-words">{m.text}</div>;
-                              })()}
-                              {m.trans && !m.hideTrans && !m.recalled && (
+                                void sendDm(m.id, m.text);
+                              };
+                              const reloadRemote = async (): Promise<string | null> => {
+                                if (!client || !activePeer.conversationId || !m.serverMsgId) {
+                                  return null;
+                                }
+                                try {
+                                  const bytes = await client.attachment.downloadChatAttachment({
+                                    conversationId: activePeer.conversationId,
+                                    serverMsgId: m.serverMsgId,
+                                    conversationSeq: m.seq ?? 0,
+                                    role: "originalUrl",
+                                    url: imgMatch[2],
+                                    kind: "image",
+                                  });
+                                  if (bytes && bytes.byteLength > 0) {
+                                    const copy = new Uint8Array(bytes.byteLength);
+                                    copy.set(bytes);
+                                    return URL.createObjectURL(new Blob([copy]));
+                                  }
+                                } catch {
+                                  /* 降级走原地址防缓存重试 */
+                                }
+                                return null;
+                              };
+                              return (
+                                <div className="flex items-center gap-1.5">
+                                  <div className="overflow-hidden rounded-[12px] border border-[var(--e-border)] bg-[var(--e-surface)] p-1 shadow-[0_2px_10px_rgba(20,22,31,0.04)]">
+                                    <ChatImageBubble
+                                      src={imgMatch[2]}
+                                      localFallbackUrl={localFallback}
+                                      alt={imgMatch[1] || "图片消息"}
+                                      sendStatus={m.status}
+                                      sendError={m.errorText}
+                                      onRetrySend={isMe ? retrySend : undefined}
+                                      onReloadRemote={reloadRemote}
+                                      maxClassName="max-h-[240px] max-w-[220px]"
+                                      onImageLoad={() => {
+                                        const el = dmScrollRef.current;
+                                        if (!el || skipDmAutoScrollRef.current) return;
+                                        if (
+                                          el.scrollHeight - el.scrollTop - el.clientHeight <
+                                          480
+                                        ) {
+                                          el.scrollTop = el.scrollHeight;
+                                        }
+                                      }}
+                                    />
+                                  </div>
+                                </div>
+                              );
+                            }
+
+                            return (
+                              <div className="flex items-center gap-1.5">
+                                {isMe && m.status === "failed" && (
+                                  <button
+                                    type="button"
+                                    title={
+                                      m.errorText
+                                        ? `发送失败：${m.errorText}（点击重发）`
+                                        : "发送失败，点击重发"
+                                    }
+                                    onClick={() => void sendDm(m.id, m.text)}
+                                    className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full bg-[var(--e-danger-soft)] px-2 py-0.5 text-[10.5px] font-medium text-[var(--e-danger)] transition hover:bg-[var(--e-danger)] hover:text-white"
+                                  >
+                                    <AlertCircle className="h-3 w-3" />
+                                    <span>重发</span>
+                                  </button>
+                                )}
                                 <div
-                                  className={`mt-2 border-t pt-1.5 text-[12px] leading-relaxed ${
-                                    isMe
-                                      ? "border-white/20 text-white/90"
-                                      : "border-[var(--e-border)] text-[var(--e-ink2)]"
+                                  className={`rounded-[16px] px-3.5 py-2.5 text-[13.5px] leading-relaxed shadow-[0_2px_10px_rgba(20,22,31,0.04)] ${
+                                    m.recalled
+                                      ? "rounded-[12px] bg-[var(--e-subtle)] text-[12.5px] italic text-[var(--e-muted)] shadow-none"
+                                      : isMe
+                                        ? `rounded-tr-[5px] bg-[var(--e-accent)] text-[var(--e-accent-fg)] ${m.status === "sending" ? "opacity-75" : ""} ${m.status === "failed" ? "ring-1 ring-[var(--e-danger)]/60" : ""}`
+                                        : "rounded-tl-[5px] border border-[var(--e-border)] bg-[var(--e-surface)] text-[var(--e-ink)]"
                                   }`}
                                 >
-                                  {m.trans}
+                                  <div className="whitespace-pre-wrap break-words">{m.text}</div>
+                                  {m.trans && !m.hideTrans && !m.recalled && (
+                                    <div
+                                      className={`mt-2 border-t pt-1.5 text-[12px] leading-relaxed ${
+                                        isMe
+                                          ? "border-white/20 text-white/90"
+                                          : "border-[var(--e-border)] text-[var(--e-ink2)]"
+                                      }`}
+                                    >
+                                      {m.trans}
+                                    </div>
+                                  )}
                                 </div>
-                              )}
-                            </div>
-                          </div>
+                              </div>
+                            );
+                          })()}
 
                           {m.status === "sending" && (
                             <span className="mt-1 px-1 text-[10.5px] text-[var(--e-muted)]">

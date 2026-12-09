@@ -57,6 +57,7 @@ import { featureFlags } from "@/shared/config/features";
 import { Button } from "@/shared/ui/Button";
 import { Dialog } from "@/shared/ui/Dialog";
 import { MistoAvatar } from "@/shared/ui/MistoAvatar";
+import { ChatImageBubble } from "@/shared/ui/ChatImageBubble";
 import { useMistoSdk } from "@/adapters/sdk/MistoSdkProvider";
 import { markSelfMessageId, markSelfMessageSent } from "@/shared/lib/selfSendGuard";
 import { bridgeTranslate } from "@/adapters/sdk/mistoBridge";
@@ -122,6 +123,7 @@ export function ChannelWorkspace({
   const pendingImageFilesRef = useRef<
     Map<string, { file: File; previewUrl: string; channelId: string }>
   >(new Map());
+  const localChannelImageUrlsRef = useRef<Map<string, string>>(new Map());
   const msgListRef = useRef<HTMLDivElement | null>(null);
   const skipAutoScrollRef = useRef(false);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -494,6 +496,7 @@ export function ChannelWorkspace({
       retryLocalId || `img_local_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
     const existing = pendingImageFilesRef.current.get(localId);
     const previewUrl = existing?.previewUrl || URL.createObjectURL(file);
+    localChannelImageUrlsRef.current.set(localId, previewUrl);
     pendingImageFilesRef.current.set(localId, { file, previewUrl, channelId: targetChannelId });
     const localContent = `![${file.name}](${previewUrl})`;
 
@@ -541,6 +544,10 @@ export function ChannelWorkspace({
       markSelfMessageId(res.serverMsgId);
       markSelfMessageId(res.clientMsgId);
       const serverId = res.serverMsgId || res.clientMsgId || localId;
+      localChannelImageUrlsRef.current.set(serverId, previewUrl);
+      if (res.serverMsgId) {
+        localChannelImageUrlsRef.current.set(res.serverMsgId, previewUrl);
+      }
       setMessages((prev) =>
         prev.map((m) =>
           m.id === localId
@@ -556,13 +563,6 @@ export function ChannelWorkspace({
         ),
       );
       pendingImageFilesRef.current.delete(localId);
-      window.setTimeout(() => {
-        try {
-          URL.revokeObjectURL(previewUrl);
-        } catch {
-          /* 忽略释放失败 */
-        }
-      }, 5000);
     } catch (err) {
       const reason = err instanceof Error ? err.message : "图片上传或发送失败";
       setMessages((prev) =>
@@ -1322,56 +1322,36 @@ export function ChannelWorkspace({
                       .trim()
                       .match(/^!\[([^\]]*)\]\((blob:[^)\s]+|https?:\/\/[^)\s]+|\/[^)\s]+)\)$/);
                     if (imgMatch) {
+                      const localFallback =
+                        localChannelImageUrlsRef.current.get(m.id) ??
+                        (m.serverMsgId
+                          ? localChannelImageUrlsRef.current.get(m.serverMsgId)
+                          : undefined);
                       return (
-                        <div className="relative inline-block overflow-hidden rounded-xl border border-[var(--e-border)] bg-[var(--e-surface-soft)]">
-                          <a
-                            href={imgMatch[2]}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="block"
-                          >
-                            <img
-                              src={imgMatch[2]}
-                              alt={imgMatch[1] || "图片消息"}
-                              loading={imgMatch[2].startsWith("blob:") ? "eager" : "lazy"}
-                              onLoad={() => {
-                                const el = msgListRef.current;
-                                if (!el || skipAutoScrollRef.current) return;
-                                if (el.scrollHeight - el.scrollTop - el.clientHeight < 480) {
-                                  el.scrollTop = el.scrollHeight;
-                                }
-                              }}
-                              className={`block max-h-72 max-w-[300px] object-contain transition ${
-                                m.status === "sending" ? "opacity-70" : ""
-                              }`}
-                            />
-                          </a>
-                          {m.status === "sending" && (
-                            <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/25">
-                              <span className="rounded-full bg-black/65 px-2.5 py-1 text-[11px] font-medium text-white">
-                                上传中…
-                              </span>
-                            </div>
-                          )}
-                          {m.status === "failed" && (
-                            <div className="flex items-center justify-between gap-2 border-t border-[var(--e-danger)]/20 bg-[var(--e-danger-soft)] px-2.5 py-1.5 text-[11px] text-[var(--e-danger)]">
-                              <span className="truncate">{m.errorText || "上传失败"}</span>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  const pendingImg = pendingImageFilesRef.current.get(m.id);
-                                  if (pendingImg) {
-                                    void handleSendImage(pendingImg.file, m.id);
-                                  } else {
-                                    void handleSend(m.id, m.text, m.quote);
-                                  }
-                                }}
-                                className="shrink-0 cursor-pointer rounded bg-[var(--e-danger)] px-2 py-0.5 font-medium text-white hover:brightness-110"
-                              >
-                                重发
-                              </button>
-                            </div>
-                          )}
+                        <div className="inline-block overflow-hidden rounded-xl border border-[var(--e-border)] bg-[var(--e-surface-soft)] p-1">
+                          <ChatImageBubble
+                            src={imgMatch[2]}
+                            localFallbackUrl={localFallback}
+                            alt={imgMatch[1] || "图片消息"}
+                            sendStatus={m.status}
+                            sendError={m.errorText}
+                            maxClassName="max-h-72 max-w-[300px]"
+                            onRetrySend={() => {
+                              const pendingImg = pendingImageFilesRef.current.get(m.id);
+                              if (pendingImg) {
+                                void handleSendImage(pendingImg.file, m.id);
+                              } else {
+                                void handleSend(m.id, m.text, m.quote);
+                              }
+                            }}
+                            onImageLoad={() => {
+                              const el = msgListRef.current;
+                              if (!el || skipAutoScrollRef.current) return;
+                              if (el.scrollHeight - el.scrollTop - el.clientHeight < 480) {
+                                el.scrollTop = el.scrollHeight;
+                              }
+                            }}
+                          />
                         </div>
                       );
                     }
