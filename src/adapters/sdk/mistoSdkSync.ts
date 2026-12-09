@@ -1244,6 +1244,8 @@ export function useMistoSdkSync() {
   ]);
 
   const latestChannelSeqRef = useRef(0);
+  // 记录当前 channelMessages 实际归属的频道 ID，防止切换频道瞬间把上一个频道的消息错写入新频道缓存
+  const loadedChannelIdRef = useRef<string>("");
 
   // 进入“频道”标签页查看当前频道时，清空该频道本地未读红点并持久化
   useEffect(() => {
@@ -1256,14 +1258,16 @@ export function useMistoSdkSync() {
       prev.map((ch) => (ch.id === activeChannelId && ch.unread ? { ...ch, unread: 0 } : ch)),
     );
     if (client && !isVoice) {
-      const seq = latestChannelSeqRef.current;
+      const seq =
+        loadedChannelIdRef.current === activeChannelId ? latestChannelSeqRef.current : 0;
       void client.cmch.markRead(activeChannelId, seq > 0 ? seq : undefined).catch(() => {});
     }
   }, [client, user, activeChannelId, spaceTab, setChannels]);
 
-  // 将当前频道最新消息与翻页状态同步写入内存缓存，确保切回频道 0ms 瞬开
+  // 仅当 channelMessages 确实属于当前 activeChannelId 时，才同步写入内存缓存，杜绝跨频道缓存污染
   useEffect(() => {
-    if (!activeChannelId || channelMessages.length === 0) return;
+    if (!activeChannelId || loadedChannelIdRef.current !== activeChannelId) return;
+    if (channelMessages.length === 0) return;
     const maxSeq = channelMessages.reduce((acc, m) => Math.max(acc, m.seq ?? 0), 0);
     setChannelSnapshotCache(activeChannelId, {
       messages: channelMessages,
@@ -1308,6 +1312,7 @@ export function useMistoSdkSync() {
 
     if (cached && cached.messages.length > 0) {
       // 命中缓存：0ms 立即展示，后台仅做 enterChannel + 增量 pull 补齐新消息
+      loadedChannelIdRef.current = activeChannelId;
       latestChannelSeqRef.current = cached.maxSeq;
       setChannelMessages(cached.messages);
       setChannelHasMore(cached.hasMore);
@@ -1349,7 +1354,8 @@ export function useMistoSdkSync() {
       };
     }
 
-    // 首次进入该频道：立即清空旧频道画面，并行 enterChannel + getHistory
+    // 首次进入该频道：立即清空旧频道画面并重置归属标记，并行 enterChannel + getHistory
+    loadedChannelIdRef.current = "";
     latestChannelSeqRef.current = 0;
     setChannelMessages([]);
     setChannelHasMore(false);
@@ -1362,6 +1368,7 @@ export function useMistoSdkSync() {
         );
         if (!cancelled) {
           const maxSeq = messages.reduce((acc, m) => Math.max(acc, m.seq ?? 0), 0);
+          loadedChannelIdRef.current = activeChannelId;
           latestChannelSeqRef.current = maxSeq;
           setChannelMessages(messages);
           setChannelHasMore(hasMore);
@@ -1373,6 +1380,7 @@ export function useMistoSdkSync() {
         }
       } catch {
         if (!cancelled) {
+          loadedChannelIdRef.current = activeChannelId;
           setChannelMessages([]);
           setChannelHasMore(false);
         }
