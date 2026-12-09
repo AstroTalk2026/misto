@@ -121,7 +121,7 @@ packages:
       protobufjs: ^6.11.4 || ^7.0.0
 
   '@astro/sdk@1.1.5':
-    resolution: {integrity: sha512-57+S8OOcGVSfX9SKZPg0QfKrzUPSQ0Xa1XL+xdSDELGVKplgMUlMbV86ibUFqEvvOrnNZQ2EViX0we9HZpvoTA==, tarball: https://packages.aliyun.com/69d891f943d4694d6a52c111/npm/repo-aocjk/@astro/sdk/-/@astro/sdk-1.1.5.tgz}
+    resolution: {integrity: sha512-Uw5yrFcjznLvnaFsBJDGkm74pow14poz+A2FiBgW5D1iNCGmu24UVrv5+JU5dXuTq6S1Fd8PnpWahhesEQRRWw==, tarball: https://packages.aliyun.com/69d891f943d4694d6a52c111/npm/repo-aocjk/@astro/sdk/-/@astro/sdk-1.1.5.tgz}
     engines: {node: '>=14.0.0'}
     peerDependencies:
       '@astro/proto': 1.1.5

@@ -696,6 +696,11 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
         scene: "dm_image",
         fileName: file.name,
         mimeType: file.type,
+        messageTarget: {
+          type: "single",
+          peerUserId: targetPeerId,
+          ...(convId ? { conversationId: convId } : {}),
+        },
       });
       const url =
         up.url ||

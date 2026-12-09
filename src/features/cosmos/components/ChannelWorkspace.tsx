@@ -532,6 +532,7 @@ export function ChannelWorkspace({
         scene: "message",
         fileName: file.name,
         mimeType: file.type,
+        messageTarget: { type: "channel" },
       });
       const imageUrl =
         uploaded.url ||
