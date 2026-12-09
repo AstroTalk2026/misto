@@ -34,6 +34,7 @@ import { Dialog } from "@/shared/ui/Dialog";
 import { MistoAvatar } from "@/shared/ui/MistoAvatar";
 import { SegmentedControl } from "@/shared/ui/SegmentedControl";
 import { Switch } from "@/shared/ui/Switch";
+import { hubOpenAtom } from "@/shared/state/appAtoms";
 import { useI18n } from "@/shared/i18n";
 import {
   hasPermission,
@@ -97,6 +98,7 @@ export function CosmosManageModal({ open, initialTab = "general", onClose }: Cos
   const members = useAtomValue(cosmosMembersAtom);
   const joinRequests = useAtomValue(joinRequestsAtom);
   const setColdStart = useSetAtom(coldStartModeAtom);
+  const setHubOpen = useSetAtom(hubOpenAtom);
   const setToast = useSetAtom(toastAtom);
 
   const canManageChannels =
@@ -353,7 +355,12 @@ export function CosmosManageModal({ open, initialTab = "general", onClose }: Cos
       const nextJoined = remaining.find((c) => c.joined);
       if (nextJoined) {
         setActiveKey(nextJoined.key);
+        setColdStart(false);
+        setHubOpen(true);
       } else {
+        setActiveKey("");
+        setActiveChannelId("");
+        setHubOpen(false);
         setColdStart(true);
       }
       setDangerAction(null);
