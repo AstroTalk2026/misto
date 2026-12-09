@@ -2,8 +2,9 @@
 /** 新消息到达顶部浮窗：支持私聊 / 频道 / 系统通知即时弹窗预览与一键直达。 */
 import { useEffect } from "react";
 import { createPortal } from "react-dom";
-import { useAtom, useSetAtom } from "jotai";
+import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import { Bell, Hash, MessageCircle, X } from "lucide-react";
+import { formatMessagePreview } from "@/shared/lib/formatMessagePreview";
 import {
   activeChannelIdAtom,
   activeCosmosKeyAtom,
@@ -14,12 +15,13 @@ import {
   incomingAlertsAtom,
   type IncomingMessageAlert,
 } from "@/features/cosmos/model/mistoStore";
-import { activeSpaceTabAtom, drawerAtom, hubOpenAtom } from "@/shared/state/appAtoms";
+import { activeSpaceTabAtom, drawerAtom, hubOpenAtom, localeAtom } from "@/shared/state/appAtoms";
 
 const ALERT_TTL_MS = 5200;
 
 export function IncomingMessageBanner() {
   const [alerts, setAlerts] = useAtom(incomingAlertsAtom);
+  const locale = useAtomValue(localeAtom);
   const setDrawer = useSetAtom(drawerAtom);
   const setActivePeerId = useSetAtom(activeDmPeerIdAtom);
   const setPeers = useSetAtom(dmPeersAtom);
@@ -121,7 +123,7 @@ export function IncomingMessageBanner() {
                 </div>
               )}
               <p className="mt-1 line-clamp-2 text-[12px] leading-snug text-[var(--e-ink2)]">
-                {item.body}
+                {formatMessagePreview(item.body, locale)}
               </p>
             </div>
             <button

@@ -230,5 +230,6 @@
   "cold_card_create_desc": "10 秒搭建专属文字频道、干货区与语音房。",
   "cold_card_dm_title": "1 对 1 好友私聊",
   "cold_card_dm_desc": "不加入社群也能直接和好友聊天或发起语音通话。",
-  "cold_recommended_title": "热门公开社群"
+  "cold_recommended_title": "热门公开社群",
+  "msg_image_placeholder": "[图片]"
 }

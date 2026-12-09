@@ -61,6 +61,7 @@ import { MistoAvatar } from "@/shared/ui/MistoAvatar";
 import { SegmentedControl } from "@/shared/ui/SegmentedControl";
 import { Switch } from "@/shared/ui/Switch";
 import { ChatImageBubble } from "@/shared/ui/ChatImageBubble";
+import { formatMessagePreview } from "@/shared/lib/formatMessagePreview";
 import type { ReportTarget } from "@/features/safety/ReportDialog";
 import { GlobalBookmarksDialog } from "@/features/forum/components/GlobalBookmarksDialog";
 import { useMistoSdk } from "@/adapters/sdk/MistoSdkProvider";
@@ -686,7 +687,7 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
                 status: "sending" as const,
               },
             ];
-        return { ...p, preview: "[图片]", time: "刚刚", msgs: nextMsgs };
+        return { ...p, preview: formatMessagePreview("[图片]", locale), time: "刚刚", msgs: nextMsgs };
       }),
     );
 
@@ -1214,7 +1215,7 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
                         </div>
                         <div className="mt-1 flex items-center justify-between gap-2">
                           <span className="truncate text-[12.5px] text-[var(--e-muted)]">
-                            {peer.preview}
+                            {formatMessagePreview(peer.preview, locale)}
                           </span>
                           {peer.unread > 0 && (
                             <span className="inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-[var(--e-accent)] px-1.5 text-[10.5px] font-semibold text-white">
@@ -1829,7 +1830,7 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
                             <span className="text-[10.5px] text-[var(--e-muted)]">{peer.time}</span>
                           </div>
                           <p className="mt-0.5 truncate text-[12px] text-[var(--e-ink2)]">
-                            {peer.preview || "有新私聊消息"}
+                            {formatMessagePreview(peer.preview, locale) || "有新私聊消息"}
                           </p>
                         </div>
                         <span className="inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-[var(--e-danger)] px-1.5 text-[10px] font-semibold text-white">

@@ -8,8 +8,10 @@ import {
   activeSpaceTabAtom,
   drawerAtom,
   hubOpenAtom,
+  localeAtom,
   notifPrefsAtom,
 } from "@/shared/state/appAtoms";
+import { formatMessagePreview } from "@/shared/lib/formatMessagePreview";
 import { playMistoSound } from "@/shared/lib/sound";
 import {
   isKnownSelfMessageId,
@@ -337,7 +339,7 @@ export async function syncDmAndContacts(client: IMClient) {
         online: existing?.online ?? false,
         unread: conv.unreadCount ?? 0,
         pinned: Boolean(conv.pin),
-        preview: conv.summary?.text || existing?.preview || "新会话",
+        preview: formatMessagePreview(conv.summary?.text || "", "zh") || existing?.preview || "新会话",
         time: formatShortTime(conv.updatedAtMs || conv.summary?.sentAt),
         msgs: existing?.msgs ?? [],
       });
@@ -623,6 +625,7 @@ export async function syncAllCommunityArticles(
 export function useMistoSdkSync() {
   const { client, user } = useMistoSdk();
   const notif = useAtomValue(notifPrefsAtom);
+  const locale = useAtomValue(localeAtom);
   const [spaceTab, setSpaceTab] = useAtom(activeSpaceTabAtom);
   const [drawer, setDrawer] = useAtom(drawerAtom);
   const [hubOpen, setHubOpen] = useAtom(hubOpenAtom);
@@ -654,6 +657,8 @@ export function useMistoSdkSync() {
 
   const drawerRef = useRef(drawer);
   drawerRef.current = drawer;
+  const localeRef = useRef(locale);
+  localeRef.current = locale;
   const hubOpenRef = useRef(hubOpen);
   hubOpenRef.current = hubOpen;
   const activeDmPeerIdRef = useRef(activeDmPeerId);
@@ -1953,7 +1958,7 @@ export function useMistoSdkSync() {
               kind: "channel",
               title: author,
               subtitle: `#${chName}`,
-              body: text,
+              body: formatMessagePreview(text, localeRef.current),
               time,
               cosmosKey: activeCosmosKeyRef.current || undefined,
               channelId: targetChannelId,
@@ -1971,7 +1976,7 @@ export function useMistoSdkSync() {
           kind: "channel",
           title: author,
           subtitle: `#${chName}`,
-          body: text,
+          body: formatMessagePreview(text, localeRef.current),
           time,
           cosmosKey: activeCosmosKeyRef.current || undefined,
           channelId: targetChannelId,
@@ -2056,7 +2061,7 @@ export function useMistoSdkSync() {
                 ? {
                     ...p,
                     conversationId: msg.conversationId || p.conversationId,
-                    preview: text,
+                    preview: formatMessagePreview(text, localeRef.current),
                     time,
                     unread: isViewingThisDm ? 0 : p.unread + 1,
                     msgs: [...p.msgs, nextMsg],
@@ -2074,7 +2079,7 @@ export function useMistoSdkSync() {
               online: true,
               unread: isViewingThisDm ? 0 : 1,
               pinned: false,
-              preview: text,
+              preview: formatMessagePreview(text, localeRef.current),
               time,
               msgs: [nextMsg],
             },
@@ -2088,7 +2093,7 @@ export function useMistoSdkSync() {
             kind: "dm",
             title: displayName,
             subtitle: "新私聊消息",
-            body: text,
+            body: formatMessagePreview(text, localeRef.current),
             time,
             peerId,
           });

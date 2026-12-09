@@ -230,5 +230,6 @@
   "cold_card_create_desc": "チャンネル・投稿・音声ルームを数秒で立ち上げ。",
   "cold_card_dm_title": "ダイレクトメッセージ",
   "cold_card_dm_desc": "コミュニティに参加せず友達と 1対1 チャットや通話が可能。",
-  "cold_recommended_title": "注目の公開コミュニティ"
+  "cold_recommended_title": "注目の公開コミュニティ",
+  "msg_image_placeholder": "[画像]"
 }

@@ -230,5 +230,6 @@
   "cold_card_create_desc": "Launch channels, posts, and live voice rooms in seconds.",
   "cold_card_dm_title": "Direct Messages",
   "cold_card_dm_desc": "Message friends or start a 1-on-1 call anytime.",
-  "cold_recommended_title": "Featured Public Communities"
+  "cold_recommended_title": "Featured Public Communities",
+  "msg_image_placeholder": "[Image]"
 }
