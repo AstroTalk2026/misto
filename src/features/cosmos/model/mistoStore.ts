@@ -101,6 +101,14 @@ export interface CosmosMember {
   roleName?: string;
 }
 
+export interface MediaEncryptionPayload {
+  algorithm: string;
+  key: Uint8Array;
+  iv: Uint8Array;
+  mimeType?: string;
+  ciphertextSha256?: Uint8Array;
+}
+
 export interface DmMessage {
   id: string;
   serverMsgId?: string;
@@ -108,6 +116,14 @@ export interface DmMessage {
   sentAtMs?: number;
   from: "me" | "peer";
   text: string;
+  /** 标准 IMAGE 消息原图地址（密文或明文） */
+  imageUrl?: string;
+  /** 标准 IMAGE 消息缩略图地址 */
+  thumbnailUrl?: string;
+  /** 原图 AES-256-GCM 加密元数据 */
+  originalEncryption?: MediaEncryptionPayload;
+  /** 缩略图 AES-256-GCM 加密元数据 */
+  thumbnailEncryption?: MediaEncryptionPayload;
   trans?: string | null;
   hideTrans?: boolean;
   time: string;

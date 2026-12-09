@@ -9,11 +9,11 @@ importers:
   .:
     dependencies:
       '@astro/proto':
-        specifier: 1.1.5
-        version: 1.1.5(protobufjs@7.6.6)
+        specifier: file:vendor/astro-proto-1.1.5.tgz
+        version: file:vendor/astro-proto-1.1.5.tgz(protobufjs@7.6.6)
       '@astro/sdk':
-        specifier: 1.1.5
-        version: 1.1.5(@astro/proto@1.1.5(protobufjs@7.6.6))(protobufjs@7.6.6)(ws@8.23.1)
+        specifier: file:vendor/astro-sdk-1.1.5.tgz
+        version: file:vendor/astro-sdk-1.1.5.tgz(protobufjs@7.6.6)(ws@8.23.1)
       agora-rtc-sdk-ng:
         specifier: 4.24.8
         version: 4.24.8
@@ -115,16 +115,17 @@ packages:
   '@asamuzakjp/css-color@3.2.0':
     resolution: {integrity: sha512-K1A6z8tS3XsmCMM86xoWdn7Fkdn9m6RSVtocUrJYIwZnFVkng/PvkEoWtOWmP+Scc6saYWHWZYbndEEXxl24jw==}
 
-  '@astro/proto@1.1.5':
-    resolution: {integrity: sha512-4rfUSehs9oXsDZuFDRS3srlOZn3t58VMGKaS7XwoTuTEa6EsUSfTk2tBresArdObubS5u4wNQjA0D3hoIR4UpQ==, tarball: https://packages.aliyun.com/69d891f943d4694d6a52c111/npm/repo-aocjk/@astro/proto/-/@astro/proto-1.1.5.tgz}
+  '@astro/proto@file:vendor/astro-proto-1.1.5.tgz':
+    resolution: {integrity: sha512-zfrUClXn5DK3s2USjhiPDljJeI2hHk4wvolMSO6yTjiw6E4uhNUaa/9zWKmHixWzw9L6R8u57j7USLvwZLpyCQ==, tarball: file:vendor/astro-proto-1.1.5.tgz}
+    version: 1.1.5
     peerDependencies:
       protobufjs: ^6.11.4 || ^7.0.0
 
-  '@astro/sdk@1.1.5':
-    resolution: {integrity: sha512-Uw5yrFcjznLvnaFsBJDGkm74pow14poz+A2FiBgW5D1iNCGmu24UVrv5+JU5dXuTq6S1Fd8PnpWahhesEQRRWw==, tarball: https://packages.aliyun.com/69d891f943d4694d6a52c111/npm/repo-aocjk/@astro/sdk/-/@astro/sdk-1.1.5.tgz}
+  '@astro/sdk@file:vendor/astro-sdk-1.1.5.tgz':
+    resolution: {integrity: sha512-ayyR+SYZuX4XxLJed+yt2KQhYcU9KNiVv+eFRx3dtAiLmLczwLLfYbIOixvTVGniuMwT2DjGW7+Us6neV38NbQ==, tarball: file:vendor/astro-sdk-1.1.5.tgz}
+    version: 1.1.5
     engines: {node: '>=14.0.0'}
     peerDependencies:
-      '@astro/proto': 1.1.5
       '@react-native-async-storage/async-storage': '*'
       protobufjs: ^6.11.4 || ^7.0.0
       react-native-quick-crypto: '*'
@@ -2420,13 +2421,12 @@ snapshots:
       '@csstools/css-tokenizer': 3.0.4
       lru-cache: 10.4.3
 
-  '@astro/proto@1.1.5(protobufjs@7.6.6)':
+  '@astro/proto@file:vendor/astro-proto-1.1.5.tgz(protobufjs@7.6.6)':
     dependencies:
       protobufjs: 7.6.6
 
-  '@astro/sdk@1.1.5(@astro/proto@1.1.5(protobufjs@7.6.6))(protobufjs@7.6.6)(ws@8.23.1)':
+  '@astro/sdk@file:vendor/astro-sdk-1.1.5.tgz(protobufjs@7.6.6)(ws@8.23.1)':
     dependencies:
-      '@astro/proto': 1.1.5(protobufjs@7.6.6)
       '@noble/ciphers': 2.5.0
       '@noble/curves': 2.5.0
       '@noble/hashes': 2.5.0

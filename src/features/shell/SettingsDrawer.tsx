@@ -72,6 +72,7 @@ import {
   createRequestId,
 } from "@/adapters/sdk/mistoBridge";
 import {
+  extractImagePayload,
   extractPayloadText,
   formatDateDivider,
   formatShortTime,
@@ -302,16 +303,21 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
             hasMore = Boolean(fetched.hasMore);
           }
         }
-        const mappedMsgs = rawMsgs.map((m) => ({
-          id: m.serverMsgId || m.messageId,
-          serverMsgId: m.serverMsgId,
-          seq: m.conversationSeq,
-          sentAtMs: m.sentTimeMs || undefined,
-          from: (m.senderUserId === user.userId ? "me" : "peer") as "me" | "peer",
-          text: m.recalled ? "消息已撤回" : extractPayloadText(m.payload, m.preview),
-          time: formatShortTime(m.sentTimeMs),
-          recalled: Boolean(m.recalled),
-        }));
+        const mappedMsgs = rawMsgs.map((m) => {
+          const imgMeta = m.recalled ? {} : extractImagePayload(m.payload);
+          const rawText = m.recalled ? "消息已撤回" : extractPayloadText(m.payload, m.preview);
+          return {
+            id: m.serverMsgId || m.messageId,
+            serverMsgId: m.serverMsgId,
+            seq: m.conversationSeq,
+            sentAtMs: m.sentTimeMs || undefined,
+            from: (m.senderUserId === user.userId ? "me" : "peer") as "me" | "peer",
+            text: imgMeta.imageUrl ? formatMessagePreview("[图片]", locale) : rawText,
+            ...imgMeta,
+            time: formatShortTime(m.sentTimeMs),
+            recalled: Boolean(m.recalled),
+          };
+        });
         setDmHasMore((prev) => ({ ...prev, [activePeerId]: hasMore }));
         setPeers((prev) =>
           prev.map((p) => (p.id === activePeerId ? { ...p, msgs: mappedMsgs, unread: 0 } : p)),
@@ -488,16 +494,21 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
     setDmLoadingOlder(true);
     try {
       const older = await client.loadOlder(activePeer.conversationId, oldestSeq, 30);
-      const mapped = (older.messages ?? []).map((m) => ({
-        id: m.serverMsgId || m.messageId,
-        serverMsgId: m.serverMsgId,
-        seq: m.conversationSeq,
-        sentAtMs: m.sentTimeMs || undefined,
-        from: (m.senderUserId === user.userId ? "me" : "peer") as "me" | "peer",
-        text: m.recalled ? "消息已撤回" : extractPayloadText(m.payload, m.preview),
-        time: formatShortTime(m.sentTimeMs),
-        recalled: Boolean(m.recalled),
-      }));
+      const mapped = (older.messages ?? []).map((m) => {
+        const imgMeta = m.recalled ? {} : extractImagePayload(m.payload);
+        const rawText = m.recalled ? "消息已撤回" : extractPayloadText(m.payload, m.preview);
+        return {
+          id: m.serverMsgId || m.messageId,
+          serverMsgId: m.serverMsgId,
+          seq: m.conversationSeq,
+          sentAtMs: m.sentTimeMs || undefined,
+          from: (m.senderUserId === user.userId ? "me" : "peer") as "me" | "peer",
+          text: imgMeta.imageUrl ? formatMessagePreview("[图片]", locale) : rawText,
+          ...imgMeta,
+          time: formatShortTime(m.sentTimeMs),
+          recalled: Boolean(m.recalled),
+        };
+      });
       setDmHasMore((prev) => ({
         ...prev,
         [activePeer.id]: Boolean(older.hasMore && mapped.length > 0),
@@ -666,7 +677,7 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
       peerId: targetPeerId,
       conversationId: convId,
     });
-    const localContent = `![${file.name}](${previewUrl})`;
+    const localPreviewText = formatMessagePreview("[图片]", locale);
 
     setPeers((prev) =>
       prev.map((p) => {
@@ -682,21 +693,24 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
                 id: localId,
                 sentAtMs: Date.now(),
                 from: "me" as const,
-                text: localContent,
+                text: localPreviewText,
+                imageUrl: previewUrl,
                 time: "刚刚",
                 status: "sending" as const,
               },
             ];
-        return { ...p, preview: formatMessagePreview("[图片]", locale), time: "刚刚", msgs: nextMsgs };
+        return { ...p, preview: localPreviewText, time: "刚刚", msgs: nextMsgs };
       }),
     );
 
     setDmUploadingImg(true);
     try {
+      // 按 @astro/sdk@1.1.5 最新规范：聊天图片使用 AES-256-GCM 加密上传并发送标准 IMAGE 消息
       const up = await client.attachment.uploadFile(file, {
-        scene: "dm_image",
+        scene: "message",
         fileName: file.name,
         mimeType: file.type,
+        encrypt: true,
         messageTarget: {
           type: "single",
           peerUserId: targetPeerId,
@@ -707,13 +721,18 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
         up.url ||
         up.previewUrl ||
         (await client.attachment.getPreviewUrl(up.attachmentId));
-      const content = `![${file.name}](${url})`;
+      if (!url) {
+        throw new Error("图片上传未返回有效地址");
+      }
       markSelfMessageSent(convId || targetPeerId);
-      const res = await client.message.sendTextMessage({
+      const res = await client.message.sendImageMessage({
         to: targetPeerId,
-        content,
         conversationId: convId,
         conversationType: 0 as never,
+        originalUrl: url,
+        name: file.name,
+        size: file.size,
+        ...(up.encryption ? { originalEncryption: up.encryption } : {}),
       });
       const serverMsgId = res.serverMsgId;
       convId = res.convId || convId;
@@ -734,7 +753,10 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
                         ...m,
                         id: serverMsgId || localId,
                         serverMsgId,
-                        text: content,
+                        seq: res.conversationSeq ?? m.seq,
+                        text: localPreviewText,
+                        imageUrl: url,
+                        originalEncryption: up.encryption,
                         status: undefined,
                         errorText: undefined,
                       }
@@ -1326,19 +1348,25 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
                           className={`flex max-w-[78%] flex-col ${isMe ? "items-end" : "items-start"}`}
                         >
                           {(() => {
-                            const imgMatch =
-                              !m.recalled &&
-                              m.text
-                                .trim()
-                                .match(
-                                  /^!\[([^\]]*)\]\((blob:[^)\s]+|https?:\/\/[^)\s]+|\/[^)\s]+)\)$/,
-                                );
-                            if (imgMatch) {
+                            const legacyImgMatch =
+                              !m.recalled && !m.imageUrl && !m.thumbnailUrl
+                                ? m.text
+                                    .trim()
+                                    .match(
+                                      /^!\[([^\]]*)\]\((blob:[^)\s]+|https?:\/\/[^)\s]+|\/[^)\s]+)\)$/,
+                                    )
+                                : null;
+                            const resolvedImgUrl = !m.recalled
+                              ? m.imageUrl || m.thumbnailUrl || legacyImgMatch?.[2] || ""
+                              : "";
+                            if (resolvedImgUrl) {
                               const localFallback =
                                 localDmImageUrlsRef.current.get(m.id) ??
                                 (m.serverMsgId
                                   ? localDmImageUrlsRef.current.get(m.serverMsgId)
                                   : undefined);
+                              const encryption = m.originalEncryption ?? m.thumbnailEncryption;
+                              const isEncrypted = Boolean(encryption);
                               const retrySend = () => {
                                 const pendingImg = pendingDmImageFilesRef.current.get(m.id);
                                 if (pendingImg) {
@@ -1357,16 +1385,21 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
                                     serverMsgId: m.serverMsgId,
                                     conversationSeq: m.seq ?? 0,
                                     role: "originalUrl",
-                                    url: imgMatch[2],
+                                    url: resolvedImgUrl,
                                     kind: "image",
+                                    ...(encryption ? { encryption } : {}),
                                   });
                                   if (bytes && bytes.byteLength > 0) {
                                     const copy = new Uint8Array(bytes.byteLength);
                                     copy.set(bytes);
-                                    return URL.createObjectURL(new Blob([copy]));
+                                    return URL.createObjectURL(
+                                      new Blob([copy], {
+                                        type: encryption?.mimeType || "image/*",
+                                      }),
+                                    );
                                   }
                                 } catch {
-                                  /* 降级走原地址防缓存重试 */
+                                  /* 加密图失败由占位卡提示重拉，明文图回退防缓存重试 */
                                 }
                                 return null;
                               };
@@ -1374,9 +1407,10 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
                                 <div className="flex items-center gap-1.5">
                                   <div className="overflow-hidden rounded-[12px] border border-[var(--e-border)] bg-[var(--e-surface)] p-1 shadow-[0_2px_10px_rgba(20,22,31,0.04)]">
                                     <ChatImageBubble
-                                      src={imgMatch[2]}
+                                      src={resolvedImgUrl}
                                       localFallbackUrl={localFallback}
-                                      alt={imgMatch[1] || "图片消息"}
+                                      preferSdkDownload={isEncrypted}
+                                      alt={formatMessagePreview("[图片]", locale)}
                                       sendStatus={m.status}
                                       sendError={m.errorText}
                                       onRetrySend={isMe ? retrySend : undefined}

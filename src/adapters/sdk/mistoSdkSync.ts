@@ -56,6 +56,7 @@ import {
   type DmPeer,
   type ForumPost,
   type IncomingMessageAlert,
+  type MediaEncryptionPayload,
   type PersonaRole,
   type SystemNotifItem,
 } from "@/features/cosmos/model/mistoStore";
@@ -152,8 +153,65 @@ export function extractPayloadText(payload?: Record<string, unknown>, fallback =
   if (!payload) return fallback;
   const content = payload.content ?? payload.text ?? payload.preview;
   if (typeof content === "string" && content.trim()) return content;
-  if (typeof payload.originalUrl === "string") return "[图片消息]";
+  if (typeof payload.originalUrl === "string") return "[图片]";
   return fallback || "[消息]";
+}
+
+function toUint8Array(raw: unknown): Uint8Array | undefined {
+  if (!raw) return undefined;
+  if (raw instanceof Uint8Array) return raw;
+  if (raw instanceof ArrayBuffer) return new Uint8Array(raw);
+  if (Array.isArray(raw)) return new Uint8Array(raw as number[]);
+  if (typeof raw === "object" && raw !== null) {
+    const obj = raw as Record<string, unknown>;
+    const keys = Object.keys(obj);
+    if (keys.length > 0 && keys.every((k) => /^\d+$/.test(k))) {
+      return new Uint8Array(keys.map((k) => Number(obj[k])));
+    }
+  }
+  return undefined;
+}
+
+function normalizeEncryption(raw: unknown): MediaEncryptionPayload | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const obj = raw as Record<string, unknown>;
+  const algorithm = typeof obj.algorithm === "string" ? obj.algorithm.trim() : "";
+  const key = toUint8Array(obj.key);
+  const iv = toUint8Array(obj.iv);
+  if (!algorithm || !key?.length || !iv?.length) return undefined;
+  const ciphertextSha256 = toUint8Array(obj.ciphertextSha256);
+  const mimeType = typeof obj.mimeType === "string" ? obj.mimeType.trim() : undefined;
+  return {
+    algorithm,
+    key,
+    iv,
+    ...(mimeType ? { mimeType } : {}),
+    ...(ciphertextSha256?.length ? { ciphertextSha256 } : {}),
+  };
+}
+
+export function extractImagePayload(payload?: Record<string, unknown>): {
+  imageUrl?: string;
+  thumbnailUrl?: string;
+  originalEncryption?: MediaEncryptionPayload;
+  thumbnailEncryption?: MediaEncryptionPayload;
+} {
+  if (!payload || typeof payload !== "object") return {};
+  const originalUrl =
+    typeof payload.originalUrl === "string" && payload.originalUrl.trim()
+      ? payload.originalUrl.trim()
+      : undefined;
+  const thumbnailUrl =
+    typeof payload.thumbnailUrl === "string" && payload.thumbnailUrl.trim()
+      ? payload.thumbnailUrl.trim()
+      : undefined;
+  if (!originalUrl && !thumbnailUrl) return {};
+  return {
+    imageUrl: originalUrl || thumbnailUrl,
+    thumbnailUrl,
+    originalEncryption: normalizeEncryption(payload.originalEncryption),
+    thumbnailEncryption: normalizeEncryption(payload.thumbnailEncryption),
+  };
 }
 
 export interface ResolvedUserProfile {
@@ -1989,6 +2047,7 @@ export function useMistoSdkSync() {
         serverMsgId?: string;
         clientMsgId?: string;
         conversationId?: string;
+        conversationSeq?: number;
         messageType?: number;
         from?: string;
         fromId?: string;
@@ -2047,12 +2106,19 @@ export function useMistoSdkSync() {
 
         setDmPeers((prev) => {
           const idx = prev.findIndex((p) => p.id === peerId);
+          const imgMeta = msg.recalled ? {} : extractImagePayload(msg.payload);
+          const displayPreview = formatMessagePreview(
+            imgMeta.imageUrl ? "[图片]" : text,
+            localeRef.current,
+          );
           const nextMsg = {
             id: msg.serverMsgId || `dm_${Date.now()}`,
             serverMsgId: msg.serverMsgId,
+            seq: typeof msg.conversationSeq === "number" ? msg.conversationSeq : undefined,
             sentAtMs: msg.sendTime || Date.now(),
             from: "peer" as const,
-            text,
+            text: imgMeta.imageUrl ? displayPreview : text,
+            ...imgMeta,
             time,
           };
           if (idx >= 0) {
@@ -2061,7 +2127,7 @@ export function useMistoSdkSync() {
                 ? {
                     ...p,
                     conversationId: msg.conversationId || p.conversationId,
-                    preview: formatMessagePreview(text, localeRef.current),
+                    preview: displayPreview,
                     time,
                     unread: isViewingThisDm ? 0 : p.unread + 1,
                     msgs: [...p.msgs, nextMsg],
@@ -2079,7 +2145,7 @@ export function useMistoSdkSync() {
               online: true,
               unread: isViewingThisDm ? 0 : 1,
               pinned: false,
-              preview: formatMessagePreview(text, localeRef.current),
+              preview: displayPreview,
               time,
               msgs: [nextMsg],
             },

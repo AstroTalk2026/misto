@@ -14,8 +14,8 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@astro/proto": "1.1.5",
-    "@astro/sdk": "1.1.5",
+    "@astro/proto": "file:vendor/astro-proto-1.1.5.tgz",
+    "@astro/sdk": "file:vendor/astro-sdk-1.1.5.tgz",
     "agora-rtc-sdk-ng": "4.24.8",
     "clsx": "^2.1.1",
     "jotai": "^2.16.2",

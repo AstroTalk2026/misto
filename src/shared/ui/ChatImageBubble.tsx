@@ -1,20 +1,22 @@
 "use client";
-/** 统一聊天图片消息气泡：加载骨架占位、加载失败默认占位卡片（点击重新拉取）、自己发图保留本地预览并在图上叠加发送中/失败重发标记。 */
-import { useEffect, useRef, useState } from "react";
+/** 统一聊天图片消息气泡：支持 AES-256-GCM 加密图自动解密下载、加载骨架占位、加载失败默认占位卡片（点击重新拉取）、自己发图保留本地预览并在图上叠加发送中/失败重发标记。 */
+import { useCallback, useEffect, useRef, useState } from "react";
 import { AlertCircle, Image as ImageIcon, ImageOff, Loader2, RefreshCw } from "lucide-react";
 
 export interface ChatImageBubbleProps {
   /** 主图片地址（远端 URL 或本地 blob: URL） */
   src: string;
-  /** 本端刚发送时的本地 blob: 兜底预览，远端地址加载失败时自动回退，避免自己发的图裂开 */
+  /** 本端刚发送时的本地 blob: 兜底预览，远端地址加载失败或加密图本地直显时自动使用 */
   localFallbackUrl?: string;
+  /** 是否优先通过 SDK downloadChatAttachment 拉取（AES-256-GCM 加密图片必须走 SDK 解密，不能直接交给 <img>） */
+  preferSdkDownload?: boolean;
   alt?: string;
   /** 发送状态：上传/发送中 或 发送失败 */
   sendStatus?: "sending" | "failed";
   sendError?: string;
   /** 点击图片上的「重发」按钮回调 */
   onRetrySend?: () => void;
-  /** 图片加载失败点击「重新拉取」时的自定义刷新回调（如重新向 SDK 换取签名 URL 或下载字节转 blob） */
+  /** 通过 SDK 拉取/解密图片字节并返回本地 blob: URL */
   onReloadRemote?: () => Promise<string | null>;
   onImageLoad?: () => void;
   maxClassName?: string;
@@ -23,7 +25,10 @@ export interface ChatImageBubbleProps {
 function appendRetryParam(url: string, attempt: number): string {
   if (!url || url.startsWith("blob:") || url.startsWith("data:")) return url;
   try {
-    const u = new URL(url, typeof window !== "undefined" ? window.location.origin : "http://localhost");
+    const u = new URL(
+      url,
+      typeof window !== "undefined" ? window.location.origin : "http://localhost",
+    );
     u.searchParams.set("_retry", `${attempt}_${Date.now()}`);
     return u.toString();
   } catch {
@@ -35,6 +40,7 @@ function appendRetryParam(url: string, attempt: number): string {
 export function ChatImageBubble({
   src,
   localFallbackUrl,
+  preferSdkDownload = false,
   alt = "图片消息",
   sendStatus,
   sendError,
@@ -43,24 +49,43 @@ export function ChatImageBubble({
   onImageLoad,
   maxClassName = "max-h-[240px] max-w-[240px]",
 }: ChatImageBubbleProps) {
-  const [activeSrc, setActiveSrc] = useState(src);
+  // 如果有本地 blob 预览且是加密图，直接优先展示本地明文预览（发图零延迟且绝不裂图）
+  const initialDirectSrc =
+    src.startsWith("blob:")
+      ? src
+      : preferSdkDownload && localFallbackUrl
+        ? localFallbackUrl
+        : preferSdkDownload
+          ? ""
+          : src;
+
+  const [activeSrc, setActiveSrc] = useState(initialDirectSrc);
   const [loadState, setLoadState] = useState<"loading" | "loaded" | "error">(
-    src.startsWith("blob:") ? "loaded" : "loading",
+    initialDirectSrc.startsWith("blob:") ? "loaded" : "loading",
   );
   const [reloading, setReloading] = useState(false);
+
   const attemptRef = useRef(0);
+  const autoRefreshTriedRef = useRef(false);
   const usedLocalFallbackRef = useRef(false);
   const ownedBlobUrlRef = useRef<string | null>(null);
+  const onReloadRemoteRef = useRef(onReloadRemote);
+  onReloadRemoteRef.current = onReloadRemote;
 
-  // 当外部 src 变化（例如从 blob: 切到远端 URL）时同步状态，但保留已展示的画面避免闪烁
-  useEffect(() => {
-    usedLocalFallbackRef.current = false;
-    attemptRef.current = 0;
-    setActiveSrc(src);
-    setLoadState(src.startsWith("blob:") ? "loaded" : "loading");
-  }, [src]);
+  const replaceOwnedBlob = useCallback((nextUrl: string) => {
+    if (ownedBlobUrlRef.current && ownedBlobUrlRef.current !== nextUrl) {
+      try {
+        URL.revokeObjectURL(ownedBlobUrlRef.current);
+      } catch {
+        /* ignore */
+      }
+    }
+    if (nextUrl.startsWith("blob:")) {
+      ownedBlobUrlRef.current = nextUrl;
+    }
+  }, []);
 
-  // 卸载时释放组件内部通过 onReloadRemote 生成的 blob URL
+  // 卸载时释放内部通过 SDK 下载解密生成的 blob URL
   useEffect(() => {
     return () => {
       if (ownedBlobUrlRef.current) {
@@ -74,12 +99,81 @@ export function ChatImageBubble({
     };
   }, []);
 
+  // 当 src 或 preferSdkDownload 变化时初始化加载
+  useEffect(() => {
+    let cancelled = false;
+    usedLocalFallbackRef.current = false;
+    autoRefreshTriedRef.current = false;
+    attemptRef.current = 0;
+
+    if (src.startsWith("blob:")) {
+      setActiveSrc(src);
+      setLoadState("loaded");
+      return;
+    }
+
+    if (preferSdkDownload && localFallbackUrl) {
+      usedLocalFallbackRef.current = true;
+      setActiveSrc(localFallbackUrl);
+      setLoadState("loaded");
+      return;
+    }
+
+    if (preferSdkDownload && onReloadRemoteRef.current) {
+      setActiveSrc("");
+      setLoadState("loading");
+      autoRefreshTriedRef.current = true;
+      void onReloadRemoteRef
+        .current()
+        .then((resolved) => {
+          if (cancelled) return;
+          if (resolved) {
+            replaceOwnedBlob(resolved);
+            setActiveSrc(resolved);
+          } else {
+            setLoadState("error");
+          }
+        })
+        .catch(() => {
+          if (!cancelled) setLoadState("error");
+        });
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    setActiveSrc(src);
+    setLoadState("loading");
+    return () => {
+      cancelled = true;
+    };
+  }, [src, preferSdkDownload, localFallbackUrl, replaceOwnedBlob]);
+
   const handleImgError = () => {
-    // 自己刚发的图片如果远端 URL 暂时加载失败，自动回退到本地 blob: 预览，绝不裂图
+    // 1. 本端刚发的图若远端加载失败，直接回退本地 blob 预览
     if (localFallbackUrl && !usedLocalFallbackRef.current && activeSrc !== localFallbackUrl) {
       usedLocalFallbackRef.current = true;
       setActiveSrc(localFallbackUrl);
       setLoadState("loaded");
+      return;
+    }
+    // 2. 首次加载失败时自动静默尝试 1 次 SDK downloadChatAttachment（命中本地缓存或自动刷新过期签名）
+    if (!autoRefreshTriedRef.current && onReloadRemoteRef.current) {
+      autoRefreshTriedRef.current = true;
+      setLoadState("loading");
+      void onReloadRemoteRef
+        .current()
+        .then((refreshed) => {
+          if (refreshed) {
+            replaceOwnedBlob(refreshed);
+            setActiveSrc(refreshed);
+          } else {
+            setLoadState("error");
+          }
+        })
+        .catch(() => {
+          setLoadState("error");
+        });
       return;
     }
     setLoadState("error");
@@ -99,27 +193,24 @@ export function ChatImageBubble({
     attemptRef.current += 1;
 
     try {
-      if (onReloadRemote) {
-        const refreshed = await onReloadRemote();
+      if (onReloadRemoteRef.current) {
+        const refreshed = await onReloadRemoteRef.current();
         if (refreshed) {
-          if (ownedBlobUrlRef.current && ownedBlobUrlRef.current !== refreshed) {
-            try {
-              URL.revokeObjectURL(ownedBlobUrlRef.current);
-            } catch {
-              /* ignore */
-            }
-          }
-          if (refreshed.startsWith("blob:")) {
-            ownedBlobUrlRef.current = refreshed;
-          }
+          replaceOwnedBlob(refreshed);
           setActiveSrc(refreshed);
           return;
         }
       }
     } catch {
-      /* 回退到带防缓存参数的原地址重试 */
+      /* 忽略并判断是否可回退裸链 */
     }
 
+    // 加密图密文不可裸链交给 <img>，拉取失败保持失败占位态
+    if (preferSdkDownload) {
+      setLoadState("error");
+      setReloading(false);
+      return;
+    }
     setActiveSrc(appendRetryParam(src, attemptRef.current));
   };
 
@@ -151,7 +242,7 @@ export function ChatImageBubble({
       {/* 加载中骨架占位 */}
       {loadState === "loading" && (
         <div className="flex h-[148px] w-[196px] animate-pulse flex-col items-center justify-center gap-1.5 rounded-[10px] bg-[var(--e-subtle)] text-[var(--e-muted)]">
-          {reloading ? (
+          {reloading || preferSdkDownload ? (
             <Loader2 className="h-5 w-5 animate-spin text-[var(--e-accent)]" />
           ) : (
             <ImageIcon className="h-5 w-5 opacity-60" />
@@ -160,25 +251,9 @@ export function ChatImageBubble({
         </div>
       )}
 
-      {/* 实际图片：发送失败时不包链接，避免误触跳转；正常状态下可点击新窗口查看大图 */}
-      {sendStatus === "failed" ? (
-        <img
-          src={activeSrc}
-          alt={alt}
-          loading={activeSrc.startsWith("blob:") ? "eager" : "lazy"}
-          onLoad={handleImgLoad}
-          onError={handleImgError}
-          className={`block ${maxClassName} rounded-[10px] object-cover transition ${
-            loadState === "loading" ? "pointer-events-none absolute inset-0 opacity-0" : "opacity-85"
-          }`}
-        />
-      ) : (
-        <a
-          href={activeSrc}
-          target="_blank"
-          rel="noopener noreferrer"
-          className={loadState === "loading" ? "pointer-events-none" : "block"}
-        >
+      {/* 实际图片：仅在 activeSrc 非空时渲染 <img>，避免空 src 报错 */}
+      {activeSrc &&
+        (sendStatus === "failed" ? (
           <img
             src={activeSrc}
             alt={alt}
@@ -188,13 +263,32 @@ export function ChatImageBubble({
             className={`block ${maxClassName} rounded-[10px] object-cover transition ${
               loadState === "loading"
                 ? "pointer-events-none absolute inset-0 opacity-0"
-                : sendStatus === "sending"
-                  ? "opacity-75"
-                  : ""
+                : "opacity-85"
             }`}
           />
-        </a>
-      )}
+        ) : (
+          <a
+            href={activeSrc}
+            target="_blank"
+            rel="noopener noreferrer"
+            className={loadState === "loading" ? "pointer-events-none" : "block"}
+          >
+            <img
+              src={activeSrc}
+              alt={alt}
+              loading={activeSrc.startsWith("blob:") ? "eager" : "lazy"}
+              onLoad={handleImgLoad}
+              onError={handleImgError}
+              className={`block ${maxClassName} rounded-[10px] object-cover transition ${
+                loadState === "loading"
+                  ? "pointer-events-none absolute inset-0 opacity-0"
+                  : sendStatus === "sending"
+                    ? "opacity-75"
+                    : ""
+              }`}
+            />
+          </a>
+        ))}
 
       {/* 发送中遮罩 */}
       {sendStatus === "sending" && loadState === "loaded" && (
