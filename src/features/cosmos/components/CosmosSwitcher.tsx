@@ -16,7 +16,7 @@ import { MistoAvatar } from "@/shared/ui/MistoAvatar";
 import { SegmentedControl } from "@/shared/ui/SegmentedControl";
 import { featureFlags } from "@/shared/config/features";
 import { useMistoSdk } from "@/adapters/sdk/MistoSdkProvider";
-import { mapCommunityToCosmos } from "@/adapters/sdk/mistoSdkSync";
+import { CreateCosmosDialog } from "./CreateCosmosDialog";
 
 const ACCESS_RULE_LABEL: Record<"open" | "apply" | "invite", string> = {
   open: "开放加入",
@@ -38,7 +38,7 @@ export function CosmosSwitcher({
   const { client } = useMistoSdk();
   const [cosmosList, setCosmosList] = useAtom(cosmosListAtom);
   const [activeKey, setActiveKey] = useAtom(activeCosmosKeyAtom);
-  const [persona, setPersona] = useAtom(personaAtom);
+  const [persona] = useAtom(personaAtom);
   const setColdStart = useSetAtom(coldStartModeAtom);
   const setToast = useSetAtom(toastAtom);
 
@@ -47,9 +47,6 @@ export function CosmosSwitcher({
   const [discoverCat, setDiscoverCat] = useState<string>("全部");
   const [discoverQuery, setDiscoverQuery] = useState("");
   const [createOpen, setCreateOpen] = useState(false);
-  const [createPrompt, setCreatePrompt] = useState("");
-  const [createVis, setCreateVis] = useState<"私密" | "公开">("私密");
-  const [creatingCosmos, setCreatingCosmos] = useState(false);
   const [leaveConfirmOpen, setLeaveConfirmOpen] = useState(false);
 
   if (onOpenDiscoverRef) onOpenDiscoverRef.current = () => setDiscoverOpen(true);
@@ -102,164 +99,6 @@ export function CosmosSwitcher({
       prev.map((c) => (c.key === key ? { ...c, joined: true, members: c.members + 1 } : c)),
     );
     if (target) notify(`已加入「${target.name}」`);
-  };
-
-  const handleCreateCosmos = async () => {
-    if (creatingCosmos) return;
-    const clean = createPrompt.trim();
-    let name = clean ? clean.slice(0, 18) : "我的兴趣社群";
-    let description = clean || "由 Misto 创建的专属兴趣空间";
-    let channelStructure: Array<{
-      groupName: string;
-      channelName: string;
-      channelType: 0 | 1;
-    }> = [
-      { groupName: "交流频道", channelName: "综合大厅", channelType: 0 },
-      { groupName: "交流频道", channelName: "干货沉淀", channelType: 0 },
-      { groupName: "语音交流", channelName: "主题语音房", channelType: 1 },
-    ];
-
-    if (client) {
-      setCreatingCosmos(true);
-      try {
-        // 若开启 AI 且用户输入了社群描述，调用 @astro/sdk@1.1.5 client.ai.bootstrapUniverse 生成蓝图
-        if (featureFlags.enableAi && clean) {
-          try {
-            const blueprint = await client.ai.bootstrapUniverse(clean, { timeoutMs: 20_000 });
-            const rawJson = blueprint.structuredJson?.trim();
-            if (rawJson) {
-              const parsed = JSON.parse(rawJson) as {
-                name?: string;
-                communityName?: string;
-                title?: string;
-                description?: string;
-                desc?: string;
-                channels?: Array<{
-                  groupName?: string;
-                  category?: string;
-                  channelName?: string;
-                  name?: string;
-                  channelType?: number | string;
-                  type?: number | string;
-                }>;
-                channelStructure?: Array<{
-                  groupName?: string;
-                  channelName?: string;
-                  channelType?: number | string;
-                }>;
-                groups?: Array<{
-                  groupName?: string;
-                  name?: string;
-                  channels?: Array<{
-                    channelName?: string;
-                    name?: string;
-                    channelType?: number | string;
-                    type?: number | string;
-                  }>;
-                }>;
-              };
-              const aiName = (parsed.name || parsed.communityName || parsed.title || "").trim();
-              if (aiName) name = aiName.slice(0, 24);
-              const aiDesc = (parsed.description || parsed.desc || "").trim();
-              if (aiDesc) description = aiDesc.slice(0, 200);
-
-              const extracted: Array<{
-                groupName: string;
-                channelName: string;
-                channelType: 0 | 1;
-              }> = [];
-              const flat = parsed.channelStructure ?? parsed.channels ?? [];
-              for (const item of flat) {
-                const rawItem = item as {
-                  groupName?: string;
-                  category?: string;
-                  channelName?: string;
-                  name?: string;
-                  channelType?: number | string;
-                  type?: number | string;
-                };
-                const chName = (rawItem.channelName || rawItem.name || "").trim();
-                if (!chName) continue;
-                const grpName = (rawItem.groupName || rawItem.category || "交流频道").trim();
-                const rawType = rawItem.channelType ?? rawItem.type ?? 0;
-                const isVoice =
-                  rawType === 1 || String(rawType).toLowerCase().includes("voice");
-                extracted.push({
-                  groupName: grpName,
-                  channelName: chName,
-                  channelType: isVoice ? 1 : 0,
-                });
-              }
-              if (extracted.length === 0 && Array.isArray(parsed.groups)) {
-                for (const g of parsed.groups) {
-                  const grpName = (g.groupName || g.name || "交流频道").trim();
-                  for (const ch of g.channels ?? []) {
-                    const chName = (ch.channelName || ch.name || "").trim();
-                    if (!chName) continue;
-                    const rawType = ch.channelType ?? ch.type ?? 0;
-                    const isVoice =
-                      rawType === 1 || String(rawType).toLowerCase().includes("voice");
-                    extracted.push({
-                      groupName: grpName,
-                      channelName: chName,
-                      channelType: isVoice ? 1 : 0,
-                    });
-                  }
-                }
-              }
-              if (extracted.length > 0) {
-                channelStructure = extracted.slice(0, 12);
-              }
-            }
-          } catch {
-            /* AI 蓝图服务不可用或超时时无缝降级为默认初始频道结构 */
-          }
-        }
-
-        const created = await client.cmty.create({
-          name,
-          description,
-          visibility: createVis === "私密" ? "private" : "public",
-          channelStructure,
-        });
-        const mapped = mapCommunityToCosmos(created, true, 0);
-        setCosmosList((prev) => [mapped, ...prev]);
-        setPersona("owner");
-        enterCosmos(mapped.key);
-        setCreatePrompt("");
-        setCreateOpen(false);
-        notify(`已创建${createVis}社群「${mapped.name}」`);
-        return;
-      } catch (err) {
-        notify(err instanceof Error ? `创建失败：${err.message}` : "创建社群失败");
-        return;
-      } finally {
-        setCreatingCosmos(false);
-      }
-    }
-    const key = `custom_${Date.now()}`;
-    setCosmosList((prev) => [
-      {
-        key,
-        cat: "搭子",
-        name,
-        avatar: Array.from(name)[0] || "宇",
-        gradient: "linear-gradient(135deg,#6366F1,#F472B6)",
-        vis: createVis,
-        members: 1,
-        online: 1,
-        joined: true,
-        desc: clean || "由 Misto 创建的专属兴趣空间",
-        sampleCh: "#综合大厅",
-        headline: `欢迎来到「${name}」，开启今天的交流吧。`,
-        voiceTitle: `${name} · 语音沙龙`,
-      },
-      ...prev,
-    ]);
-    enterCosmos(key);
-    setCreatePrompt("");
-    setCreateOpen(false);
-    notify(`已创建${createVis}社群「${name}」`);
   };
 
   return (
@@ -472,42 +311,12 @@ export function CosmosSwitcher({
         </div>
       </Dialog>
 
-      {/* 一句话 AI 建宇宙弹窗 */}
-      <Dialog
+      {/* 创建社群弹窗（AI 一句话规划填表 + 硬性配置表单 + 人审核确认） */}
+      <CreateCosmosDialog
         open={createOpen}
         onClose={() => setCreateOpen(false)}
-        title="创建社群"
-        subtitle="描述主题与用途，奇点 AI 将自动配置初始频道"
-        size="md"
-        footer={
-          <div className="w-full flex items-center justify-between gap-2">
-            <SegmentedControl<"私密" | "公开">
-              value={createVis}
-              options={[
-                { value: "私密", label: "私密社群" },
-                { value: "公开", label: "公开社群" },
-              ]}
-              onChange={setCreateVis}
-            />
-            <div className="flex items-center gap-2">
-              <Button variant="glass" disabled={creatingCosmos} onClick={() => setCreateOpen(false)}>
-                取消
-              </Button>
-              <Button variant="primary" disabled={creatingCosmos} onClick={() => void handleCreateCosmos()}>
-                {creatingCosmos ? "AI 规划并创建中…" : "生成并进入"}
-              </Button>
-            </div>
-          </div>
-        }
-      >
-        <textarea
-          rows={3}
-          value={createPrompt}
-          onChange={(e) => setCreatePrompt(e.target.value)}
-          placeholder="例如：创建一个周末露营同好社群，用来约活动、分享路线攻略…"
-          className="w-full p-3 rounded-[9px] bg-[var(--e-bg)] border border-[var(--e-border-strong)] outline-none resize-none text-sm text-[var(--e-ink)]"
-        />
-      </Dialog>
+        onCreated={(key) => enterCosmos(key)}
+      />
 
       {/* 退出宇宙二次确认 */}
       <Dialog
