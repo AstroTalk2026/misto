@@ -21,6 +21,8 @@ export interface CallSurface {
   privateMapKey?: string;
   remoteTrack(kind: "audio" | "video", available: boolean): void;
   onError(kind: "playback" | "connection" | "capture"): void;
+  /** 本地上下行综合网络质量；仅在厂商适配器支持时回调 */
+  networkQuality?(level: "excellent" | "good" | "poor" | "bad" | "disconnected"): void;
 }
 export interface MediaOwner {
   cleanup(action: () => Promise<void>): void;

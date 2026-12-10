@@ -21,6 +21,8 @@ import {
 } from "@/shared/lib/selfSendGuard";
 import { formatSystemNotification } from "@/shared/lib/formatSystemNotification";
 import { showDesktopNotification } from "@/shared/lib/desktopNotification";
+import { describeCallRecord, parseCallRecord } from "@/shared/lib/callRecord";
+import { applyCallPush, pickPendingCall } from "@/features/voice/model/callFlow";
 import {
   DEFAULT_ROLES,
   type CosmosChannel,
@@ -51,6 +53,7 @@ import {
   systemNotifUnreadAtom,
   systemNotificationsAtom,
   toastAtom,
+  type ActiveCallState,
   type ChannelMessage,
   type CosmosItem,
   type DmPeer,
@@ -151,6 +154,9 @@ export function formatDateDivider(tsMs?: number): string {
 
 export function extractPayloadText(payload?: Record<string, unknown>, fallback = ""): string {
   if (!payload) return fallback;
+  // NET_CALL 记录没有 content，必须在通用兜底前识别，否则会显示成 [消息]。
+  const callRecord = parseCallRecord(payload);
+  if (callRecord) return describeCallRecord(callRecord);
   const content = payload.content ?? payload.text ?? payload.preview;
   if (typeof content === "string" && content.trim()) return content;
   if (typeof payload.originalUrl === "string") return "[图片]";
@@ -212,6 +218,33 @@ export function extractImagePayload(payload?: Record<string, unknown>): {
     originalEncryption: normalizeEncryption(payload.originalEncryption),
     thumbnailEncryption: normalizeEncryption(payload.thumbnailEncryption),
   };
+}
+
+/**
+ * 聊天附件下载必须带正一序号；实时新消息首帧可能还没写入 conversationSeq，
+ * 先查本地消息库补齐，避免加密图片直接落到“加载失败”占位。
+ */
+export async function resolveChatAttachmentSeq(
+  client: IMClient,
+  conversationId: string,
+  serverMsgId: string | undefined,
+  seq: number | undefined,
+): Promise<number> {
+  if (typeof seq === "number" && Number.isSafeInteger(seq) && seq > 0) return seq;
+  if (!serverMsgId) return 0;
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    try {
+      const stored = await client.findByServerId(conversationId, serverMsgId);
+      const storedSeq = stored?.conversationSeq ?? 0;
+      if (Number.isSafeInteger(storedSeq) && storedSeq > 0) return storedSeq;
+    } catch {
+      /* 本地库未就绪时短暂重试 */
+    }
+    if (attempt < 2) {
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+  }
+  return 0;
 }
 
 export interface ResolvedUserProfile {
@@ -702,11 +735,11 @@ export function useMistoSdkSync() {
   const setForumPosts = useSetAtom(forumPostsAtom);
   const setMembers = useSetAtom(cosmosMembersAtom);
   const setJoinRequests = useSetAtom(joinRequestsAtom);
-  const setDmPeers = useSetAtom(dmPeersAtom);
+  const [dmPeers, setDmPeers] = useAtom(dmPeersAtom);
   const setFriendRequests = useSetAtom(friendRequestsAtom);
   const setBlockedUsers = useSetAtom(blockedUsersAtom);
   const setProfile = useSetAtom(profileInfoAtom);
-  const setActiveCall = useSetAtom(activeCallAtom);
+  const [activeCall, setActiveCall] = useAtom(activeCallAtom);
   const setIncomingAlerts = useSetAtom(incomingAlertsAtom);
   const setSystemNotifs = useSetAtom(systemNotificationsAtom);
   const setSystemNotifUnread = useSetAtom(systemNotifUnreadAtom);
@@ -731,6 +764,10 @@ export function useMistoSdkSync() {
   notifRef.current = notif;
   const channelsRef = useRef(channels);
   channelsRef.current = channels;
+  const dmPeersRef = useRef(dmPeers);
+  dmPeersRef.current = dmPeers;
+  const activeCallRef = useRef(activeCall);
+  activeCallRef.current = activeCall;
   const lastSoundAtRef = useRef(0);
 
   // 1. 登录就绪后同步宇宙列表、私聊会话、联系人、好友申请、黑名单与用户资料；退出时清空所有状态
@@ -2103,14 +2140,18 @@ export function useMistoSdkSync() {
             },
           ];
         });
-      } else if (!isMe) {
-        const peerId = senderId;
+      } else if (!isMe || parseCallRecord(msg.payload)) {
+        const callRecord = msg.recalled ? null : parseCallRecord(msg.payload);
+        // 服务端生成的通话记录可能记在主叫名下：主叫本机也要把记录落到对端会话里。
+        const peerId = isMe ? (msg.to && msg.to !== user.userId ? msg.to : "") : senderId;
+        if (!peerId) return;
         const isViewingThisDm =
           drawerRef.current === "messages" &&
           activeDmPeerIdRef.current === peerId &&
           (typeof document === "undefined" || (!document.hidden && document.hasFocus()));
         const cached = client.user.getCachedProfile(peerId);
-        const displayName = msg.nick?.trim() || cached?.nickname?.trim() || peerId;
+        // 自己的通话记录不能拿自己的 nick 当对端昵称。
+        const displayName = (isMe ? "" : msg.nick?.trim()) || cached?.nickname?.trim() || peerId;
 
         setDmPeers((prev) => {
           const idx = prev.findIndex((p) => p.id === peerId);
@@ -2124,10 +2165,11 @@ export function useMistoSdkSync() {
             serverMsgId: msg.serverMsgId,
             seq: typeof msg.conversationSeq === "number" ? msg.conversationSeq : undefined,
             sentAtMs: msg.sendTime || Date.now(),
-            from: "peer" as const,
+            from: (isMe ? "me" : "peer") as "me" | "peer",
             text: imgMeta.imageUrl ? displayPreview : text,
             ...imgMeta,
             time,
+            ...(callRecord ? { callKind: callRecord.kind, callStatus: callRecord.status } : {}),
           };
           if (idx >= 0) {
             return prev.map((p, i) =>
@@ -2137,7 +2179,7 @@ export function useMistoSdkSync() {
                     conversationId: msg.conversationId || p.conversationId,
                     preview: displayPreview,
                     time,
-                    unread: isViewingThisDm ? 0 : p.unread + 1,
+                    unread: isMe ? p.unread : isViewingThisDm ? 0 : p.unread + 1,
                     msgs: [...p.msgs, nextMsg],
                   }
                 : p,
@@ -2151,7 +2193,7 @@ export function useMistoSdkSync() {
               avatar: Array.from(displayName.trim())[0] || "友",
               color: pickAvatarColor(peerId),
               online: true,
-              unread: isViewingThisDm ? 0 : 1,
+              unread: isMe ? 0 : isViewingThisDm ? 0 : 1,
               pinned: false,
               preview: displayPreview,
               time,
@@ -2161,7 +2203,7 @@ export function useMistoSdkSync() {
           ];
         });
 
-        if (isLivePush && !msg.recalled && !isViewingThisDm) {
+        if (isLivePush && !isMe && !msg.recalled && !isViewingThisDm) {
           pushAlert({
             id: `dm_${msg.serverMsgId || msg.clientMsgId || Date.now()}`,
             kind: "dm",
@@ -2237,29 +2279,85 @@ export function useMistoSdkSync() {
       }
     });
 
+    /** 来电资料兜底 + 失焦时的桌面通知；昵称解析失败不阻塞响铃。 */
+    const notifyIncomingCall = (call: ActiveCallState) => {
+      const peerId = call.peerId;
+      if (!peerId) return;
+      const unresolved = !call.peerName || call.peerName === peerId;
+      if (unresolved) {
+        void resolveUserProfiles(client, [peerId])
+          .then((profiles) => {
+            const nickname = profiles.get(peerId)?.nickname?.trim();
+            if (!nickname || disposed) return;
+            setActiveCall((prev) =>
+              prev && prev.callId === call.callId ? { ...prev, peerName: nickname } : prev,
+            );
+          })
+          .catch(() => {
+            /* 资料接口失败时保留“对方/ID”展示 */
+          });
+      }
+      if (notifRef.current.dnd) return;
+      showDesktopNotification({
+        title:
+          call.peerName && call.peerName !== peerId
+            ? `${call.peerName} 的${call.kind}通话`
+            : `收到${call.kind}通话邀请`,
+        body: "点击回到 Misto 接听",
+        tag: `call-${call.callId || "unknown"}`,
+        onClick: () => {
+          setActiveDmPeerId(peerId);
+          setDrawer("messages");
+          setHubOpen(false);
+        },
+      });
+    };
+
     const unsubRtc = client.listen("RTC", "s_call", (envelope) => {
       const call = envelope?.payload;
       if (!call) return;
-      const status = String(call.status || "").toLowerCase();
-      if (status === "ringing" || status === "calling" || status === "inviting") {
-        setActiveCall({
-          callId: call.callId,
-          peerId: call.creatorUserId,
-          peerName: call.creatorUserId || "来电",
-          kind: String(call.callType).toLowerCase().includes("video") ? "视频" : "语音",
-          direction: "incoming",
-          status: "ringing",
-        });
-        triggerPeerSound("RTC/s_call", { bypassSelfWindow: true });
-      } else if (
-        status === "ended" ||
-        status === "rejected" ||
-        status === "cancelled" ||
-        status === "timeout"
-      ) {
+      const transition = applyCallPush(activeCallRef.current, call, user.userId, (peerId) =>
+        dmPeersRef.current.find((peer) => peer.id === peerId)?.name || peerId,
+      );
+      if (transition.action === "ignore") return;
+      if (transition.action === "busy") {
+        // 已在呼叫/通话中：自动拒接第二路来电，避免覆盖当前通话条。
+        void client.rtc.reject(transition.callId).catch(() => {});
+        setToast("你正在通话中，已拒绝新的来电");
+        return;
+      }
+      if (transition.action === "clear") {
         setActiveCall(null);
+        if (transition.toast) setToast(transition.toast);
+        return;
+      }
+      setActiveCall(transition.call);
+      if (transition.incomingRing) {
+        triggerPeerSound("RTC/s_call", { bypassSelfWindow: true });
+        notifyIncomingCall(transition.call);
       }
     });
+
+    // 刷新/重连后 s_call 不会补发：用 pending 恢复仍在响铃或已接通的通话。
+    void client.rtc
+      .pending()
+      .then((calls) => {
+        if (disposed || calls.length === 0) return;
+        const restored = pickPendingCall(calls, user.userId, (peerId) =>
+          dmPeersRef.current.find((peer) => peer.id === peerId)?.name ||
+          client.user.getCachedProfile(peerId)?.nickname?.trim() ||
+          peerId,
+        );
+        if (!restored) return;
+        setActiveCall((prev) => prev ?? restored);
+        if (restored.status === "ringing" && restored.direction === "incoming") {
+          triggerPeerSound("RTC/pending", { bypassSelfWindow: true });
+          notifyIncomingCall(restored);
+        }
+      })
+      .catch(() => {
+        /* 服务端未启用 pending 或未登录时静默降级 */
+      });
 
     return () => {
       disposed = true;

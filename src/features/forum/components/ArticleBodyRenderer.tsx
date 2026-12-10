@@ -3,6 +3,7 @@
 import { Fragment, useEffect, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { ExternalLink, ImageOff, X, ZoomIn } from "lucide-react";
+import { BACK_PRIORITY, useBackLayer } from "@/shared/lib/backNavigation";
 
 const MD_IMAGE_LINE_RE = /^!\[([^\]]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)$/;
 const BARE_IMAGE_URL_RE =
@@ -144,6 +145,8 @@ function renderInline(
 
 export function ArticleBodyRenderer({ body }: { body: string }) {
   const [lightbox, setLightbox] = useState<{ src: string; alt: string } | null>(null);
+  // 图片大图预览叠在正文与弹窗之上，返回时优先关闭
+  useBackLayer(Boolean(lightbox), () => setLightbox(null), BACK_PRIORITY.lightbox);
 
   useEffect(() => {
     if (!lightbox) return;

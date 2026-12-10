@@ -25,6 +25,7 @@ import {
 } from "@/shared/state/appAtoms";
 import { useMistoT } from "@/shared/i18n/messages";
 import { featureFlags } from "@/shared/config/features";
+import { BACK_PRIORITY, useBackGuard, useBackLayer } from "@/shared/lib/backNavigation";
 import { Button } from "@/shared/ui/Button";
 import { MistoAvatar } from "@/shared/ui/MistoAvatar";
 import { useMistoSdk } from "@/adapters/sdk/MistoSdkProvider";
@@ -85,7 +86,7 @@ function MistoShellInner() {
   const { joinedRoom } = useVoiceRoom();
   const [spaceTab, setSpaceTab] = useAtom(activeSpaceTabAtom);
   const t = useMistoT();
-  const setDrawer = useSetAtom(drawerAtom);
+  const [drawer, setDrawer] = useAtom(drawerAtom);
   const setAiPanelRequest = useSetAtom(aiPanelRequestAtom);
 
   const persona = useAtomValue(personaAtom);
@@ -153,6 +154,14 @@ function MistoShellInner() {
     const timer = window.setTimeout(() => setToast(""), isError ? 4200 : 2400);
     return () => window.clearTimeout(timer);
   }, [toast, setToast]);
+
+  // 浏览器返回手势：首页二次确认退出；抽屉/社群大厅按层级关闭，弹窗由共享 Dialog 统一注册
+  useBackGuard(
+    () => setToast("已到首页，再按一次返回即可退出"),
+    !restoring && Boolean(user),
+  );
+  useBackLayer(drawer !== null, () => setDrawer(null), BACK_PRIORITY.drawer);
+  useBackLayer(hubOpen, () => setHubOpen(false), BACK_PRIORITY.hub);
 
   const canManageAny =
     persona === "owner" ||

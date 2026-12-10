@@ -130,6 +130,10 @@ export interface DmMessage {
   recalled?: boolean;
   status?: "sending" | "failed";
   errorText?: string;
+  /** NET_CALL 通话记录：语音/视频；普通消息为空 */
+  callKind?: "语音" | "视频";
+  /** NetCallStatus 数值，用于气泡/预览区分未接、拒接等 */
+  callStatus?: number;
 }
 
 export interface DmPeer {
@@ -170,6 +174,8 @@ export interface JoinRequest {
 
 export interface ActiveCallState {
   callId?: string;
+  /** RTC 媒体房间号（服务端下发；缺省时回落到 callId） */
+  roomId?: string;
   peerId?: string;
   peerName: string;
   kind: "语音" | "视频";

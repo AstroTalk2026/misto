@@ -190,6 +190,10 @@ export function useMistoT() {
         legal: t("settings_legal"),
         logout: t("settings_logout"),
         deactivate: t("settings_deactivate"),
+        devices: t("settings_devices"),
+        devicesHint: t("settings_devices_hint"),
+        devicesSummary: (online: number, total: number) =>
+          t("settings_devices_summary", { online, total }),
       },
     }),
     [locale, t],

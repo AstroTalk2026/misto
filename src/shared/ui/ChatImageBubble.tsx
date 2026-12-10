@@ -1,7 +1,9 @@
 "use client";
 /** 统一聊天图片消息气泡：支持 AES-256-GCM 加密图自动解密下载、加载骨架占位、加载失败默认占位卡片（点击重新拉取）、自己发图保留本地预览并在图上叠加发送中/失败重发标记。 */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AlertCircle, Image as ImageIcon, ImageOff, Loader2, RefreshCw } from "lucide-react";
+import { createPortal } from "react-dom";
+import { AlertCircle, Image as ImageIcon, ImageOff, Loader2, RefreshCw, X } from "lucide-react";
+import { BACK_PRIORITY, useBackLayer } from "@/shared/lib/backNavigation";
 
 export interface ChatImageBubbleProps {
   /** 主图片地址（远端 URL 或本地 blob: URL） */
@@ -18,6 +20,8 @@ export interface ChatImageBubbleProps {
   onRetrySend?: () => void;
   /** 通过 SDK 拉取/解密图片字节并返回本地 blob: URL */
   onReloadRemote?: () => Promise<string | null>;
+  /** 会话序号等下载前置条件补齐后变化，用于让首帧失败的加密图自动重拉 */
+  reloadKey?: string | number;
   onImageLoad?: () => void;
   maxClassName?: string;
 }
@@ -46,6 +50,7 @@ export function ChatImageBubble({
   sendError,
   onRetrySend,
   onReloadRemote,
+  reloadKey,
   onImageLoad,
   maxClassName = "max-h-[240px] max-w-[240px]",
 }: ChatImageBubbleProps) {
@@ -64,6 +69,23 @@ export function ChatImageBubble({
     initialDirectSrc.startsWith("blob:") ? "loaded" : "loading",
   );
   const [reloading, setReloading] = useState(false);
+  const [previewOpen, setPreviewOpen] = useState(false);
+
+  // 站内大图预览：支持返回手势 / Esc / 点击遮罩关闭
+  useBackLayer(previewOpen, () => setPreviewOpen(false), BACK_PRIORITY.lightbox);
+  useEffect(() => {
+    if (!previewOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setPreviewOpen(false);
+    };
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [previewOpen]);
 
   const attemptRef = useRef(0);
   const autoRefreshTriedRef = useRef(false);
@@ -147,7 +169,7 @@ export function ChatImageBubble({
     return () => {
       cancelled = true;
     };
-  }, [src, preferSdkDownload, localFallbackUrl, replaceOwnedBlob]);
+  }, [src, preferSdkDownload, localFallbackUrl, replaceOwnedBlob, reloadKey]);
 
   const handleImgError = () => {
     // 1. 本端刚发的图若远端加载失败，直接回退本地 blob 预览
@@ -183,7 +205,9 @@ export function ChatImageBubble({
   const handleImgLoad = () => {
     setLoadState("loaded");
     setReloading(false);
-    onImageLoad?.();
+    // 加载态下图片是绝对定位+透明，等 React 切回正常布局后再通知外部滚动，
+    // 否则会按骨架高度计算，图片下半截可能露不出来。
+    window.setTimeout(() => onImageLoad?.(), 0);
   };
 
   const handleReload = async () => {
@@ -267,11 +291,13 @@ export function ChatImageBubble({
             }`}
           />
         ) : (
-          <a
-            href={activeSrc}
-            target="_blank"
-            rel="noopener noreferrer"
-            className={loadState === "loading" ? "pointer-events-none" : "block"}
+          <button
+            type="button"
+            onClick={() => setPreviewOpen(true)}
+            aria-label="查看大图"
+            className={`block cursor-zoom-in border-0 bg-transparent p-0 ${
+              loadState === "loading" ? "pointer-events-none" : ""
+            }`}
           >
             <img
               src={activeSrc}
@@ -287,7 +313,7 @@ export function ChatImageBubble({
                     : ""
               }`}
             />
-          </a>
+          </button>
         ))}
 
       {/* 发送中遮罩 */}
@@ -320,6 +346,40 @@ export function ChatImageBubble({
           )}
         </div>
       )}
+
+      {/* 站内大图预览：点击遮罩 / 右上角关闭 / 返回手势 / Esc 均可收起，不新开浏览器 tab */}
+      {previewOpen &&
+        activeSrc &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={alt}
+            onClick={() => setPreviewOpen(false)}
+            className="fixed inset-0 z-[120] flex items-center justify-center bg-black/85 p-4 backdrop-blur-sm"
+          >
+            <button
+              type="button"
+              onClick={(event) => {
+                event.stopPropagation();
+                setPreviewOpen(false);
+              }}
+              aria-label="关闭图片预览"
+              title="关闭"
+              className="fixed right-4 top-[max(1rem,env(safe-area-inset-top))] z-[121] inline-flex h-10 w-10 cursor-pointer items-center justify-center rounded-full bg-white/15 text-white backdrop-blur transition hover:bg-white/25"
+            >
+              <X className="h-5 w-5" />
+            </button>
+            <img
+              src={activeSrc}
+              alt={alt}
+              onClick={(event) => event.stopPropagation()}
+              className="max-h-[90dvh] max-w-[94vw] rounded-[12px] object-contain shadow-2xl"
+            />
+          </div>,
+          document.body,
+        )}
     </div>
   );
 }

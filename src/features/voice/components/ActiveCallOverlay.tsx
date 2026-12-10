@@ -1,7 +1,8 @@
 "use client";
-/** 1 对 1 实时音视频通话组件：接入 @astro/sdk RTC 信令 + TRTC（trtc-sdk-v5）真实推拉流，支持接听/拒绝/挂断/静音/开关摄像头。 */
+/** 1 对 1 实时音视频通话组件：@astro/sdk RTC 信令 + 本地打包的 TRTC/Agora/Zego 适配器，支持接听/拒绝/挂断/静音/开关摄像头、网络质量与通话计时。 */
 import { useEffect, useRef, useState } from "react";
-import { useAtom, useSetAtom } from "jotai";
+import { createPortal } from "react-dom";
+import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import {
   Mic,
   MicOff,
@@ -13,13 +14,32 @@ import {
 } from "lucide-react";
 import { Button } from "@/shared/ui/Button";
 import { useMistoSdk } from "@/adapters/sdk/MistoSdkProvider";
-import { activeCallAtom, toastAtom } from "@/features/cosmos/model/mistoStore";
+import { notifPrefsAtom } from "@/shared/state/appAtoms";
+import { playMistoSound } from "@/shared/lib/sound";
+import {
+  activeCallAtom,
+  dmPeersAtom,
+  toastAtom,
+} from "@/features/cosmos/model/mistoStore";
 import { getRoomCredential } from "../vendor/roomCredential";
 import { createVendorRoom, type VendorRoom } from "../vendor/createVendorRoom";
+import {
+  callEndNotice,
+  formatCallDuration,
+  parseCallStatus,
+  toCallKind,
+} from "../model/callFlow";
+
+const NETWORK_LABELS = {
+  poor: "网络一般",
+  bad: "网络较差",
+  disconnected: "网络已断线",
+} as const;
 
 export function ActiveCallOverlay() {
   const { client, user } = useMistoSdk();
   const [activeCall, setActiveCall] = useAtom(activeCallAtom);
+  const dmPeers = useAtomValue(dmPeersAtom);
   const setToast = useSetAtom(toastAtom);
 
   const [micOn, setMicOn] = useState(true);
@@ -28,6 +48,10 @@ export function ActiveCallOverlay() {
   const [mediaNotice, setMediaNotice] = useState<string | null>(null);
   const [resumeAudioFn, setResumeAudioFn] = useState<(() => Promise<void>) | null>(null);
   const [remoteVideoReady, setRemoteVideoReady] = useState(false);
+  const [callSeconds, setCallSeconds] = useState(0);
+  const [mediaProvider, setMediaProvider] = useState("RTC");
+  const [networkLevel, setNetworkLevel] = useState<"poor" | "bad" | "disconnected" | null>(null);
+  const notifPrefs = useAtomValue(notifPrefsAtom);
 
   const roomRef = useRef<VendorRoom | null>(null);
   const localVideoRef = useRef<HTMLDivElement | null>(null);
@@ -37,10 +61,85 @@ export function ActiveCallOverlay() {
   const isConnected = activeCall?.status === "connected";
   const callId = activeCall?.callId;
   const peerId = activeCall?.peerId;
+  // 媒体房间号以服务端下发的 roomId 为准；老版本回执没有 roomId 时沿用 callId。
+  const roomId = activeCall?.roomId || activeCall?.callId;
+  const peerDisplayName = activeCall
+    ? dmPeers.find((peer) => peer.id === activeCall.peerId)?.name ||
+      (activeCall.peerName && activeCall.peerName !== activeCall.peerId
+        ? activeCall.peerName
+        : "对方")
+    : "";
 
-  // 通话进入 connected 状态后自动接入 TRTC 音视频流
+  // 接通后计时：既是通话时长展示，也能直观确认信令已进入 connected。
   useEffect(() => {
-    if (!isConnected || !client || !user || !callId) return;
+    if (!isConnected) {
+      setCallSeconds(0);
+      return;
+    }
+    const startedAt = Date.now();
+    setCallSeconds(0);
+    const timer = window.setInterval(() => {
+      setCallSeconds(Math.floor((Date.now() - startedAt) / 1000));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [isConnected, callId]);
+
+  // 主叫兜底轮询：极端情况下 s_call 推送丢失时，仍能在对方接听后进入通话。
+  useEffect(() => {
+    if (!client || !callId) return;
+    if (activeCall?.direction !== "outgoing" || activeCall.status !== "ringing") return;
+    let cancelled = false;
+    const timer = window.setInterval(() => {
+      void client.rtc
+        .info(callId)
+        .then((view) => {
+          if (cancelled) return;
+          const next = parseCallStatus(view.status);
+          if (next === "ringing" || next === "unknown") return;
+          if (next === "active") {
+            setActiveCall((prev) =>
+              prev && prev.callId === callId
+                ? {
+                    ...prev,
+                    status: "connected",
+                    roomId: view.roomId || prev.roomId,
+                    kind: toCallKind(view.callType),
+                  }
+                : prev,
+            );
+            return;
+          }
+          setActiveCall((prev) => (prev && prev.callId === callId ? null : prev));
+          setToast(callEndNotice(next, true) ?? "通话已结束");
+        })
+        .catch(() => {
+          /* 单次状态查询失败不打断通话，等待下次轮询或推送 */
+        });
+    }, 3000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [client, callId, activeCall?.direction, activeCall?.status, setActiveCall, setToast]);
+
+  // 来电响铃循环：初次提示音由推送监听播一次，这里只负责每 3s 重播。
+  useEffect(() => {
+    if (activeCall?.direction !== "incoming" || activeCall.status !== "ringing") return;
+    if (!notifPrefs.soundEnabled || notifPrefs.dnd) return;
+    const timer = window.setInterval(() => playMistoSound(notifPrefs.soundId, true), 3000);
+    return () => window.clearInterval(timer);
+  }, [
+    activeCall?.callId,
+    activeCall?.direction,
+    activeCall?.status,
+    notifPrefs.dnd,
+    notifPrefs.soundEnabled,
+    notifPrefs.soundId,
+  ]);
+
+  // 通话进入 connected 状态后自动接入 RTC 音视频流
+  useEffect(() => {
+    if (!isConnected || !client || !user || !roomId || !callId) return;
     const abort = new AbortController();
     let disposed = false;
 
@@ -48,16 +147,14 @@ export function ActiveCallOverlay() {
     setMediaNotice(null);
     setResumeAudioFn(null);
     setRemoteVideoReady(false);
+    setNetworkLevel(null);
 
     void (async () => {
       try {
-        const credential = await getRoomCredential(
-          client.rtc,
-          callId,
-          isVideo,
-          abort.signal,
-          "TRTC",
-        );
+        const credential = await getRoomCredential(client.rtc, roomId, isVideo, abort.signal);
+        if (disposed) return;
+        // 通道由后台 rtc_config 决定；适配器按 credential.channelType 选 TRTC/Agora/Zego。
+        setMediaProvider(credential.channelType.trim().toUpperCase() || "RTC");
         const mediaRoom = await createVendorRoom(
           credential,
           user.userId,
@@ -76,7 +173,10 @@ export function ActiveCallOverlay() {
               if (kind === "video") setRemoteVideoReady(available);
             },
             onError: () => {
-              if (!disposed) setToast("TRTC 通话连接波动，请检查网络或设备权限");
+              if (!disposed) setToast("通话连接波动，请检查网络或设备权限");
+            },
+            networkQuality: (level) => {
+              if (!disposed) setNetworkLevel(level === "poor" || level === "bad" || level === "disconnected" ? level : null);
             },
           },
         );
@@ -97,9 +197,9 @@ export function ActiveCallOverlay() {
         const msg = err instanceof Error ? err.message : String(err);
         setMediaState("fallback");
         if (msg.includes("rtc_config") || msg.includes("current_channel") || msg.includes("9009010")) {
-          setMediaNotice("信令已接通；后台配置 rtc_config.current_channel=TRTC 后即可实时出声/出画");
+          setMediaNotice("信令已接通；媒体通道未配置或不可用，请检查后台 RTC 配置");
         } else {
-          setMediaNotice(`TRTC 媒体未就绪：${msg}`);
+          setMediaNotice(`媒体未接通：${msg}`);
         }
       }
     })();
@@ -114,13 +214,21 @@ export function ActiveCallOverlay() {
       setMediaNotice(null);
       setResumeAudioFn(null);
       setRemoteVideoReady(false);
+      setNetworkLevel(null);
+      setMediaProvider("RTC");
     };
-  }, [isConnected, client, user, callId, peerId, isVideo, setToast]);
+  }, [isConnected, client, user, callId, roomId, peerId, isVideo, setToast]);
 
-  if (!activeCall) return null;
+  if (!activeCall || typeof document === "undefined") return null;
 
   const isIncomingRinging =
     activeCall.direction === "incoming" && activeCall.status === "ringing";
+
+  const callTitle = isIncomingRinging
+    ? `收到 ${peerDisplayName} 的${activeCall.kind}通话邀请`
+    : activeCall.status === "ringing"
+      ? `正在呼叫 ${peerDisplayName}…`
+      : `与 ${peerDisplayName} 通话中`;
 
   const handleHangup = async () => {
     const r = roomRef.current;
@@ -141,7 +249,13 @@ export function ActiveCallOverlay() {
       }
     }
     setActiveCall(null);
-    setToast("通话已结束");
+    setToast(
+      isIncomingRinging
+        ? "已拒绝来电"
+        : activeCall.direction === "outgoing" && activeCall.status === "ringing"
+          ? "已取消呼叫"
+          : "通话已结束",
+    );
   };
 
   const handleToggleMic = async () => {
@@ -164,29 +278,49 @@ export function ActiveCallOverlay() {
     }
   };
 
-  return (
-    <div className="relative z-20 shrink-0 border-b border-[var(--e-border)] bg-[var(--e-success-soft)] px-5 py-2 text-[12.5px]">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2 min-w-0">
-          <span className="h-2 w-2 shrink-0 rounded-full bg-[var(--e-online)]" />
-          <span className="truncate font-medium text-[var(--e-ink)]">
-            {isIncomingRinging
-              ? `收到来自 ${activeCall.peerName} 的 1 对 1 ${activeCall.kind}通话邀请…`
-              : activeCall.status === "ringing"
-                ? `正在呼叫 ${activeCall.peerName}（${activeCall.kind}通话）…`
-                : `正在与 ${activeCall.peerName} 进行 1 对 1 ${activeCall.kind}通话`}
-          </span>
-          {mediaState === "live" && (
-            <span className="rounded-full bg-[var(--e-surface)] px-2 py-0.5 text-[10.5px] font-semibold text-[var(--e-success)]">
-              TRTC 已连接
+  // 以浮层渲染到 body：单聊抽屉（z-60）打开时仍能接听/挂断，不被遮罩盖住。
+  return createPortal(
+    <section
+      role="dialog"
+      aria-label={`1 对 1 ${activeCall.kind}通话`}
+      className="fixed left-3 right-3 top-[62px] z-[96] mx-auto max-h-[calc(100dvh-80px)] max-w-[540px] overflow-y-auto rounded-[16px] border border-[var(--e-border)] bg-[var(--e-surface-solid)] p-3 text-[12.5px] shadow-[0_18px_48px_rgba(15,23,42,0.28)] backdrop-blur-xl md:left-1/2 md:right-auto md:top-[72px] md:-translate-x-1/2"
+    >
+      <div className="flex flex-wrap items-start justify-between gap-2.5">
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-2">
+            <span className="relative flex h-2 w-2 shrink-0">
+              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[var(--e-online)] opacity-60" />
+              <span className="relative inline-flex h-2 w-2 rounded-full bg-[var(--e-online)]" />
             </span>
-          )}
-          {mediaState === "connecting" && (
-            <span className="text-[11px] text-[var(--e-muted)]">正在连接 TRTC…</span>
-          )}
+            <span className="truncate font-semibold text-[var(--e-ink)]">{callTitle}</span>
+          </div>
+          <div className="mt-1 flex items-center gap-2 pl-4 text-[11px] text-[var(--e-muted)]">
+            <span>{activeCall.kind}通话</span>
+            {isConnected && (
+              <span className="tabular-nums font-medium text-[var(--e-ink2)]">
+                {formatCallDuration(callSeconds)}
+              </span>
+            )}
+            {mediaState === "live" && (
+              <span className="font-semibold text-[var(--e-success)]">{mediaProvider} 已连接</span>
+            )}
+            {mediaState === "connecting" && <span>正在连接媒体…</span>}
+            {mediaState === "fallback" && <span>媒体未接通</span>}
+            {networkLevel && (
+              <span
+                className={
+                  networkLevel === "disconnected"
+                    ? "font-semibold text-[var(--e-danger)]"
+                    : "text-[var(--e-amber)]"
+                }
+              >
+                {NETWORK_LABELS[networkLevel]}
+              </span>
+            )}
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
           {resumeAudioFn && (
             <Button
               variant="primary"
@@ -219,15 +353,25 @@ export function ActiveCallOverlay() {
               variant="primary"
               size="sm"
               onClick={async () => {
-                if (client && activeCall.callId) {
-                  try {
-                    await client.rtc.accept(activeCall.callId);
-                  } catch (err) {
-                    setToast(err instanceof Error ? `接听失败：${err.message}` : "接听失败");
-                    return;
-                  }
+                if (!client || !activeCall.callId) {
+                  setToast("尚未连接服务器，无法接听");
+                  return;
                 }
-                setActiveCall((prev) => (prev ? { ...prev, status: "connected" } : null));
+                try {
+                  const view = await client.rtc.accept(activeCall.callId);
+                  setActiveCall((prev) =>
+                    prev
+                      ? {
+                          ...prev,
+                          status: "connected",
+                          roomId: view.roomId || prev.roomId,
+                          kind: toCallKind(view.callType),
+                        }
+                      : null,
+                  );
+                } catch (err) {
+                  setToast(err instanceof Error ? `接听失败：${err.message}` : "接听失败");
+                }
               }}
             >
               <Phone className="h-3.5 w-3.5" />
@@ -242,28 +386,29 @@ export function ActiveCallOverlay() {
       </div>
 
       {mediaNotice && (
-        <div className="mt-1.5 text-[11.5px] text-[var(--e-ink2)]">{mediaNotice}</div>
+        <div className="mt-2 rounded-[8px] bg-[var(--e-subtle)] px-2.5 py-1.5 text-[11px] text-[var(--e-ink2)]">
+          {mediaNotice}
+        </div>
       )}
 
-      {/* 1v1 视频画面预览区（TRTC localView / remoteView） */}
+      {/* 1v1 视频画面：远端大画面 + 本地画中画（厂商 remoteView / localView） */}
       {isConnected && isVideo && (
-        <div className="mt-2.5 flex flex-wrap items-center gap-3">
-          <div className="relative h-36 w-56 overflow-hidden rounded-[12px] border border-[var(--e-border)] bg-slate-900">
-            <div ref={remoteVideoRef} className="h-full w-full" />
-            {!remoteVideoReady && (
-              <div className="pointer-events-none absolute inset-0 flex items-center justify-center text-[11.5px] text-white/75">
-                等待 {activeCall.peerName} 视频画面…
-              </div>
-            )}
-          </div>
-          <div className="relative h-36 w-48 overflow-hidden rounded-[12px] border border-[var(--e-border)] bg-slate-900">
+        <div className="relative mt-2.5 aspect-video overflow-hidden rounded-[12px] bg-slate-900">
+          <div ref={remoteVideoRef} className="h-full w-full" />
+          {!remoteVideoReady && (
+            <div className="pointer-events-none absolute inset-0 flex items-center justify-center text-[11.5px] text-white/75">
+              等待 {peerDisplayName} 视频画面…
+            </div>
+          )}
+          <div className="absolute bottom-2 right-2 h-20 w-28 overflow-hidden rounded-[8px] border border-white/25 bg-black/40 shadow-lg sm:h-24 sm:w-36">
             <div ref={localVideoRef} className="h-full w-full" />
-            <span className="pointer-events-none absolute bottom-1.5 left-2 rounded bg-black/50 px-1.5 py-0.5 text-[10px] text-white">
+            <span className="pointer-events-none absolute bottom-1 left-1.5 rounded bg-black/55 px-1.5 py-0.5 text-[10px] text-white">
               我
             </span>
           </div>
         </div>
       )}
-    </div>
+    </section>,
+    document.body,
   );
 }

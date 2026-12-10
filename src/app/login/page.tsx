@@ -8,6 +8,10 @@ import { Dialog } from "@/shared/ui/Dialog";
 import { SegmentedControl } from "@/shared/ui/SegmentedControl";
 import { useMistoSdk } from "@/adapters/sdk/MistoSdkProvider";
 import type { AuthChannel } from "@/adapters/sdk/clientAuthConfig";
+import {
+  findDuplicateAccountField,
+  type DuplicateAccountField,
+} from "@/adapters/sdk/authErrors";
 
 const APP_FULL_NAME = process.env.NEXT_PUBLIC_APP_FULL_NAME || "奇点俱乐部";
 const APP_NAME = process.env.NEXT_PUBLIC_APP_NAME || "奇点俱乐部";
@@ -21,6 +25,13 @@ const CHANNEL_LABELS: Record<AuthChannel, string> = {
 };
 
 const DEFAULT_FALLBACK_CHANNELS: AuthChannel[] = ["account"];
+
+/** 注册撞号时按渠道给出可行动的提示，并自动切到登录态。 */
+const DUPLICATE_ACCOUNT_PROMPTS: Record<DuplicateAccountField, string> = {
+  account: "该账号已存在，已切换到登录，请直接登录",
+  phone: "该手机号已注册，已切换到登录，请直接登录",
+  email: "该邮箱已注册，已切换到登录，请直接登录",
+};
 
 export default function LoginPage() {
   const router = useRouter();
@@ -54,6 +65,8 @@ export default function LoginPage() {
   const [sendingCode, setSendingCode] = useState(false);
   const [legalDoc, setLegalDoc] = useState<"terms" | "privacy" | null>(null);
   const [feedback, setFeedback] = useState("");
+  // 与错误文案分开：重复注册属于可引导场景，用中性色提示而非报错红
+  const [notice, setNotice] = useState("");
   const [redirectTo, setRedirectTo] = useState("/");
 
   useEffect(() => {
@@ -151,8 +164,23 @@ export default function LoginPage() {
     }
   };
 
+  /** 注册撞号时：提示并切到登录，保留已填账号与密码，用户只需再点一次登录。 */
+  const handleDuplicateAccount = (field: DuplicateAccountField) => {
+    if (loginChannels.length === 0) {
+      setFeedback("该账号已存在，但当前后台暂未开放登录方式，请联系管理员");
+      return;
+    }
+    setNotice(DUPLICATE_ACCOUNT_PROMPTS[field]);
+    setFeedback("");
+    setLoginMethod(loginChannels.includes(field) ? field : loginChannels[0]);
+    setMode("login");
+    setCode("");
+    setCodeSent(false);
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setNotice("");
     if (!agreed) {
       setFeedback("请先阅读并勾选《用户协议》与《隐私政策》");
       return;
@@ -204,7 +232,12 @@ export default function LoginPage() {
       }
       router.replace(redirectTo);
     } catch (err) {
-      setFeedback(err instanceof Error ? err.message : "认证失败，请重试");
+      const duplicateField = mode === "register" ? findDuplicateAccountField(err) : null;
+      if (duplicateField) {
+        handleDuplicateAccount(duplicateField);
+      } else {
+        setFeedback(err instanceof Error ? err.message : "认证失败，请重试");
+      }
     } finally {
       setSubmitting(false);
     }
@@ -265,6 +298,7 @@ export default function LoginPage() {
                 if (mode === "login") setLoginMethod(next);
                 else setRegisterMethod(next);
                 setFeedback("");
+                setNotice("");
                 setCode("");
                 setCodeSent(false);
               }}
@@ -417,6 +451,7 @@ export default function LoginPage() {
               onClick={() => {
                 setMode((m) => (m === "login" ? "register" : "login"));
                 setFeedback("");
+                setNotice("");
                 setCode("");
                 setCodeSent(false);
               }}
@@ -427,6 +462,12 @@ export default function LoginPage() {
           </div>
         )}
         </>
+        )}
+
+        {notice && (
+          <p className="text-xs text-center text-[var(--e-accent)] leading-relaxed">
+            {notice}
+          </p>
         )}
 
         {(feedback || sdkError) && (

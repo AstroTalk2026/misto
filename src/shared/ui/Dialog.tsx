@@ -4,6 +4,7 @@ import { useEffect, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 import { cn } from "@/shared/lib/cn";
+import { BACK_PRIORITY, useBackLayer } from "@/shared/lib/backNavigation";
 
 export type DialogSize = "sm" | "md" | "lg" | "xl";
 
@@ -33,6 +34,9 @@ export function Dialog({
   children: ReactNode;
   footer?: ReactNode;
 }) {
+  // 所有弹窗统一接入返回手势：返回时优先关闭最上层弹窗，而不是离开站点
+  useBackLayer(open, onClose, BACK_PRIORITY.dialog);
+
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (e: KeyboardEvent) => {

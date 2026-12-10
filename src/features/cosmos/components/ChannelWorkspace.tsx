@@ -53,6 +53,7 @@ import {
 } from "../permissions";
 import { activeSpaceTabAtom, drawerAtom, localeAtom } from "@/shared/state/appAtoms";
 import { useMistoT } from "@/shared/i18n/messages";
+import { BACK_PRIORITY, useBackLayer } from "@/shared/lib/backNavigation";
 import { featureFlags } from "@/shared/config/features";
 import { Button } from "@/shared/ui/Button";
 import { Dialog } from "@/shared/ui/Dialog";
@@ -133,6 +134,9 @@ export function ChannelWorkspace({
   >(null);
   const [searchingRemote, setSearchingRemote] = useState(false);
   const [previewMember, setPreviewMember] = useState<CosmosMember | null>(null);
+  // 移动端频道列表与成员/帖子侧栏是覆盖层：返回时先收起它们
+  useBackLayer(mobileChannelsOpen, () => setMobileChannelsOpen(false), BACK_PRIORITY.overlay);
+  useBackLayer(rightRail !== null, () => setRightRail(null), BACK_PRIORITY.overlay);
   const [memberPolicy, setMemberPolicy] = useState<{
     loading: boolean;
     isFriend: boolean;

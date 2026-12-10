@@ -35,6 +35,7 @@ import { ArticleBodyRenderer } from "./ArticleBodyRenderer";
 import { RichArticleEditor } from "./RichArticleEditor";
 import { activeSpaceTabAtom } from "@/shared/state/appAtoms";
 import { useMistoT } from "@/shared/i18n/messages";
+import { BACK_PRIORITY, useBackLayer } from "@/shared/lib/backNavigation";
 import {
   activeChannelIdAtom,
   activeCosmosKeyAtom,
@@ -65,6 +66,8 @@ export function ForumWorkspace({ onOpenManagePosts, onReportPost }: ForumWorkspa
   const channels = useAtomValue(channelsAtom);
   const [selectedChannelId, setSelectedChannelId] = useAtom(activeForumChannelIdAtom);
   const [activePostId, setActivePostId] = useAtom(activeForumPostIdAtom);
+  // 帖子详情是干货区的一层：返回时先回列表，再返回才切走
+  useBackLayer(Boolean(activePostId), () => setActivePostId(null), BACK_PRIORITY.detail);
   const [forumReturnTab, setForumReturnTab] = useAtom(forumReturnTabAtom);
   const setSpaceTab = useSetAtom(activeSpaceTabAtom);
   const [posts, setPosts] = useAtom(forumPostsAtom);

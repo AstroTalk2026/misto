@@ -10,8 +10,9 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import type { IMClient } from "@astro/sdk/browser";
+import type { ConnectionKickEvent, IMClient } from "@astro/sdk/browser";
 import type { AuthClient } from "@astro/sdk/browser/auth";
+import { describeKickReason } from "./deviceSessions";
 import {
   isSdkConfigured,
   readPersistedUserId,
@@ -23,6 +24,7 @@ import {
   type AuthChannel,
   type ClientAuthConfig,
 } from "./clientAuthConfig";
+import { toAuthFailure } from "./authErrors";
 
 export interface MistoUser {
   userId: string;
@@ -93,6 +95,8 @@ export function MistoSdkProvider({ children }: { children: ReactNode }) {
   const authClientRef = useRef<AuthClient | null>(null);
   const captchaIdRef = useRef<string>("");
   const unwatchRef = useRef<() => void>(() => {});
+  /** 被踢下线的提示：匿名配置拉取结束后不要被 setError(null) 冲掉。 */
+  const sessionNoticeRef = useRef<string | null>(null);
 
   const bindImClient = useCallback((im: IMClient, fallbackUserId: string) => {
     unwatchRef.current();
@@ -119,6 +123,48 @@ export function MistoSdkProvider({ children }: { children: ReactNode }) {
       );
     });
     unwatchRef.current = stopWatch;
+
+    // 被其他设备移除 / 设备数超限：SDK 已断开连接，清本地会话并把原因带回登录页
+    const onKicked = (event: ConnectionKickEvent) => {
+      if (clientRef.current !== im) return;
+      clientRef.current = null;
+      unwatchRef.current = () => {};
+      stopWatch();
+      im.off("connection:kicked", onKicked);
+
+      const notice = describeKickReason(event);
+      sessionNoticeRef.current = notice;
+      setClient(null);
+      setUser(null);
+      setLatencyMs(null);
+      setAvailability("offline");
+      setError(notice);
+      if (typeof localStorage !== "undefined") {
+        localStorage.removeItem("im_token");
+        localStorage.removeItem("im_refresh_token");
+        localStorage.removeItem("im_user_id");
+      }
+      // 先清会话再销毁，避免新客户端抢同一个本地库；销毁推迟到异步清理之后
+      void (async () => {
+        try {
+          await im.user.clearLocalSession();
+        } catch {
+          /* 本地会话已失效时清理可能失败，不影响回登录页 */
+        }
+        try {
+          im.dispose();
+        } catch {
+          /* 服务端已断开，销毁失败不阻塞登录页 */
+        }
+      })();
+      setAuthAttempt((n) => n + 1);
+    };
+    im.on("connection:kicked", onKicked);
+
+    unwatchRef.current = () => {
+      stopWatch();
+      im.off("connection:kicked", onKicked);
+    };
 
     const current = im.user.getCurrentUser();
     const uid = current?.userId || fallbackUserId;
@@ -200,7 +246,8 @@ export function MistoSdkProvider({ children }: { children: ReactNode }) {
           }),
         );
         setAvailability("offline");
-        setError(null);
+        // 被踢下线的提示需要保留到用户看到登录页，不能被匿名配置成功后的清空覆盖
+        setError(sessionNoticeRef.current);
       } catch (err) {
         if (!cancelled) {
           setAvailability("offline");
@@ -278,6 +325,7 @@ export function MistoSdkProvider({ children }: { children: ReactNode }) {
 
   const loginWithChannel = useCallback(
     async ({ method, account = "", contact = "", password }: LoginChannelInput) => {
+      sessionNoticeRef.current = null;
       setError(null);
       setAvailability("connecting");
       const auth = await ensureAuthClient();
@@ -307,6 +355,7 @@ export function MistoSdkProvider({ children }: { children: ReactNode }) {
 
   const registerWithChannel = useCallback(
     async ({ method, account = "", contact = "", password, code = "", inviteCode }: RegisterChannelInput) => {
+      sessionNoticeRef.current = null;
       setError(null);
       setAvailability("connecting");
       const auth = await ensureAuthClient();
@@ -346,10 +395,11 @@ export function MistoSdkProvider({ children }: { children: ReactNode }) {
         authClientRef.current?.dispose();
         authClientRef.current = null;
         setAuthAttempt((n) => n + 1);
-        const msg = extractErrorMessage(err, "注册失败，请检查输入信息");
+        const failure = toAuthFailure(err, "注册失败，请检查输入信息");
         setAvailability("offline");
-        setError(msg);
-        throw new Error(msg);
+        // 账号已存在是可引导场景：留给登录页提示并切换到登录，避免全局错误在登录态下残留旧文案
+        if (!failure.duplicateField) setError(failure.message);
+        throw failure;
       }
     },
     [ensureAuthClient, adoptAuthClient],
@@ -368,6 +418,7 @@ export function MistoSdkProvider({ children }: { children: ReactNode }) {
   );
 
   const logout = useCallback(async () => {
+    sessionNoticeRef.current = null;
     const active = clientRef.current;
     unwatchRef.current();
     unwatchRef.current = () => {};

@@ -16,6 +16,7 @@ import { MistoAvatar } from "@/shared/ui/MistoAvatar";
 import { SegmentedControl } from "@/shared/ui/SegmentedControl";
 import { featureFlags } from "@/shared/config/features";
 import { useMistoSdk } from "@/adapters/sdk/MistoSdkProvider";
+import { BACK_PRIORITY, useBackLayer } from "@/shared/lib/backNavigation";
 import { CreateCosmosDialog } from "./CreateCosmosDialog";
 
 const ACCESS_RULE_LABEL: Record<"open" | "apply" | "invite", string> = {
@@ -43,6 +44,8 @@ export function CosmosSwitcher({
   const setToast = useSetAtom(toastAtom);
 
   const [menuOpen, setMenuOpen] = useState(false);
+  // 下拉社群菜单可被返回手势收起
+  useBackLayer(menuOpen && !hideTrigger, () => setMenuOpen(false), BACK_PRIORITY.menu);
   const [discoverOpen, setDiscoverOpen] = useState(false);
   const [discoverCat, setDiscoverCat] = useState<string>("全部");
   const [discoverQuery, setDiscoverQuery] = useState("");

@@ -19,6 +19,7 @@ import {
   LogOut,
   Maximize2,
   Minimize2,
+  MonitorSmartphone,
   Pencil,
   Phone,
   Pin,
@@ -44,6 +45,7 @@ import {
 } from "@/shared/state/appAtoms";
 import { useMistoT } from "@/shared/i18n/messages";
 import { MISTO_SOUNDS, playMistoSound, type MistoSoundId } from "@/shared/lib/sound";
+import { BACK_PRIORITY, useBackLayer } from "@/shared/lib/backNavigation";
 import { markSelfMessageId, markSelfMessageSent } from "@/shared/lib/selfSendGuard";
 import { formatSystemNotification } from "@/shared/lib/formatSystemNotification";
 import {
@@ -66,19 +68,33 @@ import type { ReportTarget } from "@/features/safety/ReportDialog";
 import { GlobalBookmarksDialog } from "@/features/forum/components/GlobalBookmarksDialog";
 import { useMistoSdk } from "@/adapters/sdk/MistoSdkProvider";
 import {
+  listDeviceSessions,
+  type DeviceSessionsSnapshot,
+} from "@/adapters/sdk/deviceSessions";
+import { DeviceSessionsDialog } from "./DeviceSessionsDialog";
+import {
   bridgeDeactivateAccount,
   bridgeTranslate,
   bridgeUpdateNickname,
   createRequestId,
 } from "@/adapters/sdk/mistoBridge";
 import {
-  extractImagePayload,
-  extractPayloadText,
   formatDateDivider,
   formatShortTime,
   getDateKey,
+  resolveChatAttachmentSeq,
 } from "@/adapters/sdk/mistoSdkSync";
+import {
+  compareDmMessages,
+  mergeDmHistoryRows,
+  toDmHistoryRow,
+  type DmHistoryRow,
+} from "./dmHistory";
+import { resolveDmImageAttachment } from "./dmImage";
+import { dmMessageFromRow } from "./dmMessage";
 import { hasPermission } from "@/features/cosmos/permissions";
+import { outgoingCallFromView } from "@/features/voice/model/callFlow";
+import { useVoiceRoom } from "@/features/voice/model/VoiceRoomProvider";
 import {
   activeCallAtom,
   activeChannelIdAtom,
@@ -97,6 +113,7 @@ import {
   systemNotifUnreadAtom,
   systemNotificationsAtom,
   toastAtom,
+  type DmMessage,
   type SystemNotifItem,
 } from "@/features/cosmos/model/mistoStore";
 
@@ -127,7 +144,9 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
   const setMembers = useSetAtom(cosmosMembersAtom);
   const [blockedUsers, setBlockedUsers] = useAtom(blockedUsersAtom);
   const [profile, setProfile] = useAtom(profileInfoAtom);
-  const setActiveCall = useSetAtom(activeCallAtom);
+  const [activeCall, setActiveCall] = useAtom(activeCallAtom);
+  const { joinedRoom } = useVoiceRoom();
+  const callStartingRef = useRef(false);
   const setToast = useSetAtom(toastAtom);
 
   const [pwaPrompt, setPwaPrompt] = useAtom(pwaInstallPromptAtom);
@@ -135,6 +154,12 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
   const [expanded, setExpanded] = useState(false);
   const [dmSearch, setDmSearch] = useState("");
   const [activePeerId, setActivePeerId] = useAtom(activeDmPeerIdAtom);
+  // 私聊详情是抽屉内的一层：返回先回私聊列表，再返回才关闭整个抽屉
+  useBackLayer(
+    drawer === "messages" && Boolean(activePeerId),
+    () => setActivePeerId(null),
+    BACK_PRIORITY.detail,
+  );
   const [dmDraft, setDmDraft] = useState("");
   const [dmUploadingImg, setDmUploadingImg] = useState(false);
   const dmImageInputRef = useRef<HTMLInputElement | null>(null);
@@ -158,10 +183,32 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
   const [desktopNotifPerm, setDesktopNotifPerm] = useState<NotificationPermission | "unsupported">(
     "default",
   );
+  const [devicesOpen, setDevicesOpen] = useState(false);
+  const [deviceSnapshot, setDeviceSnapshot] = useState<DeviceSessionsSnapshot | null>(null);
 
   useEffect(() => {
     setDesktopNotifPerm(getDesktopNotificationPermission());
   }, [drawer]);
+
+  // 进入设置时预取一次登录设备摘要，让入口直接显示“N 台在线”；服务端未启用设备模块时静默降级
+  useEffect(() => {
+    if (!client) {
+      setDeviceSnapshot(null);
+      return;
+    }
+    if (drawer !== "settings") return;
+    let cancelled = false;
+    void listDeviceSessions(client)
+      .then((snapshot) => {
+        if (!cancelled) setDeviceSnapshot(snapshot);
+      })
+      .catch(() => {
+        if (!cancelled) setDeviceSnapshot(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [drawer, client]);
 
   const [notifItems, setNotifItems] = useAtom(systemNotificationsAtom);
   const [notifUnreadCount, setNotifUnreadCount] = useAtom(systemNotifUnreadAtom);
@@ -289,44 +336,69 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
     let cancelled = false;
     void (async () => {
       try {
-        const page = await client.openConversation(activePeerConvId, { limit: 30 });
+        // 本地快照先上屏；服务端最新页并行拉取，返回后再合并，避免打开会话干等网络
+        const pagePromise = client.openConversation(activePeerConvId, { limit: 30 });
+        const remotePromise = client.message
+          .getMessageHistory(activePeerConvId, 0, 30)
+          .catch(() => null);
+
+        const page = await pagePromise;
         if (cancelled) return;
-        let rawMsgs = page.messages ?? [];
+
+        const applyRows = (rows: DmHistoryRow[], hasMore: boolean) => {
+          const mappedMsgs: DmMessage[] = rows.map((row) =>
+            dmMessageFromRow(row, user.userId, locale),
+          );
+          const maxSeq = Math.max(
+            page.convMaxSeq ?? 0,
+            ...rows.map((row) => row.conversationSeq ?? 0),
+          );
+          setDmHasMore((prev) => ({ ...prev, [activePeerId]: hasMore }));
+          setPeers((prev) =>
+            prev.map((p) => {
+              if (p.id !== activePeerId) return p;
+              const byKey = new Map<string, DmMessage>();
+              for (const m of mappedMsgs) byKey.set(m.serverMsgId || m.id, m);
+              // 拉取期间可能已有实时新消息，按 serverMsgId/id 合并去重，避免被历史页覆盖
+              for (const m of p.msgs) {
+                const key = m.serverMsgId || m.id;
+                if (!byKey.has(key)) byKey.set(key, m);
+              }
+              return {
+                ...p,
+                msgs: [...byKey.values()].sort(compareDmMessages),
+                unread: 0,
+              };
+            }),
+          );
+          if (maxSeq > 0) {
+            void client.markRead(activePeerConvId, maxSeq).catch(() => {});
+          }
+        };
+
+        let rows = mergeDmHistoryRows((page.messages ?? []).map(toDmHistoryRow));
         let hasMore = Boolean(page.hasMore);
-        if (rawMsgs.length === 0 && page.convMaxSeq > 0) {
+        // 服务端历史接口不可用且本地又为空时，退化为向上翻页再拉一页
+        if (rows.length === 0 && page.convMaxSeq > 0) {
           const fetched = await client
             .loadOlder(activePeerConvId, page.convMaxSeq + 1, 30)
             .catch(() => null);
           if (cancelled) return;
           if (fetched) {
-            rawMsgs = fetched.messages ?? [];
+            rows = mergeDmHistoryRows(rows, (fetched.messages ?? []).map(toDmHistoryRow));
             hasMore = Boolean(fetched.hasMore);
           }
         }
-        const mappedMsgs = rawMsgs.map((m) => {
-          const imgMeta = m.recalled ? {} : extractImagePayload(m.payload);
-          const rawText = m.recalled ? "消息已撤回" : extractPayloadText(m.payload, m.preview);
-          return {
-            id: m.serverMsgId || m.messageId,
-            serverMsgId: m.serverMsgId,
-            seq: m.conversationSeq,
-            sentAtMs: m.sentTimeMs || undefined,
-            from: (m.senderUserId === user.userId ? "me" : "peer") as "me" | "peer",
-            text: imgMeta.imageUrl ? formatMessagePreview("[图片]", locale) : rawText,
-            ...imgMeta,
-            time: formatShortTime(m.sentTimeMs),
-            recalled: Boolean(m.recalled),
-          };
-        });
-        setDmHasMore((prev) => ({ ...prev, [activePeerId]: hasMore }));
-        setPeers((prev) =>
-          prev.map((p) => (p.id === activePeerId ? { ...p, msgs: mappedMsgs, unread: 0 } : p)),
+        applyRows(rows, hasMore);
+
+        const remote = await remotePromise;
+        if (cancelled || !remote) return;
+        applyRows(
+          mergeDmHistoryRows(rows, (remote.messages ?? []).map(toDmHistoryRow)),
+          Boolean(hasMore || remote.hasMore),
         );
-        if (page.convMaxSeq > 0) {
-          void client.markRead(activePeerConvId, page.convMaxSeq).catch(() => {});
-        }
       } catch {
-        /* 本地快照未就绪时保留当前消息列表 */
+        /* 本地快照或网络不可用时保留当前消息列表 */
       }
     })();
 
@@ -494,21 +566,9 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
     setDmLoadingOlder(true);
     try {
       const older = await client.loadOlder(activePeer.conversationId, oldestSeq, 30);
-      const mapped = (older.messages ?? []).map((m) => {
-        const imgMeta = m.recalled ? {} : extractImagePayload(m.payload);
-        const rawText = m.recalled ? "消息已撤回" : extractPayloadText(m.payload, m.preview);
-        return {
-          id: m.serverMsgId || m.messageId,
-          serverMsgId: m.serverMsgId,
-          seq: m.conversationSeq,
-          sentAtMs: m.sentTimeMs || undefined,
-          from: (m.senderUserId === user.userId ? "me" : "peer") as "me" | "peer",
-          text: imgMeta.imageUrl ? formatMessagePreview("[图片]", locale) : rawText,
-          ...imgMeta,
-          time: formatShortTime(m.sentTimeMs),
-          recalled: Boolean(m.recalled),
-        };
-      });
+      const mapped = (older.messages ?? []).map((m) =>
+        dmMessageFromRow(toDmHistoryRow(m), user.userId, locale),
+      );
       setDmHasMore((prev) => ({
         ...prev,
         [activePeer.id]: Boolean(older.hasMore && mapped.length > 0),
@@ -875,28 +935,38 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
 
   async function startCall(kind: "语音" | "视频") {
     if (!activePeer) return;
-    let callId: string | undefined;
-    if (client) {
-      try {
-        const res = await client.rtc.invite({
-          callId: createRequestId("call"),
-          targetId: activePeer.id,
-          callType: (kind === "视频" ? "video" : "audio") as never,
-        });
-        callId = res.callId;
-      } catch (err) {
-        setToast(err instanceof Error ? `发起通话失败：${err.message}` : "发起通话失败");
-        return;
-      }
+    if (!client) {
+      setToast("尚未连接服务器，无法发起通话");
+      return;
     }
-    setActiveCall({
-      callId,
-      peerId: activePeer.id,
-      peerName: activePeer.name,
-      kind,
-      direction: "outgoing",
-      status: "ringing",
-    });
+    if (activeCall) {
+      setToast("请先结束当前通话");
+      return;
+    }
+    if (joinedRoom) {
+      setToast("请先退出语音房，再发起 1 对 1 通话");
+      return;
+    }
+    // 连点两次会重复发起邀请；邀请返回前用同步 ref 拦住第二次。
+    if (callStartingRef.current) return;
+    callStartingRef.current = true;
+    try {
+      // SDK 只接受 VOICE/VIDEO 枚举；小写 audio/video 会被服务端拒绝。
+      const requestId = createRequestId("call");
+      const res = await client.rtc.invite({
+        callId: requestId,
+        targetId: activePeer.id,
+        callType: kind === "视频" ? "VIDEO" : "VOICE",
+      });
+      setActiveCall({
+        ...outgoingCallFromView(res, activePeer.id, activePeer.name),
+        callId: res.callId || requestId,
+      });
+    } catch (err) {
+      setToast(err instanceof Error ? `发起通话失败：${err.message}` : "发起通话失败");
+    } finally {
+      callStartingRef.current = false;
+    }
   }
 
   async function handleCancelSentFriendReq(id: string) {
@@ -1348,6 +1418,23 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
                           className={`flex max-w-[78%] flex-col ${isMe ? "items-end" : "items-start"}`}
                         >
                           {(() => {
+                            if (m.callKind) {
+                              const missedCall = m.callStatus === 2 || m.callStatus === 3;
+                              return (
+                                <div className="flex items-center gap-2 rounded-[12px] border border-[var(--e-border)] bg-[var(--e-subtle)] px-3 py-2 text-[12.5px] text-[var(--e-ink2)]">
+                                  {m.callKind === "视频" ? (
+                                    <Video
+                                      className={`h-4 w-4 shrink-0 ${missedCall ? "text-[var(--e-danger)]" : ""}`}
+                                    />
+                                  ) : (
+                                    <Phone
+                                      className={`h-4 w-4 shrink-0 ${missedCall ? "text-[var(--e-danger)]" : ""}`}
+                                    />
+                                  )}
+                                  <span className="break-words">{m.text}</span>
+                                </div>
+                              );
+                            }
                             const legacyImgMatch =
                               !m.recalled && !m.imageUrl && !m.thumbnailUrl
                                 ? m.text
@@ -1365,7 +1452,11 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
                                 (m.serverMsgId
                                   ? localDmImageUrlsRef.current.get(m.serverMsgId)
                                   : undefined);
-                              const encryption = m.originalEncryption ?? m.thumbnailEncryption;
+                              // 原图元数据缺失但缩略图单独加密时，退回缩略图，避免拿原图 URL 配缩略图密钥导致解密失败
+                              const attachment = resolveDmImageAttachment(m);
+                              const downloadUrl = attachment?.url || resolvedImgUrl;
+                              const encryption = attachment?.encryption;
+                              const attachmentRole = attachment?.role ?? "originalUrl";
                               const isEncrypted = Boolean(encryption);
                               const retrySend = () => {
                                 const pendingImg = pendingDmImageFilesRef.current.get(m.id);
@@ -1380,12 +1471,20 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
                                   return null;
                                 }
                                 try {
+                                  // 新消息首帧可能还没 conversationSeq，先从本地消息库补齐再下载
+                                  const conversationSeq = await resolveChatAttachmentSeq(
+                                    client,
+                                    activePeer.conversationId,
+                                    m.serverMsgId,
+                                    m.seq,
+                                  );
+                                  if (!conversationSeq) return null;
                                   const bytes = await client.attachment.downloadChatAttachment({
                                     conversationId: activePeer.conversationId,
                                     serverMsgId: m.serverMsgId,
-                                    conversationSeq: m.seq ?? 0,
-                                    role: "originalUrl",
-                                    url: resolvedImgUrl,
+                                    conversationSeq,
+                                    role: attachmentRole,
+                                    url: downloadUrl,
                                     kind: "image",
                                     ...(encryption ? { encryption } : {}),
                                   });
@@ -1407,7 +1506,7 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
                                 <div className="flex items-center gap-1.5">
                                   <div className="overflow-hidden rounded-[12px] border border-[var(--e-border)] bg-[var(--e-surface)] p-1 shadow-[0_2px_10px_rgba(20,22,31,0.04)]">
                                     <ChatImageBubble
-                                      src={resolvedImgUrl}
+                                      src={downloadUrl}
                                       localFallbackUrl={localFallback}
                                       preferSdkDownload={isEncrypted}
                                       alt={formatMessagePreview("[图片]", locale)}
@@ -1415,6 +1514,7 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
                                       sendError={m.errorText}
                                       onRetrySend={isMe ? retrySend : undefined}
                                       onReloadRemote={reloadRemote}
+                                      reloadKey={m.seq ?? 0}
                                       maxClassName="max-h-[240px] max-w-[220px]"
                                       onImageLoad={() => {
                                         const el = dmScrollRef.current;
@@ -1487,7 +1587,7 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
                             }`}
                           >
                             <span className="tabular-nums">{m.time}</span>
-                            {!m.recalled && (
+                            {!m.recalled && !m.callKind && (
                               <div className="flex items-center gap-1 rounded-full border border-[var(--e-border)] bg-[var(--e-surface)] px-1.5 py-0.5 opacity-0 shadow-sm transition group-hover:opacity-100">
                                 <button
                                   type="button"
@@ -2529,6 +2629,27 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
                   {t.drawer.accountSecurity}
                 </div>
                 <div className="divide-y divide-[var(--e-border)] overflow-hidden rounded-[16px] bg-[var(--e-surface)] shadow-[0_4px_18px_rgba(20,22,31,0.04)]">
+                  {client && (
+                    <button
+                      type="button"
+                      onClick={() => setDevicesOpen(true)}
+                      className="flex w-full cursor-pointer items-center justify-between gap-3 px-4 py-3 text-left transition hover:bg-[var(--e-hover)]"
+                    >
+                      <span className="inline-flex items-center gap-2">
+                        <MonitorSmartphone className="h-4 w-4 text-[var(--e-accent)]" />
+                        {t.drawer.devices}
+                      </span>
+                      <span className="inline-flex shrink-0 items-center gap-1 text-[12px] text-[var(--e-muted)]">
+                        {deviceSnapshot
+                          ? t.drawer.devicesSummary(
+                              deviceSnapshot.onlineCount,
+                              deviceSnapshot.total,
+                            )
+                          : t.drawer.devicesHint}
+                        <ChevronRight className="h-4 w-4" />
+                      </span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => setBlacklistOpen(true)}
@@ -2689,6 +2810,14 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
           </label>
         </div>
       </Dialog>
+
+      {/* 登录设备管理（多端登录状态 / 移除其他设备） */}
+      <DeviceSessionsDialog
+        open={devicesOpen}
+        onClose={() => setDevicesOpen(false)}
+        client={client}
+        onSnapshot={setDeviceSnapshot}
+      />
 
       {/* 黑名单管理 */}
       <Dialog

@@ -64,6 +64,17 @@ export async function joinTrtc(c: VoiceCredential, userId: string, events: Voice
         status.video++; call.remoteTrack("video", false);
       }
     });
+    // 取上下行较差值：任一路变差都值得提示；0 是 UNKNOWN，不覆盖已有提示。
+    client.on(TRTC.EVENT.NETWORK_QUALITY, event => {
+      if (owner.closed() || !call.networkQuality) return;
+      const worst = Math.max(Number(event.uplinkNetworkQuality), Number(event.downlinkNetworkQuality));
+      if (!Number.isFinite(worst) || worst <= 0) return;
+      const level = worst === 1 ? "excellent"
+        : worst === 2 ? "good"
+        : worst === 3 ? "poor"
+        : worst === 4 || worst === 5 ? "bad" : "disconnected";
+      call.networkQuality(level);
+    });
   }
   const privateMapKey = call?.privateMapKey ?? c.privateMapKey;
   // The signing service encodes decimal room IDs as uint32 in the permission ticket.
