@@ -259,6 +259,7 @@ export function CosmosManageModal({ open, initialTab = "general", onClose }: Cos
 
   const [newChName, setNewChName] = useState("");
   const [newChGroupId, setNewChGroupId] = useState(groups[0]?.id ?? "");
+  const [newChType, setNewChType] = useState<"text" | "voice">("text");
   const [newChPrivate, setNewChPrivate] = useState(false);
   const [newChSpeakMode, setNewChSpeakMode] = useState<"all" | "admin_only">("all");
   const [editingChannelId, setEditingChannelId] = useState<string | null>(null);
@@ -454,7 +455,9 @@ export function CosmosManageModal({ open, initialTab = "general", onClose }: Cos
           communityId: currentCosmos.key,
           groupId,
           channelName: name,
-          channelType: 0,
+          // 文字=0、语音=1，必须与 proto 的 CmtyChannelType 一致；
+          // 语音频道后续才能进房与调 cmch.speak，文字频道服务端会拒绝。
+          channelType: newChType === "voice" ? 1 : 0,
           isPrivate: newChPrivate,
         });
         id = created.channelId;
@@ -472,6 +475,7 @@ export function CosmosManageModal({ open, initialTab = "general", onClose }: Cos
         id,
         groupId,
         name,
+        channelType: newChType,
         isPrivate: newChPrivate,
         speakMode: newChSpeakMode,
         access: newChPrivate ? [{ type: "role", id: "admin" }] : [],
@@ -479,7 +483,9 @@ export function CosmosManageModal({ open, initialTab = "general", onClose }: Cos
     ]);
     setNewChName("");
     setActiveChannelId(id);
-    setToast(`已创建频道 #${name}`);
+    setToast(
+      newChType === "voice" ? `已创建语音频道「${name}」` : `已创建文字频道 #${name}`,
+    );
   }
 
   async function saveChannelRename(channelId: string) {
@@ -1313,7 +1319,7 @@ export function CosmosManageModal({ open, initialTab = "general", onClose }: Cos
                       {t("manage_allow_private_chat")}
                     </div>
                     <div className="text-[11.5px] text-[var(--e-text-3)]">
-                      关闭后，非好友成员无法从社群名片直接发起 1 对 1 对话
+                      关闭后，非好友成员在任意共同社群都无法直接私聊；开启仅表示本社群不阻拦，对方隐私设置仍可拒绝
                     </div>
                   </div>
                   <Switch
@@ -1512,6 +1518,14 @@ export function CosmosManageModal({ open, initialTab = "general", onClose }: Cos
                 </div>
                 <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-3 text-[12px] text-[var(--e-text-2)]">
+                    <SegmentedControl
+                      value={newChType}
+                      onChange={setNewChType}
+                      options={[
+                        { value: "text", label: "文字频道" },
+                        { value: "voice", label: "语音频道" },
+                      ]}
+                    />
                     <label className="inline-flex items-center gap-1.5">
                       <Switch
                         checked={newChPrivate}

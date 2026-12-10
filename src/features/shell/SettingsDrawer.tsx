@@ -92,6 +92,7 @@ import {
 } from "./dmHistory";
 import { resolveDmImageAttachment } from "./dmImage";
 import { dmMessageFromRow } from "./dmMessage";
+import { classifyDmSendFailure } from "./dmSendError";
 import { hasPermission } from "@/features/cosmos/permissions";
 import { outgoingCallFromView } from "@/features/voice/model/callFlow";
 import { useVoiceRoom } from "@/features/voice/model/VoiceRoomProvider";
@@ -180,6 +181,9 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
     allowPrivateChat: true,
     allowAddFriend: true,
   });
+  // 全局“谁可以给我发消息”才是非好友私信的最终闸门；社群开关只能进一步收紧
+  const [whoCanMessage, setWhoCanMessage] = useState<"friends" | "everyone">("friends");
+  const [whoCanMessageLoaded, setWhoCanMessageLoaded] = useState(false);
   const [desktopNotifPerm, setDesktopNotifPerm] = useState<NotificationPermission | "unsupported">(
     "default",
   );
@@ -543,6 +547,29 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
     };
   }, [drawer, client, activeCosmosKey]);
 
+  // 全局消息隐私：非好友私信的最终闸门，缺了它社群里的“允许私聊”也无法真正发出去
+  useEffect(() => {
+    if (drawer !== "settings") return;
+    if (!client) {
+      setWhoCanMessageLoaded(true);
+      return;
+    }
+    let cancelled = false;
+    void client.setting
+      .get()
+      .then((res) => {
+        if (cancelled) return;
+        setWhoCanMessage(res.whoCanMessage === "everyone" ? "everyone" : "friends");
+        setWhoCanMessageLoaded(true);
+      })
+      .catch(() => {
+        if (!cancelled) setWhoCanMessageLoaded(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [drawer, client]);
+
   if (!drawer) return null;
 
   function openPeerChat(peerId: string) {
@@ -594,15 +621,6 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
     } finally {
       setDmLoadingOlder(false);
     }
-  }
-
-  function extractErrorText(err: unknown, fallback: string): string {
-    if (err instanceof Error && err.message) return err.message;
-    if (typeof err === "object" && err !== null && "message" in err) {
-      const msg = String((err as { message?: unknown }).message ?? "").trim();
-      if (msg) return msg;
-    }
-    return fallback;
   }
 
   async function sendDm(retryMsgId?: string, retryText?: string) {
@@ -682,20 +700,8 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
         ),
       );
     } catch (err) {
-      const rawReason = extractErrorText(err, "消息发送超时或服务端异常");
-      const errCode =
-        typeof err === "object" && err !== null && "code" in err
-          ? String((err as { code?: unknown }).code ?? "")
-          : "";
-      const isNonFriendBlocked =
-        errCode === "11033100" ||
-        rawReason.includes("11033100") ||
-        rawReason.includes("非好友私信") ||
-        (activePeerIsFriend === false && /timeout|超时/i.test(rawReason));
-      const reason = isNonFriendBlocked
-        ? "对方不允许非好友私信，请先添加好友"
-        : rawReason;
-      if (isNonFriendBlocked) {
+      const failure = classifyDmSendFailure(err, "消息发送超时或服务端异常");
+      if (failure.needsFriend) {
         setActivePeerIsFriend(false);
         setActivePeerDmBlocked(true);
         setLastFailedDmText(text);
@@ -707,14 +713,14 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
                 ...p,
                 msgs: p.msgs.map((m) =>
                   m.id === localId
-                    ? { ...m, status: "failed" as const, errorText: reason }
+                    ? { ...m, status: "failed" as const, errorText: failure.message }
                     : m,
                 ),
               }
             : p,
         ),
       );
-      setToast(isNonFriendBlocked ? "对方不允许非好友私信，可点击上方「发送好友申请」" : `私聊发送失败：${reason}`);
+      setToast(failure.toast);
     }
   }
 
@@ -828,18 +834,8 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
       );
       pendingDmImageFilesRef.current.delete(localId);
     } catch (err) {
-      const rawReason = extractErrorText(err, "图片上传或发送失败");
-      const errCode =
-        typeof err === "object" && err !== null && "code" in err
-          ? String((err as { code?: unknown }).code ?? "")
-          : "";
-      const isNonFriendBlocked =
-        errCode === "11033100" ||
-        rawReason.includes("11033100") ||
-        rawReason.includes("非好友私信") ||
-        (activePeerIsFriend === false && /timeout|超时/i.test(rawReason));
-      const reason = isNonFriendBlocked ? "对方不允许非好友私信，请先添加好友" : rawReason;
-      if (isNonFriendBlocked) {
+      const failure = classifyDmSendFailure(err, "图片上传或发送失败");
+      if (failure.needsFriend) {
         setActivePeerIsFriend(false);
         setActivePeerDmBlocked(true);
       }
@@ -849,7 +845,9 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
             ? {
                 ...p,
                 msgs: p.msgs.map((m) =>
-                  m.id === localId ? { ...m, status: "failed" as const, errorText: reason } : m,
+                  m.id === localId
+                    ? { ...m, status: "failed" as const, errorText: failure.message }
+                    : m,
                 ),
               }
             : p,
@@ -861,7 +859,7 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
           el.scrollTop = el.scrollHeight;
         }
       });
-      setToast(`图片发送失败：${reason}`);
+      setToast(`图片发送失败：${failure.message}`);
     } finally {
       setDmUploadingImg(false);
     }
@@ -2551,6 +2549,57 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
                       )}
                     </div>
                   )}
+                </div>
+              </div>
+
+              {/* 个人消息隐私（全局）：非好友私信的最终闸门 */}
+              <div className="space-y-1.5">
+                <div className="px-2 text-[11.5px] font-medium text-[var(--e-muted)]">
+                  消息隐私
+                </div>
+                <div className="divide-y divide-[var(--e-border)] rounded-[16px] bg-[var(--e-surface)] px-4 shadow-[0_4px_18px_rgba(20,22,31,0.04)]">
+                  <div className="py-3">
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <div>谁可以给我发消息</div>
+                        <div className="mt-0.5 text-[11px] text-[var(--e-muted)]">
+                          选「所有人」后，同社群非好友才能向你发送消息请求；仅好友时对方会直接被拒绝
+                        </div>
+                      </div>
+                      {!whoCanMessageLoaded && (
+                        <span className="shrink-0 text-[11px] text-[var(--e-muted)]">读取中…</span>
+                      )}
+                    </div>
+                    <div className="mt-2">
+                      <SegmentedControl<"friends" | "everyone">
+                        value={whoCanMessage}
+                        onChange={async (next) => {
+                          const prev = whoCanMessage;
+                          setWhoCanMessage(next);
+                          if (!client) return;
+                          try {
+                            await client.setting.update({ whoCanMessage: next });
+                            setToast(
+                              next === "everyone"
+                                ? "已允许所有人给你发消息（同社群非好友会先进入消息请求）"
+                                : "已改为仅好友可给你发消息",
+                            );
+                          } catch (err) {
+                            setWhoCanMessage(prev);
+                            setToast(
+                              err instanceof Error
+                                ? `更新消息隐私失败：${err.message}`
+                                : "更新消息隐私失败",
+                            );
+                          }
+                        }}
+                        options={[
+                          { value: "friends", label: "仅好友" },
+                          { value: "everyone", label: "所有人" },
+                        ]}
+                      />
+                    </div>
+                  </div>
                 </div>
               </div>
 

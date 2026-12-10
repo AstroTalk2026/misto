@@ -303,6 +303,17 @@ export function CreateCosmosDialog({ open, onClose, onCreated }: CreateCosmosDia
       return;
     }
 
+    // 服务端约定每个社群至少有 1 个文字频道和 1 个语音频道；这里提前拦住，
+    // 避免建出“没有语音频道”的社群后，语音页把文字频道当成语音房。
+    if (!validChannels.some((c) => c.channelType === 0)) {
+      setFormError("请至少保留 1 个文字频道");
+      return;
+    }
+    if (!validChannels.some((c) => c.channelType === 1)) {
+      setFormError("请至少保留 1 个语音频道，否则语音房无法进房与开麦");
+      return;
+    }
+
     setFormError("");
     const trimmedDesc = description.trim() || "由 Misto 创建的专属兴趣空间";
 
@@ -639,6 +650,9 @@ export function CreateCosmosDialog({ open, onClose, onCreated }: CreateCosmosDia
                 />
                 <button
                   type="button"
+                  disabled={
+                    channels.filter((item) => item.channelType === ch.channelType).length <= 1
+                  }
                   onClick={() =>
                     setChannels((prev) =>
                       prev.map((item) =>
@@ -648,8 +662,14 @@ export function CreateCosmosDialog({ open, onClose, onCreated }: CreateCosmosDia
                       ),
                     )
                   }
-                  title="切换文字/语音频道"
-                  className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1 rounded-lg border border-[var(--e-border)] bg-[var(--e-surface)] px-2 text-[11px] text-[var(--e-ink2)] hover:border-[var(--e-accent)]"
+                  title={
+                    channels.filter((item) => item.channelType === ch.channelType).length <= 1
+                      ? ch.channelType === 1
+                        ? "至少保留 1 个语音频道"
+                        : "至少保留 1 个文字频道"
+                      : "切换文字/语音频道"
+                  }
+                  className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1 rounded-lg border border-[var(--e-border)] bg-[var(--e-surface)] px-2 text-[11px] text-[var(--e-ink2)] hover:border-[var(--e-accent)] disabled:cursor-not-allowed disabled:opacity-35"
                 >
                   {ch.channelType === 1 ? (
                     <>
@@ -665,11 +685,21 @@ export function CreateCosmosDialog({ open, onClose, onCreated }: CreateCosmosDia
                 </button>
                 <button
                   type="button"
-                  disabled={channels.length <= 1}
+                  disabled={
+                    channels.length <= 1 ||
+                    channels.filter((item) => item.channelType === ch.channelType).length <= 1
+                  }
                   onClick={() =>
                     setChannels((prev) => prev.filter((item) => item.id !== ch.id))
                   }
                   aria-label="删除频道"
+                  title={
+                    channels.filter((item) => item.channelType === ch.channelType).length <= 1
+                      ? ch.channelType === 1
+                        ? "至少保留 1 个语音频道"
+                        : "至少保留 1 个文字频道"
+                      : "删除频道"
+                  }
                   className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-[var(--e-muted)] hover:bg-[var(--e-danger-soft)] hover:text-[var(--e-danger)] disabled:opacity-35"
                 >
                   <Trash2 className="h-3.5 w-3.5" />

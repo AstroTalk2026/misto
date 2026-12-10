@@ -51,6 +51,7 @@ import {
   hasPermission,
   resolveCommunityRoleName,
 } from "../permissions";
+import { describeMemberDmDenial } from "../memberPolicy";
 import { activeSpaceTabAtom, drawerAtom, localeAtom } from "@/shared/state/appAtoms";
 import { useMistoT } from "@/shared/i18n/messages";
 import { BACK_PRIORITY, useBackLayer } from "@/shared/lib/backNavigation";
@@ -281,24 +282,19 @@ export function ChannelWorkspace({
       addingFriend: false,
       friendRequested: false,
     });
-    const [friendRes, dmCheckRes, privacyRes, settingsRes] = await Promise.allSettled([
+    const [friendRes, dmCheckRes, settingsRes] = await Promise.allSettled([
       client.contact.checkFriend(member.id),
       activeCosmosKey
         ? client.cmty.checkPrivateChat(activeCosmosKey, member.id)
         : Promise.resolve<{ allowed: boolean; reason?: string }>({ allowed: true }),
-      activeCosmosKey ? client.cmty.privacySettings(activeCosmosKey) : Promise.resolve(null),
       activeCosmosKey ? client.cmty.getSettingsList(activeCosmosKey) : Promise.resolve(null),
     ]);
 
     const isFriend = friendRes.status === "fulfilled" ? Boolean(friendRes.value) : false;
     let allowAddFriend = true;
     let allowPrivateChat = true;
+    let communityPrivateChatOff = false;
     let privateChatReason: string | undefined;
-
-    if (privacyRes.status === "fulfilled" && privacyRes.value) {
-      if (privacyRes.value.allowAddFriend === false) allowAddFriend = false;
-      if (privacyRes.value.allowPrivateChat === false) allowPrivateChat = false;
-    }
 
     if (settingsRes.status === "fulfilled" && settingsRes.value?.settings) {
       for (const s of settingsRes.value.settings) {
@@ -306,15 +302,29 @@ export function ChannelWorkspace({
         const val = (s.settingValue || "").trim().toLowerCase();
         const isFalse = val === "0" || val === "false" || val === "no";
         if (key.includes("add_friend") && isFalse) allowAddFriend = false;
-        if (key.includes("private_chat") && isFalse) allowPrivateChat = false;
+        if (key.includes("private_chat") && isFalse) {
+          allowPrivateChat = false;
+          communityPrivateChatOff = true;
+        }
       }
     }
 
     if (dmCheckRes.status === "fulfilled" && dmCheckRes.value) {
       if (!dmCheckRes.value.allowed) {
         allowPrivateChat = false;
-        privateChatReason = dmCheckRes.value.reason;
+        // 服务端 reason 可能是 allow_private_chat=false 这类内部标识，必须先归一化为中文再展示
+        privateChatReason = describeMemberDmDenial(dmCheckRes.value.reason, {
+          communityPrivateChatOff,
+          allowAddFriend,
+        });
       }
+    }
+
+    if (!allowPrivateChat && !privateChatReason) {
+      privateChatReason = describeMemberDmDenial(undefined, {
+        communityPrivateChatOff,
+        allowAddFriend,
+      });
     }
 
     setMemberPolicy({
@@ -1891,18 +1901,21 @@ export function ChannelWorkspace({
             </div>
 
             {previewMember.id !== currentUserId && (
-              <div className="rounded-[10px] border border-[var(--e-border)] bg-[var(--e-subtle)] px-3 py-2 text-[12px] text-[var(--e-ink2)]">
-                {memberPolicy.loading ? (
-                  <span>正在检查当前社群的好友与私聊权限…</span>
-                ) : !memberPolicy.allowAddFriend && !memberPolicy.isFriend ? (
-                  <span>当前社群设置不允许直接添加好友。</span>
-                ) : !memberPolicy.allowPrivateChat ? (
-                  <span>{memberPolicy.privateChatReason || "当前社群设置不允许直接发起私聊。"}</span>
-                ) : memberPolicy.isFriend ? (
-                  <span>已是好友，可直接发起 1 对 1 私聊。</span>
-                ) : (
-                  <span>对方还不是你的好友，建议先「加好友」；若对方允许非好友私信，也可尝试直接私聊。</span>
-                )}
+              <div className="flex items-start gap-2 rounded-[10px] border border-[var(--e-border)] bg-[var(--e-subtle)] px-3 py-2 text-[12px] text-[var(--e-ink2)]">
+                <Lock className="mt-[1px] h-3.5 w-3.5 shrink-0 text-[var(--e-muted)]" aria-hidden />
+                <div className="min-w-0 flex-1">
+                  {memberPolicy.loading ? (
+                    <span>正在检查当前社群的好友与私聊权限…</span>
+                  ) : !memberPolicy.allowAddFriend && !memberPolicy.isFriend ? (
+                    <span>当前社群已关闭「成员互加好友」，暂时无法发送好友申请。</span>
+                  ) : !memberPolicy.allowPrivateChat ? (
+                    <span>{memberPolicy.privateChatReason || "当前社群设置不允许直接发起私聊。"}</span>
+                  ) : memberPolicy.isFriend ? (
+                    <span>已是好友，可直接发起 1 对 1 私聊。</span>
+                  ) : (
+                    <span>对方还不是你的好友，建议先「加好友」；若对方允许非好友私信，也可尝试直接私聊。</span>
+                  )}
+                </div>
               </div>
             )}
           </div>

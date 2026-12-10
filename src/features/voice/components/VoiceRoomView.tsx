@@ -32,9 +32,11 @@ import { useVoiceRoom } from "../model/VoiceRoomProvider";
 
 interface VoiceRoomViewProps {
   onReturnToVoice?: (cosmosKey: string, channelId: string) => void;
+  /** 当前社群没有语音频道时，引导有管理权限的用户去「频道与分组」创建。 */
+  onManageChannels?: () => void;
 }
 
-export function VoiceRoomView({ onReturnToVoice }: VoiceRoomViewProps) {
+export function VoiceRoomView({ onReturnToVoice, onManageChannels }: VoiceRoomViewProps) {
   const t = useMistoT();
   const { client, user } = useMistoSdk();
   const [activeChannelId, setActiveChannelId] = useAtom(activeChannelIdAtom);
@@ -73,9 +75,13 @@ export function VoiceRoomView({ onReturnToVoice }: VoiceRoomViewProps) {
     (joinedRoom ? voiceChannels.find((c) => c.id === joinedRoom.channelId) : undefined) ??
     voiceChannels[0] ??
     null;
-  const targetChId = activeVoiceChannel?.id || activeChannelId;
+  // 只在真正的语音频道上进房/开麦；绝不回退到当前文字频道，
+  // 否则会对文字频道调服务端仅限 VOICE 的 cmch.speak 并报「频道类型无效」。
+  const targetChId = activeVoiceChannel?.id ?? null;
   const currentCosmos = cosmosList.find((c) => c.key === activeKey) ?? cosmosList[0];
   const canMuteOthers =
+    persona === "owner" || hasPermission(persona, "manage_channels", roles);
+  const canManageChannels =
     persona === "owner" || hasPermission(persona, "manage_channels", roles);
 
   const isJoinedCurrent = Boolean(targetChId && joinedRoom?.channelId === targetChId);
@@ -114,13 +120,15 @@ export function VoiceRoomView({ onReturnToVoice }: VoiceRoomViewProps) {
   }, [targetChId, isJoinedCurrent, fetchPreviewRoster]);
 
   const handleJoinTarget = (channelId: string) => {
+    // 双重保险：只允许加入当前社群的语音频道，文字频道直接忽略。
     const ch = voiceChannels.find((c) => c.id === channelId);
+    if (!ch) return;
     void joinRoom({
       channelId,
-      channelName: ch?.name ?? currentCosmos?.voiceTitle ?? "主题语音交流房",
+      channelName: ch.name,
       cosmosKey: activeKey,
       cosmosName: currentCosmos?.name ?? "当前社群",
-      description: ch?.description,
+      description: ch.description,
     });
   };
 
@@ -174,35 +182,62 @@ export function VoiceRoomView({ onReturnToVoice }: VoiceRoomViewProps) {
       ]
     : participants;
 
+  const joinedElsewhereNotice =
+    isJoinedElsewhere && joinedRoom ? (
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-[14px] border border-[var(--e-success)]/25 bg-[var(--e-success-soft)] px-4 py-2.5 text-[12.5px]">
+        <div className="flex items-center gap-2 min-w-0">
+          <span className="h-2 w-2 shrink-0 rounded-full bg-[var(--e-online)]" />
+          <span className="truncate font-medium text-[var(--e-ink)]">
+            你当前正在「{joinedRoom.cosmosName} · {joinedRoom.channelName}」语音房中
+          </span>
+        </div>
+        <div className="flex shrink-0 items-center gap-2">
+          {onReturnToVoice && (
+            <Button
+              variant="glass"
+              size="sm"
+              onClick={() => onReturnToVoice(joinedRoom.cosmosKey, joinedRoom.channelId)}
+            >
+              <ArrowUpRight className="h-3.5 w-3.5" />
+              <span>{t.voice.returnToRoom}</span>
+            </Button>
+          )}
+          <Button variant="danger" size="sm" onClick={() => void leaveRoom()}>
+            <LogOut className="h-3.5 w-3.5" />
+            <span>{t.voice.leaveRoom}</span>
+          </Button>
+        </div>
+      </div>
+    ) : null;
+
+  if (voiceChannels.length === 0) {
+    return (
+      <section className="mx-auto w-full max-w-[1080px] space-y-4 px-3.5 py-4 sm:px-5 sm:py-7">
+        {joinedElsewhereNotice}
+        <div className="rounded-[20px] border border-dashed border-[var(--e-border-strong)] bg-[var(--e-glass)] px-6 py-12 text-center backdrop-blur-xl">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-[var(--e-active)] text-[var(--e-accent)]">
+            <Mic className="h-5 w-5" />
+          </div>
+          <h2 className="mt-3 text-[16px] font-bold text-[var(--e-text)]">
+            {t.voice.noChannelTitle}
+          </h2>
+          <p className="mx-auto mt-1.5 max-w-[460px] text-[12.5px] leading-relaxed text-[var(--e-text-3)]">
+            {t.voice.noChannelHint}
+          </p>
+          {canManageChannels && onManageChannels && (
+            <Button variant="primary" size="md" className="mt-4" onClick={onManageChannels}>
+              <Mic className="h-4 w-4" />
+              <span>{t.voice.createChannel}</span>
+            </Button>
+          )}
+        </div>
+      </section>
+    );
+  }
+
   return (
     <section className="mx-auto w-full max-w-[1080px] space-y-4 px-3.5 py-4 sm:px-5 sm:py-7">
-      {/* 若用户正在其他语音房通话中，顶部提示并支持一键跳回 */}
-      {isJoinedElsewhere && joinedRoom && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-[14px] border border-[var(--e-success)]/25 bg-[var(--e-success-soft)] px-4 py-2.5 text-[12.5px]">
-          <div className="flex items-center gap-2 min-w-0">
-            <span className="h-2 w-2 shrink-0 rounded-full bg-[var(--e-online)]" />
-            <span className="truncate font-medium text-[var(--e-ink)]">
-              你当前正在「{joinedRoom.cosmosName} · {joinedRoom.channelName}」语音房中
-            </span>
-          </div>
-          <div className="flex shrink-0 items-center gap-2">
-            {onReturnToVoice && (
-              <Button
-                variant="glass"
-                size="sm"
-                onClick={() => onReturnToVoice(joinedRoom.cosmosKey, joinedRoom.channelId)}
-              >
-                <ArrowUpRight className="h-3.5 w-3.5" />
-                <span>{t.voice.returnToRoom}</span>
-              </Button>
-            )}
-            <Button variant="danger" size="sm" onClick={() => void leaveRoom()}>
-              <LogOut className="h-3.5 w-3.5" />
-              <span>{t.voice.leaveRoom}</span>
-            </Button>
-          </div>
-        </div>
-      )}
+      {joinedElsewhereNotice}
 
       {/* 多语音频道快速切换条 */}
       {voiceChannels.length > 1 && (

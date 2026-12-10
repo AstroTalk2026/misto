@@ -205,7 +205,10 @@ function MistoShellInner() {
       spaceTab === "voice" &&
       activeCosmosKey === joinedRoom.cosmosKey &&
       (activeChannelId === joinedRoom.channelId ||
-        !channels.some((c) => c.channelType === "voice" && c.id === activeChannelId)),
+        // 当前激活的是文字频道时，VoiceRoomView 会回落到“已加入的语音房”或第一个语音频道；
+        // 只有该语音频道确实存在于频道列表里，才认为主内容正在展示这个房间。
+        (!channels.some((c) => c.channelType === "voice" && c.id === activeChannelId) &&
+          channels.some((c) => c.channelType === "voice" && c.id === joinedRoom.channelId))),
   );
 
   async function handleReportSubmit(payload: ReportSubmitPayload): Promise<boolean> {
@@ -485,7 +488,10 @@ function MistoShellInner() {
             onReportPost={(target) => setReportTarget(target)}
           />
         ) : (
-          <VoiceRoomView onReturnToVoice={returnToVoiceRoom} />
+          <VoiceRoomView
+            onReturnToVoice={returnToVoiceRoom}
+            onManageChannels={() => openManage("channels")}
+          />
         )}
       </main>
 

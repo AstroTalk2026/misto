@@ -128,6 +128,9 @@ export function useMistoT() {
         resumeAudio: t("voice_resume_audio"),
         returnToRoom: t("voice_return_to_room"),
         floatingHint: t("voice_floating_hint"),
+        noChannelTitle: t("voice_no_channel_title"),
+        noChannelHint: t("voice_no_channel_hint"),
+        createChannel: t("voice_create_channel"),
       },
       drawer: {
         messages: t("drawer_messages"),
