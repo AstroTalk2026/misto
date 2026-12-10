@@ -15,7 +15,7 @@ import {
 import { Button } from "@/shared/ui/Button";
 import { useMistoSdk } from "@/adapters/sdk/MistoSdkProvider";
 import { notifPrefsAtom } from "@/shared/state/appAtoms";
-import { playMistoSound } from "@/shared/lib/sound";
+import { playCallTone, startCallRingtone, stopCallRingtone } from "@/shared/lib/sound";
 import {
   activeCallAtom,
   dmPeersAtom,
@@ -122,19 +122,35 @@ export function ActiveCallOverlay() {
     };
   }, [client, callId, activeCall?.direction, activeCall?.status, setActiveCall, setToast]);
 
-  // 来电响铃循环：初次提示音由推送监听播一次，这里只负责每 3s 重播。
+  // 通话响铃控制：来电播放专属和弦铃声，主叫等待播放柔和回铃音，接通/挂断立即停止并播确认音
+  const prevCallStatusRef = useRef<string | undefined>(undefined);
   useEffect(() => {
-    if (activeCall?.direction !== "incoming" || activeCall.status !== "ringing") return;
-    if (!notifPrefs.soundEnabled || notifPrefs.dnd) return;
-    const timer = window.setInterval(() => playMistoSound(notifPrefs.soundId, true), 3000);
-    return () => window.clearInterval(timer);
+    const status = activeCall?.status;
+    const prevStatus = prevCallStatusRef.current;
+    prevCallStatusRef.current = status;
+
+    const soundAllowed = notifPrefs.soundEnabled && !notifPrefs.dnd;
+    if (prevStatus === "ringing" && status === "connected") {
+      stopCallRingtone();
+      playCallTone("connected", soundAllowed);
+      return;
+    }
+
+    if (status === "ringing" && activeCall?.direction) {
+      const stop = startCallRingtone(
+        activeCall.direction === "incoming" ? "incoming" : "outgoing",
+        soundAllowed,
+      );
+      return () => stop();
+    }
+
+    stopCallRingtone();
   }, [
     activeCall?.callId,
     activeCall?.direction,
     activeCall?.status,
     notifPrefs.dnd,
     notifPrefs.soundEnabled,
-    notifPrefs.soundId,
   ]);
 
   // 通话进入 connected 状态后自动接入 RTC 音视频流
@@ -231,6 +247,10 @@ export function ActiveCallOverlay() {
       : `与 ${peerDisplayName} 通话中`;
 
   const handleHangup = async () => {
+    stopCallRingtone();
+    if (notifPrefs.soundEnabled && !notifPrefs.dnd) {
+      playCallTone("ended", true);
+    }
     const r = roomRef.current;
     roomRef.current = null;
     if (r) await r.leave().catch(() => {});

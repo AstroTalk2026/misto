@@ -2333,7 +2333,6 @@ export function useMistoSdkSync() {
       }
       setActiveCall(transition.call);
       if (transition.incomingRing) {
-        triggerPeerSound("RTC/s_call", { bypassSelfWindow: true });
         notifyIncomingCall(transition.call);
       }
     });
