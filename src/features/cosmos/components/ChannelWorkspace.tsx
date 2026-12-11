@@ -52,14 +52,20 @@ import {
   resolveCommunityRoleName,
 } from "../permissions";
 import { describeMemberDmDenial } from "../memberPolicy";
+import { pickVisibleChannel } from "../channelSelection";
 import { activeSpaceTabAtom, drawerAtom, localeAtom } from "@/shared/state/appAtoms";
 import { useMistoT } from "@/shared/i18n/messages";
 import { BACK_PRIORITY, useBackLayer } from "@/shared/lib/backNavigation";
+import { useConversationDraft } from "@/shared/lib/useConversationDraft";
 import { featureFlags } from "@/shared/config/features";
 import { Button } from "@/shared/ui/Button";
 import { Dialog } from "@/shared/ui/Dialog";
 import { MistoAvatar } from "@/shared/ui/MistoAvatar";
 import { ChatImageBubble } from "@/shared/ui/ChatImageBubble";
+import {
+  getClipboardImageFiles,
+  normalizeClipboardImageFile,
+} from "@/shared/lib/clipboardImage";
 import { useMistoSdk } from "@/adapters/sdk/MistoSdkProvider";
 import { markSelfMessageId, markSelfMessageSent } from "@/shared/lib/selfSendGuard";
 import { bridgeTranslate } from "@/adapters/sdk/mistoBridge";
@@ -69,9 +75,11 @@ import {
   formatShortTime,
   getDateKey,
   pickAvatarColor,
+  resolveChatAttachmentSeq,
   resolveUserProfiles,
   syncChannelHistory,
 } from "@/adapters/sdk/mistoSdkSync";
+import { resolveChatImageAttachment } from "@/shared/lib/chatImage";
 import { useVoiceRoom } from "@/features/voice/model/VoiceRoomProvider";
 
 export function ChannelWorkspace({
@@ -95,7 +103,7 @@ export function ChannelWorkspace({
   const [messages, setMessages] = useAtom(channelMessagesAtom);
   const [hasMoreHistory, setHasMoreHistory] = useAtom(channelHasMoreHistoryAtom);
   const [forumPosts] = useAtom(forumPostsAtom);
-  const [members] = useAtom(cosmosMembersAtom);
+  const [members, setMembers] = useAtom(cosmosMembersAtom);
   const [roles] = useAtom(rolesAtom);
   const [persona] = useAtom(personaAtom);
   const [profile] = useAtom(profileInfoAtom);
@@ -111,8 +119,6 @@ export function ChannelWorkspace({
 
   const [chSearch, setChSearch] = useState("");
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
-  const [draft, setDraft] = useState("");
-  const [replyTarget, setReplyTarget] = useState<string | null>(null);
   const [rightRail, setRightRail] = useState<"members" | "posts" | null>(null);
   const [dismissedPostStrip, setDismissedPostStrip] = useState<Record<string, boolean>>({});
   const [safetyBannerVisible, setSafetyBannerVisible] = useState(true);
@@ -282,13 +288,24 @@ export function ChannelWorkspace({
       addingFriend: false,
       friendRequested: false,
     });
-    const [friendRes, dmCheckRes, settingsRes] = await Promise.allSettled([
+    const [friendRes, dmCheckRes, settingsRes, onlineRes] = await Promise.allSettled([
       client.contact.checkFriend(member.id),
       activeCosmosKey
         ? client.cmty.checkPrivateChat(activeCosmosKey, member.id)
         : Promise.resolve<{ allowed: boolean; reason?: string }>({ allowed: true }),
       activeCosmosKey ? client.cmty.getSettingsList(activeCosmosKey) : Promise.resolve(null),
+      client.online.checkOnlineStatus(member.id),
     ]);
+
+    if (onlineRes.status === "fulfilled" && onlineRes.value) {
+      const nextOnline = Boolean(onlineRes.value.isOnline);
+      setPreviewMember((prev) =>
+        prev && prev.id === member.id ? { ...prev, online: nextOnline } : prev,
+      );
+      setMembers((prev) =>
+        prev.map((m) => (m.id === member.id && m.online !== nextOnline ? { ...m, online: nextOnline } : m)),
+      );
+    }
 
     const isFriend = friendRes.status === "fulfilled" ? Boolean(friendRes.value) : false;
     let allowAddFriend = true;
@@ -365,7 +382,7 @@ export function ChannelWorkspace({
           name: previewMember.name,
           avatar: previewMember.avatar,
           color: previewMember.color,
-          online: true,
+          online: Boolean(previewMember.online),
           unread: 0,
           pinned: false,
           preview: "点击开始 1 对 1 私聊",
@@ -393,8 +410,26 @@ export function ChannelWorkspace({
   const visibleChannels = channels.filter(
     (c) => canAccessChannel(c, currentUserId, effectiveRoleCode) || canAccessChannel(c, currentUserId, persona),
   );
-  const activeChannel =
-    visibleChannels.find((c) => c.id === activeId) ?? visibleChannels[0] ?? null;
+  // 默认频道只可能是文字频道：activeId 指向的频道对当前用户不可见（如私有频道无授权）时，
+  // 回落也要先找文字频道，避免成员进群后直接停在语音频道。
+  const activeChannel = pickVisibleChannel(visibleChannels, activeId);
+
+  // 未发送的文字与待引用回复都只属于当前频道：切换频道时不会把内容带到别的聊天框，
+  // 切回原频道仍可继续编辑。私聊抽屉遵循同一规则。
+  const activeChannelKey = activeChannel?.id ?? "";
+  const { draft, setDraft } = useConversationDraft(activeChannelKey);
+  const [replyTargets, setReplyTargets] = useState<Record<string, string | null>>({});
+  const replyTarget = activeChannelKey ? replyTargets[activeChannelKey] ?? null : null;
+  const setReplyTarget = (next: string | null) => {
+    if (!activeChannelKey) return;
+    setReplyTargets((prev) => {
+      if ((prev[activeChannelKey] ?? null) === next) return prev;
+      const updated = { ...prev };
+      if (next) updated[activeChannelKey] = next;
+      else delete updated[activeChannelKey];
+      return updated;
+    });
+  };
 
   // 拉取当前用户在社群内的个人禁言状态
   useEffect(() => {
@@ -512,7 +547,6 @@ export function ChannelWorkspace({
     const previewUrl = existing?.previewUrl || URL.createObjectURL(file);
     localChannelImageUrlsRef.current.set(localId, previewUrl);
     pendingImageFilesRef.current.set(localId, { file, previewUrl, channelId: targetChannelId });
-    const localContent = `![${file.name}](${previewUrl})`;
 
     setMessages((prev) => {
       const exists = prev.some((m) => m.id === localId);
@@ -533,7 +567,8 @@ export function ChannelWorkspace({
           color: senderMeta.color,
           role: senderMeta.role,
           time: "刚刚",
-          text: localContent,
+          text: "[图片]",
+          imageUrl: previewUrl,
           isImage: true,
           status: "sending" as const,
         },
@@ -542,19 +577,15 @@ export function ChannelWorkspace({
 
     setUploadingImg(true);
     try {
-      const uploaded = await client.attachment.uploadFile(file, {
-        scene: "message",
-        fileName: file.name,
-        mimeType: file.type,
-        messageTarget: { type: "channel" },
+      // 频道图片统一走 SDK 标准 IMAGE 消息（AES-256-GCM 加密 + CMCH 归类），不再用 TEXT Markdown 夹带私有图片。
+      const res = await client.message.sendImage({
+        to: targetChannelId,
+        conversationId: targetChannelId,
+        conversationType: 4 as never,
+        file,
+        ...(file.name ? { fileName: file.name } : {}),
+        ...(file.type ? { mimeType: file.type } : {}),
       });
-      const imageUrl =
-        uploaded.url ||
-        uploaded.previewUrl ||
-        (await client.attachment.getPreviewUrl(uploaded.attachmentId));
-      const content = `![${file.name}](${imageUrl})`;
-      markSelfMessageSent(targetChannelId);
-      const res = await client.cmch.sendTextMessage(targetChannelId, content);
       markSelfMessageSent(targetChannelId);
       markSelfMessageId(res.serverMsgId);
       markSelfMessageId(res.clientMsgId);
@@ -570,7 +601,10 @@ export function ChannelWorkspace({
                 ...m,
                 id: serverId,
                 serverMsgId: res.serverMsgId,
-                text: content,
+                seq: res.conversationSeq ?? m.seq,
+                text: "[图片]",
+                imageUrl: previewUrl,
+                isImage: true,
                 status: undefined,
                 errorText: undefined,
               }
@@ -1333,21 +1367,67 @@ export function ChannelWorkspace({
                     </div>
                   )}
                   {(() => {
-                    const imgMatch = m.text
-                      .trim()
-                      .match(/^!\[([^\]]*)\]\((blob:[^)\s]+|https?:\/\/[^)\s]+|\/[^)\s]+)\)$/);
-                    if (imgMatch) {
+                    const attachment = resolveChatImageAttachment(m);
+                    const legacyImgMatch =
+                      !m.recalled && !attachment
+                        ? m.text
+                            .trim()
+                            .match(
+                              /^!\[([^\]]*)\]\((blob:[^)\s]+|https?:\/\/[^)\s]+|\/[^)\s]+)\)$/,
+                            )
+                        : null;
+                    const resolvedImgUrl = m.recalled
+                      ? ""
+                      : attachment?.url || legacyImgMatch?.[2] || "";
+                    if (resolvedImgUrl) {
                       const localFallback =
                         localChannelImageUrlsRef.current.get(m.id) ??
                         (m.serverMsgId
                           ? localChannelImageUrlsRef.current.get(m.serverMsgId)
                           : undefined);
+                      const encryption = attachment?.encryption;
+                      const attachmentRole = attachment?.role ?? "originalUrl";
+                      const isEncrypted = Boolean(encryption);
+                      // 加密频道图不能把密文 URL 直接交给 <img>，必须按消息身份走 SDK 下载并解密。
+                      const reloadRemote = async (): Promise<string | null> => {
+                        const channelId = activeChannel?.id;
+                        if (!client || !channelId || !m.serverMsgId) return null;
+                        try {
+                          const conversationSeq = await resolveChatAttachmentSeq(
+                            client,
+                            channelId,
+                            m.serverMsgId,
+                            m.seq,
+                          );
+                          if (!conversationSeq) return null;
+                          const bytes = await client.attachment.downloadChatAttachment({
+                            conversationId: channelId,
+                            serverMsgId: m.serverMsgId,
+                            conversationSeq,
+                            role: attachmentRole,
+                            url: resolvedImgUrl,
+                            kind: "image",
+                            ...(encryption ? { encryption } : {}),
+                          });
+                          if (bytes && bytes.byteLength > 0) {
+                            const copy = new Uint8Array(bytes.byteLength);
+                            copy.set(bytes);
+                            return URL.createObjectURL(
+                              new Blob([copy], { type: encryption?.mimeType || "image/*" }),
+                            );
+                          }
+                        } catch {
+                          /* 解密失败由占位卡提示重拉，明文图回退防缓存重试 */
+                        }
+                        return null;
+                      };
                       return (
                         <div className="inline-block overflow-hidden rounded-xl border border-[var(--e-border)] bg-[var(--e-surface-soft)] p-1">
                           <ChatImageBubble
-                            src={imgMatch[2]}
+                            src={resolvedImgUrl}
                             localFallbackUrl={localFallback}
-                            alt={imgMatch[1] || "图片消息"}
+                            preferSdkDownload={isEncrypted}
+                            alt={legacyImgMatch?.[1] || "图片消息"}
                             sendStatus={m.status}
                             sendError={m.errorText}
                             maxClassName="max-h-72 max-w-[300px]"
@@ -1359,6 +1439,8 @@ export function ChannelWorkspace({
                                 void handleSend(m.id, m.text, m.quote);
                               }
                             }}
+                            onReloadRemote={reloadRemote}
+                            reloadKey={m.seq ?? 0}
                             onImageLoad={() => {
                               const el = msgListRef.current;
                               if (!el || skipAutoScrollRef.current) return;
@@ -1567,6 +1649,16 @@ export function ChannelWorkspace({
                 disabled={!canSpeak}
                 title={speakBlockReason ?? undefined}
                 onChange={(e) => setDraft(e.target.value)}
+                onPaste={(e) => {
+                  if (!canSpeak) return;
+                  // 社群频道与私聊共用同一套解析：截图粘贴即上传，文本粘贴仍交给输入框
+                  const files = getClipboardImageFiles(e.clipboardData);
+                  if (files.length === 0) return;
+                  e.preventDefault();
+                  for (const file of files) {
+                    void handleSendImage(normalizeClipboardImageFile(file));
+                  }
+                }}
                 onKeyDown={(e) => {
                   if (e.nativeEvent.isComposing || e.keyCode === 229) return;
                   if (e.key === "Enter" && !e.shiftKey && canSpeak) {
@@ -1598,7 +1690,7 @@ export function ChannelWorkspace({
               <button
                 type="button"
                 aria-label={speakBlockReason ?? "上传并发送图片"}
-                title={speakBlockReason ?? "上传并发送图片"}
+                title={speakBlockReason ?? "上传并发送图片（也可直接粘贴截图）"}
                 disabled={!canSpeak || uploadingImg}
                 onClick={() => imageInputRef.current?.click()}
                 className="w-8 h-8 rounded-lg inline-flex items-center justify-center text-[var(--e-muted)] hover:bg-[var(--e-hover)] cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"

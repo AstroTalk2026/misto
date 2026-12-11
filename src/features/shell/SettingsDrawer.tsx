@@ -46,6 +46,7 @@ import {
 import { useMistoT } from "@/shared/i18n/messages";
 import { MISTO_SOUNDS, playMistoSound, type MistoSoundId } from "@/shared/lib/sound";
 import { BACK_PRIORITY, useBackLayer } from "@/shared/lib/backNavigation";
+import { useConversationDraft } from "@/shared/lib/useConversationDraft";
 import { markSelfMessageId, markSelfMessageSent } from "@/shared/lib/selfSendGuard";
 import { formatSystemNotification } from "@/shared/lib/formatSystemNotification";
 import {
@@ -64,6 +65,10 @@ import { SegmentedControl } from "@/shared/ui/SegmentedControl";
 import { Switch } from "@/shared/ui/Switch";
 import { ChatImageBubble } from "@/shared/ui/ChatImageBubble";
 import { formatMessagePreview } from "@/shared/lib/formatMessagePreview";
+import {
+  getClipboardImageFiles,
+  normalizeClipboardImageFile,
+} from "@/shared/lib/clipboardImage";
 import type { ReportTarget } from "@/features/safety/ReportDialog";
 import { GlobalBookmarksDialog } from "@/features/forum/components/GlobalBookmarksDialog";
 import { useMistoSdk } from "@/adapters/sdk/MistoSdkProvider";
@@ -161,7 +166,6 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
     () => setActivePeerId(null),
     BACK_PRIORITY.detail,
   );
-  const [dmDraft, setDmDraft] = useState("");
   const [dmUploadingImg, setDmUploadingImg] = useState(false);
   const dmImageInputRef = useRef<HTMLInputElement | null>(null);
   const pendingDmImageFilesRef = useRef<
@@ -270,6 +274,25 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
   const drawerWidth =
     isMessagesTab && expanded ? "w-[min(92vw,720px)]" : "w-[min(100vw,440px)]";
 
+  // 点开某个私聊会话时做一次按需在线态校准（不轮询），覆盖非好友私聊与离线补拉新会话
+  useEffect(() => {
+    if (drawer !== "messages" || !activePeerId || !client) return;
+    let cancelled = false;
+    void client.online
+      .checkOnlineStatus(activePeerId)
+      .then((res) => {
+        if (cancelled || !res) return;
+        const nextOnline = Boolean(res.isOnline);
+        setPeers((prev) =>
+          prev.map((p) => (p.id === activePeerId && p.online !== nextOnline ? { ...p, online: nextOnline } : p)),
+        );
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [drawer, activePeerId, client, setPeers]);
+
   useEffect(() => {
     if (!myComplaintsOpen || !client) return;
     let cancelled = false;
@@ -320,6 +343,8 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
   }, [peers, dmSearch, blockedNameSet]);
 
   const activePeer = activePeerId ? peers.find((p) => p.id === activePeerId) ?? null : null;
+  // 未发送的私聊草稿按会话隔离：切换对端时不会把文字带过去，切回原会话仍可继续编辑。
+  const { draft: dmDraft, setDraft: setDmDraft } = useConversationDraft(activePeer?.id ?? "");
   const activePeerConvId = activePeer?.conversationId ?? "";
   const activeMsgCount = activePeer?.msgs.length ?? 0;
   const loadedDmKeyRef = useRef<string | null>(null);
@@ -1008,7 +1033,6 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
               ? {
                   ...p,
                   name: p.name || req.name,
-                  online: true,
                   preview: p.preview || "我们已经成为好友，开始私聊吧",
                 }
               : p,
@@ -1020,7 +1044,7 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
             name: req.name,
             avatar: req.name.slice(0, 1),
             color: "#10B981",
-            online: true,
+            online: false,
             unread: 0,
             pinned: false,
             preview: "我们已经成为好友，开始私聊吧",
@@ -1030,6 +1054,19 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
           ...prev,
         ];
       });
+      // 刚同意成为好友，主动查一次真实在线状态（contact:presence 仅推后续变更）
+      if (client && req.requesterId) {
+        void client.online
+          .checkOnlineStatus(req.requesterId)
+          .then((res) => {
+            if (!res) return;
+            const nextOnline = Boolean(res.isOnline);
+            setPeers((prev) =>
+              prev.map((p) => (p.id === peerId ? { ...p, online: nextOnline } : p)),
+            );
+          })
+          .catch(() => {});
+      }
       if (activePeerId === peerId) {
         setActivePeerIsFriend(true);
         setActivePeerDmBlocked(false);
@@ -1684,6 +1721,7 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
                   <button
                     type="button"
                     aria-label="发送图片"
+                    title="发送图片（也可直接粘贴截图）"
                     disabled={dmUploadingImg}
                     onClick={() => dmImageInputRef.current?.click()}
                     className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-[var(--e-muted)] transition hover:bg-[var(--e-hover)] hover:text-[var(--e-ink)] disabled:opacity-50"
@@ -1693,6 +1731,15 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
                   <input
                     value={dmDraft}
                     onChange={(e) => setDmDraft(e.target.value)}
+                    onPaste={(e) => {
+                      // 截图在剪贴板里是文件而非文本；命中图片时立即走加密上传链路发送
+                      const files = getClipboardImageFiles(e.clipboardData);
+                      if (files.length === 0) return;
+                      e.preventDefault();
+                      for (const file of files) {
+                        void sendDmImage(normalizeClipboardImageFile(file));
+                      }
+                    }}
                     onKeyDown={(e) => {
                       if (e.nativeEvent.isComposing || e.keyCode === 229) return;
                       if (e.key === "Enter" && !e.shiftKey) {
@@ -2898,6 +2945,19 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
                     if (client) {
                       try {
                         await client.contact.unblockContact(item.userId);
+                        // 解除拉黑后主动校准一次对方在线态
+                        void client.online
+                          .checkOnlineStatus(item.userId)
+                          .then((res) => {
+                            if (!res) return;
+                            const nextOnline = Boolean(res.isOnline);
+                            setPeers((prev) =>
+                              prev.map((p) =>
+                                p.id === item.userId ? { ...p, online: nextOnline } : p,
+                              ),
+                            );
+                          })
+                          .catch(() => {});
                       } catch (err) {
                         setToast(err instanceof Error ? `解除屏蔽失败：${err.message}` : "解除屏蔽失败");
                         return;

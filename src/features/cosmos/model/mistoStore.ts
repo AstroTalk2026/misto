@@ -50,6 +50,14 @@ export interface ChannelMessage {
   translation?: string | null;
   hideTrans?: boolean;
   isImage?: boolean;
+  /** 标准 IMAGE 消息原图地址（密文或明文） */
+  imageUrl?: string;
+  /** 标准 IMAGE 消息缩略图地址 */
+  thumbnailUrl?: string;
+  /** 原图 AES-256-GCM 加密元数据 */
+  originalEncryption?: MediaEncryptionPayload;
+  /** 缩略图 AES-256-GCM 加密元数据 */
+  thumbnailEncryption?: MediaEncryptionPayload;
   recalled?: boolean;
   status?: "sending" | "failed";
   errorText?: string;
@@ -99,6 +107,7 @@ export interface CosmosMember {
   color: string;
   roleCode: string;
   roleName?: string;
+  online?: boolean;
 }
 
 export interface MediaEncryptionPayload {

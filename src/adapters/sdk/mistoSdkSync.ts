@@ -28,6 +28,7 @@ import {
   type CosmosChannel,
   type CosmosRole,
 } from "@/features/cosmos/permissions";
+import { pickInitialChannelId } from "@/features/cosmos/channelSelection";
 import {
   activeCallAtom,
   activeChannelIdAtom,
@@ -526,6 +527,8 @@ function mapChannelRowsFast(
         m.nick?.trim() ||
         cached?.nickname?.trim() ||
         (m.from === currentUserId ? "我" : m.from);
+      // 频道图片已改为标准 IMAGE 消息，历史/补洞必须还原图片元数据，否则只剩“[图片]”文本。
+      const imgMeta = m.recalled ? {} : extractImagePayload(m.payload);
       return {
         id: m.serverMsgId || m.clientMsgId || `cm_${m.conversationSeq}`,
         serverMsgId: m.serverMsgId,
@@ -538,7 +541,9 @@ function mapChannelRowsFast(
         color: pickAvatarColor(m.from || authorName),
         role: "",
         time: formatShortTime(m.sendTime),
-        text: m.recalled ? "消息已撤回" : extractPayloadText(m.payload),
+        text: m.recalled ? "消息已撤回" : imgMeta.imageUrl ? "[图片]" : extractPayloadText(m.payload),
+        ...imgMeta,
+        ...(imgMeta.imageUrl ? { isImage: true } : {}),
         recalled: Boolean(m.recalled),
       };
     });
@@ -1100,8 +1105,8 @@ export function useMistoSdkSync() {
         if (cancelled) return;
 
         setChannels(mappedChannels);
-        const firstText = mappedChannels.find((c) => c.channelType !== "voice") ?? mappedChannels[0];
-        const firstChId = firstText?.id ?? "";
+        // 默认频道优先公开文字频道，避免新成员（尤其是邀请码入群）一进来就停在语音频道
+        const firstChId = pickInitialChannelId(mappedChannels);
         setActiveChannelId((prev) =>
           mappedChannels.some((c) => c.id === prev) ? prev : firstChId,
         );
@@ -1712,6 +1717,61 @@ export function useMistoSdkSync() {
     };
     client.cmty.on("voice:stateChanged", onVoiceStateChanged);
 
+    // 状态边界（重连 / 新加好友 / 离线补拉新会话）单次主动校准在线态，同时联动私聊列表与社群成员列表
+    const calibrateOnlineUsers = (rawUserIds: string[]) => {
+      if (disposed) return;
+      const ids = Array.from(new Set(rawUserIds.map((id) => id.trim()).filter(Boolean)));
+      if (ids.length === 0) return;
+
+      const applyMap = (statusMap: Map<string, boolean>) => {
+        if (disposed || statusMap.size === 0) return;
+        setDmPeers((prev) => {
+          let changed = false;
+          const next = prev.map((p) => {
+            if (!statusMap.has(p.id)) return p;
+            const val = Boolean(statusMap.get(p.id));
+            if (p.online === val) return p;
+            changed = true;
+            return { ...p, online: val };
+          });
+          return changed ? next : prev;
+        });
+        setMembers((prev) => {
+          let changed = false;
+          const next = prev.map((m) => {
+            if (!statusMap.has(m.id)) return m;
+            const val = Boolean(statusMap.get(m.id));
+            if (m.online === val) return m;
+            changed = true;
+            return { ...m, online: val };
+          });
+          return changed ? next : prev;
+        });
+      };
+
+      if (ids.length === 1) {
+        void client.online
+          .checkOnlineStatus(ids[0])
+          .then((res) => {
+            if (!res) return;
+            applyMap(new Map([[ids[0], Boolean(res.isOnline)]]));
+          })
+          .catch(() => {});
+        return;
+      }
+
+      void client.online
+        .batchCheckOnlineStatus(ids)
+        .then((statuses) => {
+          const map = new Map<string, boolean>();
+          for (const s of statuses ?? []) {
+            if (s?.userId) map.set(s.userId, Boolean(s.isOnline));
+          }
+          applyMap(map);
+        })
+        .catch(() => {});
+    };
+
     const onContactPresence = (event: { userId?: string; isOnline?: boolean }) => {
       const uid = event?.userId?.trim();
       if (!uid) return;
@@ -1719,6 +1779,10 @@ export function useMistoSdkSync() {
       setDmPeers((prev) => {
         if (!prev.some((p) => p.id === uid)) return prev;
         return prev.map((p) => (p.id === uid ? { ...p, online: nextOnline } : p));
+      });
+      setMembers((prev) => {
+        if (!prev.some((m) => m.id === uid)) return prev;
+        return prev.map((m) => (m.id === uid ? { ...m, online: nextOnline } : m));
       });
     };
     client.contact.on("contact:presence", onContactPresence);
@@ -1844,6 +1908,10 @@ export function useMistoSdkSync() {
         ];
       });
       applyUserProfileUpdate(uid, c?.nickname, nextAvatar);
+      // 新增或更新好友时若推送未携带准确在线态，主动查一次当前在线快照
+      if (nextOnline === undefined) {
+        calibrateOnlineUsers([uid]);
+      }
     };
     client.contact.on("contact:updated", onContactUpdated);
 
@@ -1933,6 +2001,8 @@ export function useMistoSdkSync() {
           void pullActiveChannel(true);
         }
         refreshActiveCosmosOnline();
+        // 断线重连恢复后，一次性批量校准所有好友/私聊对象在线态，补齐断网期间错过的推送
+        calibrateOnlineUsers(dmPeersRef.current.map((p) => p.id));
       }
       wasOnline = isOnline;
     });
@@ -2115,6 +2185,8 @@ export function useMistoSdkSync() {
         isSelfUserId(senderId, user.userId, client.user.getCurrentUser()?.userId) ||
         isKnownSelfMessageId(msg.serverMsgId) ||
         isKnownSelfMessageId(msg.clientMsgId);
+      // 实时频道图片同样是标准 IMAGE 消息，首帧就带上原图/缩略图与加密元数据，避免等历史重拉才显示。
+      const imgMeta = msg.recalled ? {} : extractImagePayload(msg.payload);
 
       if (
         msg.to === activeChannelIdRef.current ||
@@ -2129,6 +2201,7 @@ export function useMistoSdkSync() {
             {
               id,
               serverMsgId: msg.serverMsgId,
+              seq: msg.conversationSeq,
               sentAtMs: msg.sendTime || Date.now(),
               authorId: senderId,
               author,
@@ -2136,7 +2209,9 @@ export function useMistoSdkSync() {
               color: pickAvatarColor(senderId || author),
               role: "",
               time,
-              text,
+              text: imgMeta.imageUrl ? "[图片]" : text,
+              ...imgMeta,
+              ...(imgMeta.imageUrl ? { isImage: true } : {}),
             },
           ];
         });
@@ -2192,7 +2267,7 @@ export function useMistoSdkSync() {
               name: displayName,
               avatar: Array.from(displayName.trim())[0] || "友",
               color: pickAvatarColor(peerId),
-              online: true,
+              online: isLivePush && !isMe,
               unread: isMe ? 0 : isViewingThisDm ? 0 : 1,
               pinned: false,
               preview: displayPreview,
@@ -2202,6 +2277,9 @@ export function useMistoSdkSync() {
             ...prev,
           ];
         });
+        if (!isLivePush || isMe) {
+          calibrateOnlineUsers([peerId]);
+        }
 
         if (isLivePush && !isMe && !msg.recalled && !isViewingThisDm) {
           pushAlert({
