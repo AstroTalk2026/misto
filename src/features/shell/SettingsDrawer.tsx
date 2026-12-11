@@ -347,7 +347,13 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
   const { draft: dmDraft, setDraft: setDmDraft } = useConversationDraft(activePeer?.id ?? "");
   const activePeerConvId = activePeer?.conversationId ?? "";
   const activeMsgCount = activePeer?.msgs.length ?? 0;
+  const activeLastMsgId =
+    activePeer && activePeer.msgs.length > 0
+      ? activePeer.msgs[activePeer.msgs.length - 1]?.id ?? ""
+      : "";
   const loadedDmKeyRef = useRef<string | null>(null);
+  const prevDmScrollKeyRef = useRef<string>("");
+  const dmStickToBottomUntilRef = useRef<number>(0);
 
   // 无论从首页故事条、频道成员还是抽屉会话列表点开 1v1 私聊，统一拉取真实会话历史并清零未读
   useEffect(() => {
@@ -437,18 +443,41 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
   }, [drawer, activePeerId, activePeerConvId, client, user, setPeers]);
 
   useEffect(() => {
-    if (drawer !== "messages" || !activePeerId) return;
+    if (drawer !== "messages" || !activePeerId) {
+      prevDmScrollKeyRef.current = "";
+      dmStickToBottomUntilRef.current = 0;
+      return;
+    }
     const el = dmScrollRef.current;
     if (!el) return;
     if (skipDmAutoScrollRef.current) {
       skipDmAutoScrollRef.current = false;
       return;
     }
-    const raf = window.requestAnimationFrame(() => {
-      el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+    const scrollKey = `${drawer}:${activePeerId}`;
+    const isEnteringChat = prevDmScrollKeyRef.current !== scrollKey;
+    if (isEnteringChat) {
+      prevDmScrollKeyRef.current = scrollKey;
+      // 刚切入单聊的 1.2s 内，远端增量合并与异步图片解密完成后都无条件吸底（用户手动上滑即刻取消）
+      dmStickToBottomUntilRef.current = Date.now() + 1200;
+    }
+    const shouldSnapInstant = isEnteringChat || Date.now() < dmStickToBottomUntilRef.current;
+    let raf2 = 0;
+    const raf1 = window.requestAnimationFrame(() => {
+      if (shouldSnapInstant) {
+        el.scrollTop = el.scrollHeight;
+        raf2 = window.requestAnimationFrame(() => {
+          el.scrollTop = el.scrollHeight;
+        });
+      } else {
+        el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+      }
     });
-    return () => window.cancelAnimationFrame(raf);
-  }, [drawer, activePeerId, activeMsgCount]);
+    return () => {
+      window.cancelAnimationFrame(raf1);
+      if (raf2) window.cancelAnimationFrame(raf2);
+    };
+  }, [drawer, activePeerId, activeMsgCount, activeLastMsgId]);
 
   useEffect(() => {
     if (drawer !== "notifications" || !client) return;
@@ -1399,7 +1428,16 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
                   </Button>
                 </div>
               )}
-              <div ref={dmScrollRef} className="flex-1 space-y-4 overflow-y-auto px-4 py-4">
+              <div
+                ref={dmScrollRef}
+                onWheel={() => {
+                  dmStickToBottomUntilRef.current = 0;
+                }}
+                onTouchStart={() => {
+                  dmStickToBottomUntilRef.current = 0;
+                }}
+                className="flex-1 space-y-4 overflow-y-auto px-4 py-4"
+              >
 
                 {activePeer.msgs.length > 0 && dmHasMore[activePeer.id] && (
                   <div className="flex justify-center">
@@ -1555,8 +1593,8 @@ export function SettingsDrawer({ onOpenReport }: SettingsDrawerProps) {
                                         const el = dmScrollRef.current;
                                         if (!el || skipDmAutoScrollRef.current) return;
                                         if (
-                                          el.scrollHeight - el.scrollTop - el.clientHeight <
-                                          480
+                                          Date.now() < dmStickToBottomUntilRef.current ||
+                                          el.scrollHeight - el.scrollTop - el.clientHeight < 480
                                         ) {
                                           el.scrollTop = el.scrollHeight;
                                         }
